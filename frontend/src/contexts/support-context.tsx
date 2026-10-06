@@ -182,6 +182,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       let unreadCountMap: Record<string, number> = {};
       let unreadLatestMap: Record<string, string> = {};
       let lastMessageMap: Record<string, any> = {};
+      let dropIssueMap: Record<string, boolean> = {};
       if (userRole?.userId) {
         const conversationIds = data.map(c => c.id);
 
@@ -212,7 +213,6 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
           .in('conversation_id', conversationIds)
           .order('created_at', { ascending: false });
 
-        let dropIssueMap: Record<string, boolean> = {};
         (recentMessages || []).forEach((msg) => {
           if (!lastMessageMap[msg.conversation_id]) {
             lastMessageMap[msg.conversation_id] = msg;
@@ -282,10 +282,6 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   // Get or create conversation (each user has exactly one conversation)
   const getOrCreateConversation = useCallback(async (): Promise<Conversation | null> => {
     console.log('getOrCreateConversation called', { isAdmin, userId: userRole?.userId });
-    if (isAdmin) {
-      console.log('User is admin, skipping conversation creation');
-      return null; // Admins don't auto-create conversations
-    }
     if (!userRole?.userId) {
       console.log('No user ID available, skipping conversation creation');
       return null; // Don't create if user ID is not available
