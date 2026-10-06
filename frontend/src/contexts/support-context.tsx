@@ -205,16 +205,20 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
           }
         });
 
-        // Also fetch the most recent message for each conversation
+        // Also fetch the most recent message for each conversation and check for drop issues
         const { data: recentMessages } = await supabase
           .from('messages')
           .select('*')
           .in('conversation_id', conversationIds)
           .order('created_at', { ascending: false });
 
+        let dropIssueMap: Record<string, boolean> = {};
         (recentMessages || []).forEach((msg) => {
           if (!lastMessageMap[msg.conversation_id]) {
             lastMessageMap[msg.conversation_id] = msg;
+          }
+          if (msg.is_drop_issue) {
+            dropIssueMap[msg.conversation_id] = true;
           }
         });
       }
@@ -222,8 +226,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       // Combine conversations with profiles and unread counts
       const conversationsWithUnread = data.map((conv) => {
         const lastMsg = lastMessageMap[conv.id] || null;
+        const hasDrop = conv.category === 'drop_issue' || dropIssueMap[conv.id] === true || (Array.isArray(conv.tags) && conv.tags.includes('Drop Issue'));
         return {
           ...conv,
+          has_drop_issue: hasDrop,
           unread_count: unreadCountMap[conv.id] || 0,
           unread_latest_at: unreadLatestMap[conv.id] || null,
           last_message: lastMsg,
@@ -687,7 +693,8 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   const sendMessage = useCallback(async (
     content: string,
     attachmentUrl?: string,
-    attachmentType?: AttachmentType
+    attachmentType?: AttachmentType,
+    isDropIssue?: boolean
   ) => {
     // Prioritize ticket over conversation
     if (currentTicket) {
@@ -714,11 +721,22 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
           content: sanitizePlainText(content),
           attachment_url: attachmentUrl || null,
           attachment_type: attachmentType || null,
+          is_drop_issue: isDropIssue || false,
         })
         .select()
         .single();
 
       if (error) throw error;
+
+      // If it's a drop issue, update the conversation's category to drop_issue as well
+      if (isDropIssue) {
+        supabase
+          .from('conversations')
+          .update({ category: 'drop_issue' })
+          .eq('id', currentConversation.id)
+          .then(() => {})
+          .catch((err) => console.warn('Could not update conversation category:', err));
+      }
 
       // Add message to local state (check for duplicates)
       setMessages((prev) => {
@@ -737,6 +755,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
                 last_message_at: new Date().toISOString(),
                 last_message: data,
                 last_sender_role: data.sender_role,
+                has_drop_issue: isDropIssue || conv.has_drop_issue,
               }
             : conv
         )
@@ -1593,6 +1612,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
                       last_message_at: newMessage.created_at,
                       last_message: newMessage,
                       last_sender_role: newMessage.sender_role,
+                      has_drop_issue: newMessage.is_drop_issue ? true : conv.has_drop_issue,
                       // Increment unread count if message is not from current user
                       unread_count: newMessage.sender_id !== userRole.userId
                         ? (conv.unread_count || 0) + 1

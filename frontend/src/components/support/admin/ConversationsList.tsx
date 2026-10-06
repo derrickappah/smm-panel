@@ -146,6 +146,11 @@ export const ConversationsList: React.FC<ConversationsListProps> = ({
                         }`}>
                           {conversation.priority}
                         </Badge>
+                        {conversation.has_drop_issue && (
+                          <Badge className="bg-red-600 hover:bg-red-700 text-white text-[10px] h-5 px-1.5 font-bold shadow-xs">
+                            Drop Issue
+                          </Badge>
+                        )}
                       </div>
 
                       {conversation.last_message_at && (

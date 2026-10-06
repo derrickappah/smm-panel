@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Home, Package, History, Shield, LogOut, Menu, X, User, HelpCircle, Receipt, FileText, MessageCircleQuestion, Gift, MoreHorizontal, Activity } from 'lucide-react';
+import { Home, Package, History, Shield, LogOut, Menu, X, User, HelpCircle, Headphones, Receipt, FileText, MessageCircleQuestion, Gift, MoreHorizontal, Activity } from 'lucide-react';
 // import AnnouncementBar from './AnnouncementBar';
 
 const Navbar = ({ user, onLogout }) => {
@@ -22,6 +22,7 @@ const Navbar = ({ user, onLogout }) => {
     { path: '/transactions', label: 'Transactions', icon: Receipt },
     { path: '/reward', label: 'Claim Reward', icon: Gift },
     { path: '/support', label: 'Support', icon: HelpCircle },
+    { path: '/support?topic=drop', label: 'Drop Issues Support', icon: Headphones },
     { path: '/faq', label: 'FAQ and Update', icon: MessageCircleQuestion },
     { path: '/terms', label: 'Terms', icon: FileText },
   ];
@@ -40,6 +41,14 @@ const Navbar = ({ user, onLogout }) => {
   const handleNavClick = (path) => {
     navigate(path);
     setMobileMenuOpen(false);
+  };
+
+  const isItemActive = (itemPath) => {
+    const fullPath = location.pathname + location.search;
+    if (itemPath.includes('?')) {
+      return fullPath === itemPath;
+    }
+    return location.pathname === itemPath && !location.search.includes('topic=drop');
   };
 
   return (
@@ -76,7 +85,7 @@ const Navbar = ({ user, onLogout }) => {
             <div className="hidden md:flex items-center space-x-1">
               {visibleNavItems.map((item) => {
                 const Icon = item.icon;
-                const isActive = location.pathname === item.path;
+                const isActive = isItemActive(item.path);
                 return (
                   <Button
                     key={item.path}
@@ -162,7 +171,7 @@ const Navbar = ({ user, onLogout }) => {
               <div className="space-y-2">
                 {allNavItems.map((item) => {
                   const Icon = item.icon;
-                  const isActive = location.pathname === item.path;
+                  const isActive = isItemActive(item.path);
                   return (
                     <Button
                       key={item.path}

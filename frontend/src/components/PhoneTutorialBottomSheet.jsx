@@ -1,10 +1,12 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { Heart, Users, Wallet, ChevronRight } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
+import { Heart, Users, Wallet, ChevronRight, Headphones } from 'lucide-react';
 import VideoModal from './VideoModal';
 import { trackMetaEvent } from '@/lib/metaPixel';
 
 const PhoneTutorialBottomSheet = ({ onClose }) => {
+  const navigate = useNavigate();
   const [activeVideo, setActiveVideo] = useState(null);
 
   // Prevent background scrolling when menu is open
@@ -17,6 +19,11 @@ const PhoneTutorialBottomSheet = ({ onClose }) => {
   }, []);
 
   const handleAction = (item) => {
+    if (item.actionType === 'navigate') {
+      onClose();
+      navigate(item.path);
+      return;
+    }
     trackMetaEvent('ViewContent', { content_name: item.modalTitle, content_category: 'Phone Guide Video' });
     setActiveVideo({ url: item.videoUrl, title: item.modalTitle });
   };
@@ -63,6 +70,20 @@ const PhoneTutorialBottomSheet = ({ onClose }) => {
       borderColor: 'border-emerald-100 hover:border-emerald-300',
       videoUrl: '/deposit.mp4',
       modalTitle: 'How to Add Money (Deposit)'
+    },
+    {
+      id: 'drop_issue',
+      icon: <Headphones className="w-6 h-6 text-[#7c3aed]" strokeWidth={2} />,
+      iconBg: 'bg-[#f5f3ff]',
+      titlePrefix: '',
+      highlightText: 'Drop Issue Support',
+      highlightColor: 'text-[#581c87]',
+      titleSuffix: '',
+      subtitle: 'Contact support about an order or payment.',
+      chevronColor: 'text-[#7c3aed]',
+      borderColor: 'border-purple-100 hover:border-purple-300',
+      actionType: 'navigate',
+      path: '/support?topic=drop'
     }
   ];
 

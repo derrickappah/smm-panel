@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ChevronDown, ChevronUp, ArrowLeft } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import { Badge } from '@/components/ui/badge';
 import { ConnectionStatus } from '../ConnectionStatus';
 import { PrioritySelector } from './PrioritySelector';
 import { ConversationAssignment } from './ConversationAssignment';
@@ -49,9 +50,16 @@ export const ConversationHeader: React.FC<ConversationHeaderProps> = ({
             </Button>
           )}
           <div className="flex-1 min-w-0">
-            <h2 className="text-lg font-bold text-gray-900 truncate">
-              {conversation.subject || 'Support Conversation'}
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-lg font-bold text-gray-900 truncate">
+                {conversation.subject || 'Support Conversation'}
+              </h2>
+              {conversation.has_drop_issue && (
+                <Badge className="bg-red-600 hover:bg-red-700 text-white text-[11px] h-5 px-2 font-bold shadow-xs shrink-0">
+                  Drop Issue
+                </Badge>
+              )}
+            </div>
             <div className="flex items-center gap-2 mt-0.5">
               <span className="text-xs text-gray-500">Member ID: {conversation.user_id.substring(0, 8)}...</span>
               <span className="text-gray-300">•</span>

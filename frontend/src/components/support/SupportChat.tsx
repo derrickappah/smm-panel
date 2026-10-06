@@ -1,4 +1,5 @@
 import React, { useState, useRef, useEffect, useCallback } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Send, ChevronUp, Paperclip, X } from 'lucide-react';
@@ -32,6 +33,9 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
     isAdmin,
     isAdminOnline,
   } = useSupport();
+
+  const [searchParams] = useSearchParams();
+  const isDropIssueRoute = searchParams.get('topic') === 'drop' || searchParams.get('type') === 'drop';
 
   const [messageContent, setMessageContent] = useState('');
   const [showFileUpload, setShowFileUpload] = useState(false);
@@ -99,7 +103,7 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
 
       // If there's an attachment but no text, use a minimal placeholder
       const content = messageContent.trim() || (attachmentUrl ? ' ' : '');
-      await sendMessage(content, attachmentUrl || undefined, attachmentType || undefined);
+      await sendMessage(content, attachmentUrl || undefined, attachmentType || undefined, isDropIssueRoute);
 
       // Clear form
       setMessageContent('');
@@ -113,7 +117,7 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
         await setTyping(currentConversation.id, false);
       }
     },
-    [messageContent, attachmentUrl, attachmentType, currentTicket, currentConversation, sendMessage, setTyping, isAdmin]
+    [messageContent, attachmentUrl, attachmentType, currentTicket, currentConversation, sendMessage, setTyping, isAdmin, isDropIssueRoute]
   );
 
   // Handle typing indicator (only for conversations)

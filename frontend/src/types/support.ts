@@ -32,6 +32,7 @@ export interface Conversation {
     email: string;
   };
   tags?: string[];
+  has_drop_issue?: boolean;
 }
 
 export interface Ticket {
@@ -64,6 +65,7 @@ export interface Message {
   attachment_type: AttachmentType | null;
   read_at: string | null;
   created_at: string;
+  is_drop_issue?: boolean;
   // Optional fields populated by joins
   sender?: {
     id: string;
@@ -195,7 +197,7 @@ export interface SupportContextMethods {
   // Message methods (work with both tickets and conversations)
   loadMessages: (ticketIdOrConversationId: string, isTicket?: boolean) => Promise<void>;
   loadMoreMessages: () => Promise<void>;
-  sendMessage: (content: string, attachmentUrl?: string, attachmentType?: AttachmentType) => Promise<void>;
+  sendMessage: (content: string, attachmentUrl?: string, attachmentType?: AttachmentType, isDropIssue?: boolean) => Promise<void>;
   editMessage: (messageId: string, newContent: string) => Promise<void>;
   deleteMessage: (messageId: string) => Promise<void>;
   markMessagesAsRead: (ticketIdOrConversationId: string, isTicket?: boolean) => Promise<void>;

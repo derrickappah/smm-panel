@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Check, CheckCheck, File, FileText, Image, Download, ExternalLink } from 'lucide-react';
+import { Check, CheckCheck, File, FileText, Image, Download, ExternalLink, AlertCircle } from 'lucide-react';
 import { MessageActions } from './MessageActions';
 import { useSupport } from '@/contexts/support-context';
 import { useUserRole } from '@/hooks/useUserRole';
@@ -149,8 +149,24 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
         className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-2 shadow-sm relative transition-all ${isOwnMessage
             ? 'bg-indigo-600 text-white rounded-tr-none'
             : 'bg-white text-gray-800 rounded-tl-none border border-gray-100 shadow-sm'
-          }`}
+        }`}
       >
+        {/* Drop Issue Red Tag */}
+        {message.is_drop_issue && (
+          <div className="flex items-center gap-1 mb-1.5">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide uppercase shadow-xs ${
+                isOwnMessage
+                  ? 'bg-red-500 text-white'
+                  : 'bg-red-600 text-white'
+              }`}
+            >
+              <AlertCircle className="w-3 h-3" />
+              Drop Issue
+            </span>
+          </div>
+        )}
+
         {/* Attachment - Show first if it exists */}
         {message.attachment_url && (
           <div className={`${isAttachmentOnly ? '' : 'mb-2'}`}>
