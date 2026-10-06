@@ -21,15 +21,19 @@ const SupportPageContent = ({ user, onLogout }) => {
 
   // Automatically get or create conversation on mount
   React.useEffect(() => {
+    let isMounted = true;
     const initChat = async () => {
       trackMetaEvent('Contact', { method: 'Live Chat' });
       const conv = await getOrCreateConversation();
-      if (conv) {
-        selectConversation(conv.id);
+      if (conv && isMounted) {
+        selectConversation(conv.id, conv);
       }
     };
     initChat();
-  }, [getOrCreateConversation]);
+    return () => {
+      isMounted = false;
+    };
+  }, [getOrCreateConversation, selectConversation]);
 
   return (
     <div className="flex flex-col h-screen bg-[#f0f2f5] overflow-hidden">

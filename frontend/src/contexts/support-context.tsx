@@ -336,6 +336,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
           }
           return [existing, ...prev];
         });
+        setCurrentConversation(existing);
+        currentConversationRef.current = existing;
+        loadMessages(existing.id);
+        markMessagesAsRead(existing.id);
         return existing;
       }
 
@@ -363,6 +367,15 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       console.log('Create conversation result:', { newConv, createError });
 
+      if (newConv && !createError) {
+        setConversations((prev) => [newConv, ...prev]);
+        setCurrentConversation(newConv);
+        currentConversationRef.current = newConv;
+        loadMessages(newConv.id);
+        markMessagesAsRead(newConv.id);
+        return newConv;
+      }
+
       // If we get a unique constraint violation, it means another request created it
       // In that case, fetch the existing conversation
       if (createError) {
@@ -385,6 +398,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
               }
               return [raceConv, ...prev];
             });
+            setCurrentConversation(raceConv);
+            currentConversationRef.current = raceConv;
+            loadMessages(raceConv.id);
+            markMessagesAsRead(raceConv.id);
             return raceConv;
           }
           console.error('Failed to fetch conversation after race condition:', raceError);
@@ -698,7 +715,12 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       return;
     }
 
-    if (!currentConversation) {
+    let targetConv = currentConversation || currentConversationRef.current;
+    if (!targetConv) {
+      targetConv = await getOrCreateConversation();
+    }
+
+    if (!targetConv) {
       toast.error('No ticket or conversation selected');
       return;
     }
@@ -711,7 +733,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       const { data, error } = await supabase
         .from('messages')
         .insert({
-          conversation_id: currentConversation.id,
+          conversation_id: targetConv.id,
           sender_id: userRole.userId,
           sender_role: isAdmin ? 'admin' : 'user',
           content: sanitizePlainText(content),
@@ -729,7 +751,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         supabase
           .from('conversations')
           .update({ category: 'drop_issue' })
-          .eq('id', currentConversation.id)
+          .eq('id', targetConv.id)
           .then(() => {})
           .catch((err) => console.warn('Could not update conversation category:', err));
       }
@@ -745,7 +767,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       // Update conversation in list
       setConversations((prev) =>
         prev.map((conv) =>
-          conv.id === currentConversation.id
+          conv.id === targetConv.id
             ? {
                 ...conv,
                 last_message_at: new Date().toISOString(),
@@ -758,12 +780,12 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       );
 
       // Mark as read immediately
-      await markMessagesAsRead(currentConversation.id, false);
+      await markMessagesAsRead(targetConv.id, false);
     } catch (error: any) {
       console.error('Error sending message:', error);
       toast.error('Failed to send message');
     }
-  }, [currentTicket, currentConversation, userRole?.userId, isAdmin, sendTicketMessage, markMessagesAsRead]);
+  }, [currentTicket, currentConversation, userRole?.userId, isAdmin, sendTicketMessage, markMessagesAsRead, getOrCreateConversation]);
 
   // Edit message
   const editMessage = useCallback(async (messageId: string, newContent: string) => {
@@ -846,13 +868,24 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   }, [userRole?.userId, isAdmin]);
 
   // Select conversation and load messages (defined after loadMessages and markMessagesAsRead)
-  const selectConversation = useCallback(async (conversationId: string) => {
-    const conversation = conversations.find((c) => c.id === conversationId);
+  const selectConversation = useCallback(async (conversationId: string, convObj?: Conversation) => {
+    let conversation = convObj || conversations.find((c) => c.id === conversationId);
+    if (!conversation) {
+      const { data, error } = await supabase
+        .from('conversations')
+        .select('*')
+        .eq('id', conversationId)
+        .maybeSingle();
+      if (data && !error) {
+        conversation = data;
+        setConversations((prev) => prev.some(c => c.id === data.id) ? prev : [data, ...prev]);
+      }
+    }
     if (conversation) {
       setCurrentConversation(conversation);
       currentConversationRef.current = conversation;
-      await loadMessages(conversationId);
-      await markMessagesAsRead(conversationId);
+      await loadMessages(conversation.id);
+      await markMessagesAsRead(conversation.id);
     }
   }, [conversations, loadMessages, markMessagesAsRead]);
 

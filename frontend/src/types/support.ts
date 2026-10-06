@@ -207,7 +207,7 @@ export interface SupportContextMethods {
   loadAllConversations: (reset?: boolean) => Promise<void>;
   loadMoreConversations: () => Promise<void>;
   getOrCreateConversation: () => Promise<Conversation | null>;
-  selectConversation: (conversationId: string) => Promise<void>;
+  selectConversation: (conversationId: string, convObj?: Conversation) => Promise<void>;
   setTyping: (conversationId: string, isTyping: boolean) => Promise<void>;
   updateConversationStatus: (conversationId: string, status: ConversationStatus) => Promise<void>;
   closeConversation: (conversationId: string) => Promise<void>;

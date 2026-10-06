@@ -32,6 +32,8 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
     isLoadingConversations,
     isAdmin,
     isAdminOnline,
+    getOrCreateConversation,
+    selectConversation,
   } = useSupport();
 
   const [searchParams] = useSearchParams();
@@ -96,7 +98,15 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
         }
       }
 
-      if (!currentTicket && !currentConversation) {
+      let activeConv = currentConversation;
+      if (!currentTicket && !activeConv) {
+        activeConv = await getOrCreateConversation();
+        if (activeConv) {
+          await selectConversation(activeConv.id, activeConv);
+        }
+      }
+
+      if (!currentTicket && !activeConv) {
         toast.error('No ticket or conversation selected');
         return;
       }
@@ -112,12 +122,12 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
       setShowFileUpload(false);
 
       // Clear typing indicator (only for conversations)
-      if (currentConversation && typingTimeoutRef.current) {
+      if (activeConv && typingTimeoutRef.current) {
         clearTimeout(typingTimeoutRef.current);
-        await setTyping(currentConversation.id, false);
+        await setTyping(activeConv.id, false);
       }
     },
-    [messageContent, attachmentUrl, attachmentType, currentTicket, currentConversation, sendMessage, setTyping, isAdmin, isDropIssueRoute]
+    [messageContent, attachmentUrl, attachmentType, currentTicket, currentConversation, sendMessage, setTyping, isAdmin, isDropIssueRoute, getOrCreateConversation, selectConversation]
   );
 
   // Handle typing indicator (only for conversations)
