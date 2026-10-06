@@ -116,7 +116,8 @@ export async function verifyAuth(req) {
           }, { onConflict: 'user_id' }).catch(() => {});
         } else {
           isBanned = 'false';
-          await setCached(banCacheKey, 'false', 60);
+          // 5 min TTL: ban-user.js / unban-user.js overwrite this key, so bans still apply instantly
+          await setCached(banCacheKey, 'false', 300);
         }
       }
     } catch (checkErr) {

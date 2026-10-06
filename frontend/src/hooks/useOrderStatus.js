@@ -1,10 +1,11 @@
 import { useCallback } from 'react';
 import { supabase } from '@/lib/supabase';
+import { getCurrentUser } from '@/lib/currentUser';
 
 export const useOrderStatus = () => {
   const verifyPendingPayments = useCallback(async () => {
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const authUser = await getCurrentUser();
       if (!authUser) return;
 
       // Find recent pending deposit transactions (within last 48 hours to catch old ones too)

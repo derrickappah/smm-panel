@@ -274,7 +274,7 @@ const VideoModal = ({ videoUrl, title = 'Video Guide', onClose }) => {
                     playsInline
                     webkit-playsinline="true"
                     x5-playsinline="true"
-                    preload="auto"
+                    preload="metadata"
                     controls
                     controlsList="nodownload"
                     className="w-full h-full max-h-[68dvh] sm:max-h-[78dvh] object-contain bg-black"

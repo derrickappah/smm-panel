@@ -64,7 +64,7 @@ const AdminMonitoringDashboard = () => {
             if (!res.ok) throw new Error('Failed to fetch monitoring metrics');
             return res.json();
         },
-        refetchInterval: 15000 // 15 seconds auto-refresh
+        refetchInterval: 60000 // 60s auto-refresh
     });
 
     const health = data?.health || {};

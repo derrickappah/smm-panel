@@ -577,6 +577,11 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     if (!user) return;
 
     const interval = setInterval(() => {
+      // Don't poll in background/hidden tabs to save egress & DB queries
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        return;
+      }
+
       // Only check if user is authenticated
       if (user) {
         console.log('Periodic status check...');

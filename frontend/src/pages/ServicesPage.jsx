@@ -4,6 +4,7 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import { supabase } from '@/lib/supabase';
+import { getCurrentUser } from '@/lib/currentUser';
 // SMMGen import removed - only using Supabase services
 import Navbar from '@/components/Navbar';
 import { Instagram, Youtube, Facebook, Twitter, ArrowRight, Tag, MessageCircle, Send, Music, Search, X } from 'lucide-react';
@@ -115,7 +116,7 @@ const ServicesPage = ({ user, onLogout }) => {
     try {
       // Fetch the current user's role to determine visibility of seller-only services
       let userRole = 'user';
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const authUser = await getCurrentUser();
       if (authUser) {
         const { data: profile } = await supabase
           .from('profiles')

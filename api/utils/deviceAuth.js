@@ -350,7 +350,30 @@ export async function resolveDevice(req, res = null, options = {}) {
  * @throws {Error} Throws generic 403 error if device is banned
  */
 export async function enforceDeviceNotBanned(req, res = null, userId = null) {
+  // Fast path: skip DB lookups if this device+user pair was verified clean recently.
+  // The `:banned` key is checked first and is set to 'true' by banDeviceInDatabase,
+  // so device bans still take effect immediately.
+  const existingDeviceId = getDeviceIdFromRequest(req);
+  if (existingDeviceId) {
+    const fastHash = hashDeviceId(existingDeviceId);
+    const okCacheKey = `smm:device:${fastHash}:ok:${userId || 'anon'}`;
+    const [bannedFlag, okFlag] = await Promise.all([
+      getCached(`smm:device:${fastHash}:banned`),
+      getCached(okCacheKey)
+    ]);
+    const flaggedBanned = bannedFlag === true || bannedFlag === 'true';
+    const verifiedOk = okFlag === true || okFlag === 'true';
+    if (!flaggedBanned && verifiedOk) {
+      return { deviceId: existingDeviceId, deviceHash: fastHash, deviceRecord: null };
+    }
+  }
+
   const { deviceId, deviceHash, isBanned, deviceRecord } = await resolveDevice(req, res, { userId });
+
+  if (!isBanned) {
+    // Cache the clean result for 10 minutes (also bounds last_seen_at updates to ~10-15 min)
+    await setCached(`smm:device:${deviceHash}:ok:${userId || 'anon'}`, 'true', 600);
+  }
 
   if (isBanned) {
     // Log security event for audit trail

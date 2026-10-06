@@ -1,5 +1,6 @@
 import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
+import { getCurrentUser } from '@/lib/currentUser';
 import { checkOrdersStatusBatch } from '@/lib/orderStatusCheck';
 import Navbar from '@/components/Navbar';
 import { Button } from '@/components/ui/button';
@@ -37,7 +38,7 @@ const OrderHistory = ({ user, onLogout }) => {
 
   const fetchData = useCallback(async () => {
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const authUser = await getCurrentUser();
       if (!authUser) return;
 
       // Query regular orders and legacy combo builder parent orders

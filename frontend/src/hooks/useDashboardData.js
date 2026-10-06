@@ -1,13 +1,14 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { getCurrentUser } from '@/lib/currentUser';
 import { checkOrdersStatusBatch } from '@/lib/orderStatusCheck';
 import { toast } from 'sonner';
 
 // Fetch services query function
 const fetchServices = async () => {
   // Get current user role to filter services
-  const { data: { user: authUser } } = await supabase.auth.getUser();
+  const authUser = await getCurrentUser();
   let userRole = 'user';
 
   if (authUser) {
@@ -86,7 +87,7 @@ const fetchServices = async () => {
 
 // Fetch recent orders query function
 const fetchRecentOrders = async () => {
-  const { data: { user: authUser } } = await supabase.auth.getUser();
+  const authUser = await getCurrentUser();
   if (!authUser) return { orders: [], count: 0 };
 
   try {
@@ -227,7 +228,7 @@ const fetchRecentOrders = async () => {
 // Fetch all pending orders for the current user
 const fetchAllPendingOrders = async () => {
   console.log('fetchAllPendingOrders called');
-  const { data: { user: authUser } } = await supabase.auth.getUser();
+  const authUser = await getCurrentUser();
   if (!authUser) {
     console.log('No authenticated user, returning empty array');
     return [];
@@ -452,8 +453,8 @@ export const useDashboardData = () => {
   } = useQuery({
     queryKey: ['services'],
     queryFn: fetchServices,
-    staleTime: 0,
-    refetchInterval: 15000, // 15s polling fallback
+    staleTime: 60 * 1000,
+    refetchInterval: 300 * 1000, // 5m polling fallback (realtime handles live sync)
     refetchOnWindowFocus: true,
     retry: 1,
     onError: (error) => {

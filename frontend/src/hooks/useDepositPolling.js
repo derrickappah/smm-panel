@@ -1,5 +1,6 @@
 import { useEffect, useRef, useCallback, useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { getCurrentUser } from '@/lib/currentUser';
 import { toast } from 'sonner';
 
 /**
@@ -128,7 +129,7 @@ export function useDepositPolling(
    */
   const verifyBalanceForTransaction = useCallback(async (transaction) => {
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const authUser = await getCurrentUser();
       if (!authUser) {
         console.warn('No authenticated user found for balance verification');
         return false;

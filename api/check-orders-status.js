@@ -216,6 +216,10 @@ export default async function handler(req, res) {
             details: []
         };
 
+        // Orders whose status didn't change: their last_status_check is bumped in ONE batched
+        // UPDATE at the end instead of one PATCH per order (was ~120K requests/day).
+        const unchangedIds = [];
+
         // Helper to update order in database
         const updateOrder = async (orderId, newStatus, provider) => {
             const { error: updateError } = await dbClient
@@ -309,10 +313,8 @@ export default async function handler(req, res) {
                                 });
                             }
                         } else {
-                            // Even if status unchanged, update last_status_check
-                            await dbClient.from('orders').update({
-                                last_status_check: new Date().toISOString()
-                            }).eq('id', order.id);
+                            // Status unchanged: queue for batched last_status_check update
+                            unchangedIds.push(order.id);
                         }
                     } else {
                         // If not in batch response, fall back to individual check if only one order
@@ -349,9 +351,7 @@ export default async function handler(req, res) {
                                     });
                                 }
                             } else {
-                                await dbClient.from('orders').update({
-                                    last_status_check: new Date().toISOString()
-                                }).eq('id', order.id);
+                                unchangedIds.push(order.id);
                             }
                         } else {
                             results.errors.push({ id: order.id, provider: providerName, error: 'Status not found in batch response' });
@@ -446,6 +446,17 @@ export default async function handler(req, res) {
             processProviderBatch('quickmedia', groups.quickmedia, quickmediaUrl, quickmediaKey, mapQuickMediaStatus, 'quickmedia_order_id'),
             ...dynamicPromises
         ]);
+
+        // Single batched write for all orders whose status was unchanged
+        if (unchangedIds.length > 0) {
+            const { error: batchErr } = await dbClient
+                .from('orders')
+                .update({ last_status_check: new Date().toISOString() })
+                .in('id', unchangedIds);
+            if (batchErr) {
+                console.warn('[StatusCheck] Failed batched last_status_check update:', batchErr.message);
+            }
+        }
 
         return res.status(200).json({ success: true, ...results });
 

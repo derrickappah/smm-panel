@@ -57,7 +57,7 @@ const DevDashboard = ({ user }) => {
             if (!response.ok) throw new Error('Unauthorized or fetch failed');
             return response.json();
         },
-        refetchInterval: 10000 // 10s auto-refresh for metrics
+        refetchInterval: 60000 // 60s auto-refresh for metrics (realtime updates handle live changes)
     });
 
     useEffect(() => {

@@ -1,5 +1,6 @@
 import React, { useState, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
+import { getCurrentUser } from '@/lib/currentUser';
 import Navbar from '@/components/Navbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -67,7 +68,7 @@ const TransactionsPage = ({ user, onLogout }) => {
   const fetchTransactions = async () => {
     setLoading(true);
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const authUser = await getCurrentUser();
       if (!authUser) return;
 
       // For regular users, only fetch their own transactions
@@ -203,7 +204,7 @@ const TransactionsPage = ({ user, onLogout }) => {
         }
       } else {
         // Insert new record
-        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const authUser = await getCurrentUser();
         const { error } = await supabase
           .from('verified_transactions')
           .insert({
