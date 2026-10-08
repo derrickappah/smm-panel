@@ -244,11 +244,11 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
           </div>
         )}
 
-        {isLoadingMessages ? (
+        {isLoadingMessages && messages.length === 0 ? (
           <div className="flex items-center justify-center h-full">
             <div className="w-8 h-8 border-2 border-gray-300 border-t-[#075e54] rounded-full animate-spin"></div>
           </div>
-        ) : messages.length === 0 ? (
+        ) : !isLoadingMessages && messages.length === 0 ? (
           <div className="flex items-center justify-center h-full text-gray-500">
             <div className="bg-white/80 px-4 py-2 rounded-lg shadow-sm text-sm">
               No messages yet. Start the conversation!

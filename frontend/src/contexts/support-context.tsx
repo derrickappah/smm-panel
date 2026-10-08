@@ -83,6 +83,17 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   const presenceHeartbeatRef = useRef<NodeJS.Timeout | null>(null);
   const globalPresenceHeartbeatRef = useRef<NodeJS.Timeout | null>(null);
   const inFlightConversationRef = useRef<Promise<Conversation | null> | null>(null);
+  const messagesRef = useRef<Message[]>([]);
+  const conversationsRef = useRef<Conversation[]>([]);
+  const loadedTargetIdRef = useRef<string | null>(null);
+
+  useEffect(() => {
+    messagesRef.current = messages;
+  }, [messages]);
+
+  useEffect(() => {
+    conversationsRef.current = conversations;
+  }, [conversations]);
 
   // Load user's conversations (should only be 0 or 1 conversation)
   const loadConversations = useCallback(async () => {
@@ -287,6 +298,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       return null; // Don't create if user ID is not available
     }
 
+    if (currentConversationRef.current && currentConversationRef.current.user_id === userRole.userId) {
+      return currentConversationRef.current;
+    }
+
     if (inFlightConversationRef.current) {
       return inFlightConversationRef.current;
     }
@@ -338,7 +353,9 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         });
         setCurrentConversation(existing);
         currentConversationRef.current = existing;
-        loadMessages(existing.id);
+        if (loadedTargetIdRef.current !== existing.id || messagesRef.current.length === 0) {
+          loadMessages(existing.id);
+        }
         markMessagesAsRead(existing.id);
         return existing;
       }
@@ -400,7 +417,9 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
             });
             setCurrentConversation(raceConv);
             currentConversationRef.current = raceConv;
-            loadMessages(raceConv.id);
+            if (loadedTargetIdRef.current !== raceConv.id || messagesRef.current.length === 0) {
+              loadMessages(raceConv.id);
+            }
             markMessagesAsRead(raceConv.id);
             return raceConv;
           }
@@ -451,7 +470,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
   // Load messages for a conversation or ticket
   const loadMessages = useCallback(async (ticketIdOrConversationId: string, isTicket: boolean = false) => {
-    setIsLoadingMessages(true);
+    // Only show full loading spinner if we don't have messages for this target yet
+    if (loadedTargetIdRef.current !== ticketIdOrConversationId || messagesRef.current.length === 0) {
+      setIsLoadingMessages(true);
+    }
     setHasMoreMessages(false);
     oldestMessageIdRef.current = null;
 
@@ -474,6 +496,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       const messagesData = (data || []).reverse(); // Reverse to show oldest first
       setMessages(messagesData);
+      loadedTargetIdRef.current = ticketIdOrConversationId;
 
       if (messagesData.length > 0) {
         oldestMessageIdRef.current = messagesData[0].id;
@@ -869,7 +892,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
   // Select conversation and load messages (defined after loadMessages and markMessagesAsRead)
   const selectConversation = useCallback(async (conversationId: string, convObj?: Conversation) => {
-    let conversation = convObj || conversations.find((c) => c.id === conversationId);
+    let conversation = convObj || conversationsRef.current.find((c) => c.id === conversationId);
     if (!conversation) {
       const { data, error } = await supabase
         .from('conversations')
@@ -882,12 +905,15 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       }
     }
     if (conversation) {
+      const isAlreadyCurrent = currentConversationRef.current?.id === conversation.id;
       setCurrentConversation(conversation);
       currentConversationRef.current = conversation;
-      await loadMessages(conversation.id);
+      if (!isAlreadyCurrent || messagesRef.current.length === 0) {
+        await loadMessages(conversation.id);
+      }
       await markMessagesAsRead(conversation.id);
     }
-  }, [conversations, loadMessages, markMessagesAsRead]);
+  }, [loadMessages, markMessagesAsRead]);
 
   // Set typing indicator
   const setTyping = useCallback(async (conversationId: string, isTyping: boolean) => {
@@ -1825,7 +1851,6 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   useEffect(() => {
     // Wait for userRole to be loaded before attempting to create/select conversations
     if (isLoadingUserRole) {
-      console.log('Waiting for userRole to load...');
       return;
     }
 
@@ -1833,61 +1858,18 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       // If we have a conversation but it's not selected (or different), select it
       if (conversations.length > 0) {
         const conv = conversations[0];
-        if (!currentConversation || conv.id !== currentConversation.id) {
+        if (!currentConversationRef.current || conv.id !== currentConversationRef.current.id) {
           console.log('Auto-selecting conversation:', conv.id);
           setCurrentConversation(conv);
           currentConversationRef.current = conv;
-          loadMessages(conv.id);
+          if (loadedTargetIdRef.current !== conv.id || messagesRef.current.length === 0) {
+            loadMessages(conv.id);
+          }
           markMessagesAsRead(conv.id);
         }
       }
-      // If no conversation exists, create one
-      else if (conversations.length === 0 && !currentConversation) {
-        console.log('No conversation found, creating one...');
-        getOrCreateConversation().then((conv) => {
-          if (conv) {
-            console.log('Conversation created/retrieved:', conv.id);
-            // Add to conversations list if not already there (should be added by getOrCreateConversation, but ensure it)
-            setConversations((prev) => {
-              if (prev.some(c => c.id === conv.id)) {
-                return prev;
-              }
-              return [conv, ...prev];
-            });
-            // Select the conversation immediately
-            setCurrentConversation(conv);
-            currentConversationRef.current = conv;
-            loadMessages(conv.id);
-            markMessagesAsRead(conv.id);
-          } else {
-            console.error('getOrCreateConversation returned null');
-            // Retry after a short delay if creation failed
-            setTimeout(() => {
-              if (!currentConversation && conversations.length === 0) {
-                console.log('Retrying conversation creation...');
-                getOrCreateConversation().then((retryConv) => {
-                  if (retryConv) {
-                    setConversations((prev) => {
-                      if (prev.some(c => c.id === retryConv.id)) {
-                        return prev;
-                      }
-                      return [retryConv, ...prev];
-                    });
-                    setCurrentConversation(retryConv);
-                    currentConversationRef.current = retryConv;
-                    loadMessages(retryConv.id);
-                    markMessagesAsRead(retryConv.id);
-                  }
-                });
-              }
-            }, 1000);
-          }
-        }).catch((error) => {
-          console.error('Error in auto-select conversation:', error);
-        });
-      }
     }
-  }, [isAdmin, userRole?.userId, conversations, currentConversation?.id, isLoadingConversations, isLoadingUserRole, getOrCreateConversation, loadMessages, markMessagesAsRead]);
+  }, [isAdmin, userRole?.userId, conversations, isLoadingConversations, isLoadingUserRole, loadMessages, markMessagesAsRead]);
 
   // Load tickets on mount (prioritize tickets over conversations)
   useEffect(() => {

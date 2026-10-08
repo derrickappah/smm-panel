@@ -19,13 +19,18 @@ const SupportPageContent = ({ user, onLogout }) => {
     selectConversation
   } = useSupport();
 
-  // Automatically get or create conversation on mount
+  const hasInitializedRef = React.useRef(false);
+
+  // Automatically get or create conversation on mount (only once)
   React.useEffect(() => {
+    if (hasInitializedRef.current) return;
+    hasInitializedRef.current = true;
+
     let isMounted = true;
     const initChat = async () => {
       trackMetaEvent('Contact', { method: 'Live Chat' });
       const conv = await getOrCreateConversation();
-      if (conv && isMounted) {
+      if (conv && isMounted && (!currentConversation || currentConversation.id !== conv.id)) {
         selectConversation(conv.id, conv);
       }
     };
@@ -33,7 +38,7 @@ const SupportPageContent = ({ user, onLogout }) => {
     return () => {
       isMounted = false;
     };
-  }, [getOrCreateConversation, selectConversation]);
+  }, []);
 
   return (
     <div className="flex flex-col h-screen bg-[#f0f2f5] overflow-hidden">
