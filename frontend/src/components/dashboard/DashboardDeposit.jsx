@@ -24,6 +24,7 @@ const DashboardDeposit = React.memo(({
   handleMoolreDeposit,
   handleMoolreWebDeposit,
   handleExpressPayDeposit,
+  handleBachsDeposit,
   moolrePhoneNumber,
   setMoolrePhoneNumber,
   moolreChannel,
@@ -53,6 +54,7 @@ const DashboardDeposit = React.memo(({
   const enabledMethods = useMemo(() => {
     const isEnabled = (method) => {
       switch (method) {
+        case 'bachs': return !!paymentMethodSettings.bachs_enabled;
         case 'expresspay': return !!paymentMethodSettings.expresspay_enabled;
         case 'moolre_web': return !!paymentMethodSettings.moolre_web_enabled;
         case 'paystack': return !!paymentMethodSettings.paystack_enabled;
@@ -222,6 +224,20 @@ const DashboardDeposit = React.memo(({
       {enabledMethods.length >= 1 && depositMethod !== null && (
         <div className="flex flex-nowrap overflow-x-auto scrollbar-hide gap-1.5 sm:gap-2 mb-6 p-1 bg-gray-100 rounded-lg">
           {enabledMethods.map((method) => {
+            if (method === 'bachs') {
+              return (
+                <button
+                  key="bachs"
+                  type="button"
+                  onClick={() => setDepositMethod('bachs')}
+                  className={getMethodTabClass('bachs')}
+                  title="Pay with Bachs (MoMo & Card)"
+                >
+                  <span>Bachs</span>
+                  <span>(MoMo/Card)</span>
+                </button>
+              );
+            }
             if (method === 'expresspay') {
               return (
                 <button
@@ -896,6 +912,56 @@ const DashboardDeposit = React.memo(({
                 </AccordionContent>
               </AccordionItem>
             </Accordion>
+          </div>
+        </form>
+      ) : depositMethod === 'bachs' && paymentMethodSettings.bachs_enabled ? (
+        <form onSubmit={handleBachsDeposit} className="space-y-4">
+          <div>
+            <Label htmlFor="bachs-amount" className="text-sm font-medium text-gray-700 mb-2 block">Amount (GHS)</Label>
+            <Input
+              id="bachs-amount"
+              type="number"
+              step="0.01"
+              min="1"
+              placeholder="Enter amount"
+              value={depositAmount}
+              onChange={(e) => setDepositAmount(e.target.value)}
+              className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+              required
+            />
+            {renderChargedNotice('GH₵')}
+          </div>
+          <Button
+            type="submit"
+            disabled={loading || !depositAmount}
+            className="w-full h-11 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {loading ? 'Processing...' : 'Pay with Bachs'}
+          </Button>
+          <div className="flex flex-wrap items-center justify-center gap-1.5 pt-2">
+            <span className="text-xs text-gray-500 font-medium mr-1">Supported:</span>
+            <span className="text-[11px] bg-yellow-100 text-yellow-800 font-semibold px-2 py-0.5 rounded">MTN MoMo</span>
+            <span className="text-[11px] bg-red-100 text-red-800 font-semibold px-2 py-0.5 rounded">Telecel Cash</span>
+            <span className="text-[11px] bg-blue-100 text-blue-800 font-semibold px-2 py-0.5 rounded">AT Money</span>
+            <span className="text-[11px] bg-purple-100 text-purple-800 font-semibold px-2 py-0.5 rounded">Visa / Mastercard</span>
+          </div>
+          <p className="text-xs sm:text-sm text-gray-600 text-center">
+            Secure hosted checkout by Bachs. You will be redirected to complete your payment securely.
+          </p>
+          <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+            <p className="text-xs sm:text-sm text-blue-800 text-center">
+              <span className="font-semibold">Having issues with deposits?</span>
+              <br />
+              <span className="mt-1 block">Text us on WhatsApp: </span>
+              <a
+                href={whatsappLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-blue-600 hover:text-blue-800 underline focus:outline-none focus:ring-2 focus:blue-500 rounded"
+              >
+                {displayWhatsappNumber}
+              </a>
+            </p>
           </div>
         </form>
       ) : depositMethod === 'expresspay' && paymentMethodSettings.expresspay_enabled ? (

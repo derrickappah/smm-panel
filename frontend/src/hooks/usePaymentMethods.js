@@ -6,6 +6,7 @@ import { queryClient as defaultQueryClient } from '@/lib/queryClient';
 export const PAYMENT_SETTINGS_QUERY_KEY = ['payment-settings'];
 
 export const DEFAULT_PAYMENT_ORDER = [
+  'bachs',
   'expresspay',
   'moolre_web',
   'hubtel',
@@ -24,7 +25,8 @@ export const DEFAULT_PAYMENT_SETTINGS = {
     korapay_enabled: false,
     moolre_enabled: false,
     moolre_web_enabled: true, // Enable by default for immediate UI
-    expresspay_enabled: true
+    expresspay_enabled: true,
+    bachs_enabled: true
   },
   paymentMethodsOrder: DEFAULT_PAYMENT_ORDER,
   minDepositSettings: {
@@ -34,7 +36,8 @@ export const DEFAULT_PAYMENT_SETTINGS = {
     korapay_min: 1,
     moolre_min: 1,
     moolre_web_min: 1,
-    expresspay_min: 1
+    expresspay_min: 1,
+    bachs_min: 1
   },
   manualDepositDetails: {
     phone_number: '',
@@ -47,11 +50,12 @@ export const DEFAULT_PAYMENT_SETTINGS = {
   requireOtp: false, // Default to false (Admins can toggle on/off)
   requirePhoneVerification: false, // Default to false (Admins can toggle on/off via Moolre SMS)
   moolreSenderId: 'Boostupgh',
-  depositMethod: 'expresspay' // Default method
+  depositMethod: 'bachs' // Default method
 };
 
 export const isPaymentMethodEnabled = (method, paymentMethodSettings) => {
   if (!method || !paymentMethodSettings) return false;
+  if (method === 'bachs') return !!paymentMethodSettings.bachs_enabled;
   if (method === 'paystack') return !!paymentMethodSettings.paystack_enabled;
   if (method === 'manual') return !!paymentMethodSettings.manual_enabled;
   if (method === 'hubtel') return !!paymentMethodSettings.hubtel_enabled;
@@ -89,6 +93,7 @@ export const fetchPaymentSettingsFn = async () => {
       'payment_method_moolre_enabled',
       'payment_method_moolre_web_enabled',
       'payment_method_expresspay_enabled',
+      'payment_method_bachs_enabled',
       'payment_methods_order',
       'payment_method_paystack_min_deposit',
       'payment_method_manual_min_deposit',
@@ -97,6 +102,7 @@ export const fetchPaymentSettingsFn = async () => {
       'payment_method_moolre_min_deposit',
       'payment_method_moolre_web_min_deposit',
       'payment_method_expresspay_min_deposit',
+      'payment_method_bachs_min_deposit',
       'manual_deposit_phone_number',
       'manual_deposit_account_name',
       'manual_deposit_instructions',
@@ -150,7 +156,8 @@ export const fetchPaymentSettingsFn = async () => {
     korapay_enabled: getEnabled('payment_method_korapay_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.korapay_enabled),
     moolre_enabled: getEnabled('payment_method_moolre_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.moolre_enabled),
     moolre_web_enabled: getEnabled('payment_method_moolre_web_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.moolre_web_enabled),
-    expresspay_enabled: getEnabled('payment_method_expresspay_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.expresspay_enabled)
+    expresspay_enabled: getEnabled('payment_method_expresspay_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.expresspay_enabled),
+    bachs_enabled: getEnabled('payment_method_bachs_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.bachs_enabled)
   };
 
   // Parse Payment Methods Order
@@ -177,7 +184,8 @@ export const fetchPaymentSettingsFn = async () => {
     korapay_min: getMin('payment_method_korapay_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.korapay_min),
     moolre_min: getMin('payment_method_moolre_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.moolre_min),
     moolre_web_min: getMin('payment_method_moolre_web_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.moolre_web_min),
-    expresspay_min: getMin('payment_method_expresspay_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.expresspay_min)
+    expresspay_min: getMin('payment_method_expresspay_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.expresspay_min),
+    bachs_min: getMin('payment_method_bachs_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.bachs_min)
   };
 
   // Parse Manual Details

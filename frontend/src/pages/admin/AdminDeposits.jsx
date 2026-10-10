@@ -601,6 +601,50 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
     }
   }, [onRefresh, queryClient, refetch]);
 
+  const handleVerifyBachsDeposit = useCallback(async (deposit) => {
+    setVerifyingDeposit(deposit.id);
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        throw new Error('Please log in again as admin.');
+      }
+
+      const response = await fetch('/api/manual-verify-bachs-deposit', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          transactionId: deposit.id,
+          checkoutId: deposit.bachs_checkout_id
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        throw new Error(data.error || data.message || 'Failed to verify Bachs deposit');
+      }
+
+      if (data.status === 'approved') {
+        toast.success('Bachs deposit verified and balance credited successfully!');
+      } else {
+        toast.info(data.message || 'Bachs deposit status checked.');
+      }
+
+      queryClient.invalidateQueries({ queryKey: ['admin', 'deposits'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
+      refetch();
+      if (onRefresh) onRefresh();
+    } catch (error) {
+      console.error('Failed to verify Bachs deposit:', error);
+      toast.error(error.message || 'Failed to verify Bachs deposit');
+    } finally {
+      setVerifyingDeposit(null);
+    }
+  }, [onRefresh, queryClient, refetch]);
+
   const handleVerifyHubtelDeposit = useCallback(async (deposit, manualRef = null) => {
     setVerifyingDeposit(deposit.id);
     try {
@@ -771,6 +815,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
       'moolre': 'Moolre',
       'moolre_web': 'Moolre Web',
       'expresspay': 'expressPay Ghana',
+      'bachs': 'Bachs (MoMo/Card)',
       'ref_bonus': 'Referral Bonus'
     };
     return methodMap[method.toLowerCase()] || method.charAt(0).toUpperCase() + method.slice(1);
@@ -789,6 +834,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
       'moolre': 'bg-teal-100 text-teal-700 border-teal-200',
       'moolre_web': 'bg-cyan-100 text-cyan-700 border-cyan-200',
       'expresspay': 'bg-emerald-100 text-emerald-700 border-emerald-200',
+      'bachs': 'bg-indigo-100 text-indigo-700 border-indigo-200',
       'ref_bonus': 'bg-pink-100 text-pink-700 border-pink-200'
     };
     return colorMap[methodLower] || 'bg-gray-100 text-gray-700 border-gray-200';
@@ -814,6 +860,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
     const isMoolre = depositMethod === 'moolre';
     const isMoolreWeb = depositMethod === 'moolre_web';
     const isExpressPay = depositMethod === 'expresspay';
+    const isBachs = depositMethod === 'bachs';
 
     return (
       <div className="grid grid-cols-12 gap-4 p-4 items-center bg-white hover:bg-gray-50 transition-colors border-b border-gray-200 min-w-[1200px]">
@@ -869,6 +916,12 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
           )}
           {deposit.expresspay_token && (
             <p className="text-xs text-gray-500 mt-1">Token: {deposit.expresspay_token.slice(0, 14)}...</p>
+          )}
+          {deposit.bachs_reference && (
+            <p className="text-xs text-gray-500 mt-1">Ref: {deposit.bachs_reference}</p>
+          )}
+          {deposit.bachs_checkout_id && (
+            <p className="text-xs text-gray-500 mt-1">Checkout: {deposit.bachs_checkout_id}</p>
           )}
         </div>
         <div className="col-span-2">
@@ -945,6 +998,17 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                   className="text-xs min-h-[36px] border-emerald-500 text-emerald-600 hover:bg-emerald-50"
                 >
                   {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with expressPay'}
+                </Button>
+              )}
+              {isBachs && (
+                <Button
+                  onClick={() => handleVerifyBachsDeposit(deposit)}
+                  disabled={verifyingDeposit === deposit.id}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs min-h-[36px] border-indigo-500 text-indigo-600 hover:bg-indigo-50"
+                >
+                  {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Bachs'}
                 </Button>
               )}
 

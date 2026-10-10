@@ -27,7 +27,8 @@ const DEPOSIT_LIMITS = {
   korapay: { min: 1, max: 50000 },
   moolre: { min: 1, max: 1000 },
   moolre_web: { min: 1, max: 1000 },
-  expresspay: { min: 1, max: 5000 }
+  expresspay: { min: 1, max: 5000 },
+  bachs: { min: 1, max: 10000 }
 };
 
 // Rate limiting: 5 deposits per hour per user

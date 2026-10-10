@@ -53,12 +53,21 @@ const PaymentCallback = ({ onUpdateUser }) => {
           getParam('reference_id') ||
           getParam('externalref') ||
           getParam('external_ref') ||
+          getParam('session_id') ||
+          getParam('checkout_id') ||
           tokenParam ||
           orderIdParam;
 
         // Determine payment method robustly
         let paymentMethod = 'korapay';
         if (
+          rawMethod.includes('bachs') ||
+          (reference && reference.startsWith('BACHS_')) ||
+          (reference && reference.startsWith('chk_')) ||
+          getParam('session_id')?.startsWith('chk_')
+        ) {
+          paymentMethod = 'bachs';
+        } else if (
           rawMethod.includes('expresspay') ||
           Boolean(tokenParam) ||
           (orderIdParam && (orderIdParam.startsWith('EXP_') || orderIdParam.toLowerCase().includes('exp')))
@@ -381,6 +390,68 @@ const PaymentCallback = ({ onUpdateUser }) => {
           } else {
             setStatus('failed');
             setMessage(verifyData.message || 'Payment not approved or was declined.');
+            toast.error(verifyData.message || 'Payment failed.');
+            setTimeout(() => navigate('/dashboard'), 3500);
+          }
+        } else if (paymentMethod === 'bachs') {
+          const verifyResponse = await fetch('/api/bachs-verify', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': authToken
+            },
+            body: JSON.stringify({
+              checkout_id: getParam('session_id') || getParam('checkout_id') || (reference && reference.startsWith('chk_') ? reference : null),
+              reference: (reference && reference.startsWith('BACHS_')) ? reference : null,
+              transaction_id: getParam('tx_id') || null
+            })
+          });
+
+          const verifyData = await verifyResponse.json();
+
+          if (verifyResponse.status === 409 || verifyData?.status === 'pending') {
+            retryCountRef.current += 1;
+            if (retryCountRef.current >= MAX_RETRIES) {
+              setStatus('success');
+              setMessage('Your payment is being confirmed. Your balance will update automatically.');
+              setTimeout(() => navigate('/dashboard'), 4000);
+              return;
+            }
+            setStatus('verifying');
+            setMessage(`Verifying payment with Bachs... (${retryCountRef.current}/${MAX_RETRIES})`);
+            setTimeout(() => verifyPayment(), 2500);
+            return;
+          }
+
+          if (!verifyResponse.ok) {
+            throw new Error(verifyData.error || 'Bachs payment verification failed');
+          }
+
+          if (verifyData.status === 'approved' || verifyData.success) {
+            if (onUpdateUser) {
+              const { data: updatedProfile } = await supabase
+                .from('profiles')
+                .select('id, balance')
+                .eq('id', authUser.id)
+                .single();
+              if (updatedProfile) onUpdateUser(updatedProfile);
+            }
+
+            setStatus('success');
+            const amt = parseFloat(verifyData.amount || 0).toFixed(2);
+            setMessage(`Payment successful! ₵${amt} has been added to your account.`);
+            toast.success(`Payment successful! ₵${amt} added to your balance.`);
+
+            trackMetaEvent('Purchase', {
+              value: parseFloat(verifyData.amount || 0),
+              currency: 'GHS',
+              content_name: 'Wallet Deposit (Bachs)'
+            });
+
+            setTimeout(() => navigate('/dashboard'), 3000);
+          } else {
+            setStatus('failed');
+            setMessage(verifyData.message || 'Payment was not approved or cancelled.');
             toast.error(verifyData.message || 'Payment failed.');
             setTimeout(() => navigate('/dashboard'), 3500);
           }

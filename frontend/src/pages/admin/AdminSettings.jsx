@@ -172,10 +172,60 @@ const AdminSettings = memo(() => {
   const [savingMoolreConfig, setSavingMoolreConfig] = useState(false);
 
   // expressPay Ghana State
-  const [expresspayMerchantId, setExpresspayMerchantId] = useState('332604139135');
-  const [expresspayApiKey, setExpresspayApiKey] = useState('yMKBvZToq1Qkv4Vx7jFqs-Qs84utOyvl5zmfrhO27q-T2pi8YTuGAKdS9TcKFDK-VEbuTviKFqzMF3qtQ4O');
-  const [expresspayMode, setExpresspayMode] = useState('sandbox');
+  const [expresspayMerchantId, setExpresspayMerchantId] = useState('513907792936');
+  const [expresspayApiKey, setExpresspayApiKey] = useState('JsFpZgcWt50KtHr5rXfvY-1jNHXNF9xp8t9sGVLgXT-YlYUb6hjS6Ogv4lccgiT-7luN8ciOkJrhud7I5gn');
+  const [expresspayMode, setExpresspayMode] = useState('live');
   const [savingExpresspayConfig, setSavingExpresspayConfig] = useState(false);
+
+  // Bachs Gateway State
+  const [bachsSecretKey, setBachsSecretKey] = useState('sk_live_8955eece_mZYQVJcXXVDY44FMrw1FD4I7N3oSO3YwkazheZy4Dso');
+  const [bachsWebhookSecret, setBachsWebhookSecret] = useState('whsec_a17bca8edf93c8434b28979069d14a1d0cd442dbeb22b1753aacdb6957202cc3');
+  const [bachsMode, setBachsMode] = useState('live');
+  const [savingBachsConfig, setSavingBachsConfig] = useState(false);
+
+  const fetchBachsSettings = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('app_settings')
+        .select('key, value')
+        .in('key', ['bachs_secret_key', 'bachs_webhook_secret', 'bachs_mode']);
+
+      if (!error && data) {
+        data.forEach(item => {
+          if (item.key === 'bachs_secret_key' && item.value) setBachsSecretKey(item.value);
+          if (item.key === 'bachs_webhook_secret' && item.value) setBachsWebhookSecret(item.value);
+          if (item.key === 'bachs_mode' && item.value) setBachsMode(item.value);
+        });
+      }
+    } catch (err) {
+      console.warn('Failed to load Bachs settings:', err);
+    }
+  }, []);
+
+  const handleSaveBachsSettings = async () => {
+    setSavingBachsConfig(true);
+    try {
+      const updates = [
+        { key: 'bachs_secret_key', value: bachsSecretKey.trim(), description: 'Bachs API Secret Key (sk_live_... or sk_sandbox_...)' },
+        { key: 'bachs_webhook_secret', value: bachsWebhookSecret.trim(), description: 'Bachs Webhook Endpoint Signing Secret (whsec_...)' },
+        { key: 'bachs_mode', value: bachsMode.trim(), description: 'Bachs environment mode (sandbox or live)' }
+      ];
+
+      for (const item of updates) {
+        const { error } = await supabase
+          .from('app_settings')
+          .upsert(item, { onConflict: 'key' });
+        if (error) throw error;
+      }
+
+      toast.success('Bachs configuration saved successfully!');
+    } catch (err) {
+      console.error('Failed to save Bachs settings:', err);
+      toast.error(err.message || 'Failed to save Bachs settings');
+    } finally {
+      setSavingBachsConfig(false);
+    }
+  };
 
   const fetchExpressPaySettings = useCallback(async () => {
     try {
@@ -271,7 +321,8 @@ const AdminSettings = memo(() => {
     }
     fetchMoolreSettingsAndData();
     fetchExpressPaySettings();
-  }, [remotePaymentSettings, remoteMinDepositSettings, remoteManualDepositDetails, remoteWhatsappNumber, remoteSupportPhoneNumber, remoteRequireCaptcha, remoteRequireOtp, remoteRequirePhoneVerification, remoteMoolreSenderId, remotePaymentOrder, isLoading, fetchMoolreSettingsAndData, fetchExpressPaySettings]);
+    fetchBachsSettings();
+  }, [remotePaymentSettings, remoteMinDepositSettings, remoteManualDepositDetails, remoteWhatsappNumber, remoteSupportPhoneNumber, remoteRequireCaptcha, remoteRequireOtp, remoteRequirePhoneVerification, remoteMoolreSenderId, remotePaymentOrder, isLoading, fetchMoolreSettingsAndData, fetchExpressPaySettings, fetchBachsSettings]);
 
   const handleSaveMoolreSettings = async () => {
     setSavingMoolreConfig(true);
@@ -503,6 +554,11 @@ const AdminSettings = memo(() => {
         description = 'Enable/disable expressPay Ghana payment method';
         stateKey = 'expresspay_enabled';
         displayName = 'expressPay Ghana';
+      } else if (method === 'bachs') {
+        settingKey = 'payment_method_bachs_enabled';
+        description = 'Enable/disable Bachs payment method';
+        stateKey = 'bachs_enabled';
+        displayName = 'Bachs';
       } else {
         throw new Error('Unknown payment method');
       }
@@ -616,6 +672,11 @@ const AdminSettings = memo(() => {
         description = 'Minimum deposit amount for expressPay Ghana payment method';
         stateKey = 'expresspay_min';
         displayName = 'expressPay Ghana';
+      } else if (method === 'bachs') {
+        settingKey = 'payment_method_bachs_min_deposit';
+        description = 'Minimum deposit amount for Bachs payment method';
+        stateKey = 'bachs_min';
+        displayName = 'Bachs';
       } else {
         throw new Error('Unknown payment method');
       }
@@ -1004,6 +1065,15 @@ const AdminSettings = memo(() => {
 
   const paymentMethods = useMemo(() => [
     {
+      id: 'bachs',
+      name: 'Bachs',
+      description: 'Bachs Hosted Checkout (MoMo & Card)',
+      icon: CreditCard,
+      color: 'bg-indigo-100 text-indigo-600',
+      enabled: paymentMethodSettings.bachs_enabled,
+      min: minDepositSettings.bachs_min
+    },
+    {
       id: 'expresspay',
       name: 'expressPay Ghana',
       description: 'expressPay Ghana Mobile Money & Cards',
@@ -1125,6 +1195,87 @@ const AdminSettings = memo(() => {
 
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 space-y-6">
+          {/* Bachs Gateway Credentials */}
+          <Card className="border-2 border-indigo-100 shadow-md">
+            <CardHeader className="bg-gradient-to-r from-indigo-50/60 to-purple-50/60">
+              <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+                <div className="flex items-center gap-3">
+                  <div className="p-2 bg-indigo-100 text-indigo-700 rounded-lg">
+                    <Key className="w-5 h-5" />
+                  </div>
+                  <div>
+                    <CardTitle>Bachs Gateway Configuration</CardTitle>
+                    <CardDescription>Configure Bachs API Secret Key, Webhook Signing Secret, and Mode.</CardDescription>
+                  </div>
+                </div>
+                <Badge variant={bachsMode === 'live' ? 'default' : 'secondary'} className={bachsMode === 'live' ? 'bg-green-600' : 'bg-amber-500 text-white'}>
+                  {bachsMode === 'live' ? 'Production Mode' : 'Sandbox / Test Mode'}
+                </Badge>
+              </div>
+            </CardHeader>
+            <CardContent className="space-y-6 pt-6">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+                <div className="space-y-2">
+                  <Label htmlFor="bachs-mode-select">Environment Mode</Label>
+                  <Select
+                    value={bachsMode}
+                    onValueChange={(val) => setBachsMode(val)}
+                  >
+                    <SelectTrigger id="bachs-mode-select">
+                      <SelectValue placeholder="Select environment" />
+                    </SelectTrigger>
+                    <SelectContent>
+                      <SelectItem value="live">Live / Production (api.bachs.io)</SelectItem>
+                      <SelectItem value="sandbox">Sandbox / Testing (sandbox-api.bachs.io)</SelectItem>
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">Switch to Live once production credentials are ready.</p>
+                </div>
+                <div className="space-y-2">
+                  <Label htmlFor="bachs-secret-key">Secret Key</Label>
+                  <Input
+                    id="bachs-secret-key"
+                    type="password"
+                    value={bachsSecretKey}
+                    onChange={(e) => setBachsSecretKey(e.target.value)}
+                    placeholder="sk_live_... or sk_sandbox_..."
+                    className="font-mono text-sm"
+                  />
+                  <p className="text-xs text-muted-foreground">Secret key from Bachs Developer Portal (sk_live_... / sk_sandbox_...).</p>
+                </div>
+              </div>
+              <div className="space-y-2">
+                <Label htmlFor="bachs-webhook-secret">Webhook Signing Secret</Label>
+                <Input
+                  id="bachs-webhook-secret"
+                  type="password"
+                  value={bachsWebhookSecret}
+                  onChange={(e) => setBachsWebhookSecret(e.target.value)}
+                  placeholder="whsec_..."
+                  className="font-mono text-sm"
+                />
+                <p className="text-xs text-muted-foreground">Webhook endpoint secret used to verify incoming events (whsec_...).</p>
+              </div>
+              <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-indigo-900 space-y-1">
+                <p className="font-semibold">Webhook Destination URL:</p>
+                <p className="font-mono select-all bg-white/70 p-1.5 rounded border border-indigo-200">
+                  https://boostupgh.com/api/bachs-webhook
+                </p>
+                <p className="text-muted-foreground">Subscribe to <span className="font-semibold">collection.succeeded</span> in the Bachs Developer Portal.</p>
+              </div>
+            </CardContent>
+            <CardFooter className="bg-gray-50/50 justify-end rounded-b-xl border-t p-4">
+              <Button
+                onClick={handleSaveBachsSettings}
+                disabled={savingBachsConfig}
+                className="bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm"
+              >
+                <Save className="w-4 h-4 mr-2" />
+                {savingBachsConfig ? 'Saving...' : 'Save Bachs Settings'}
+              </Button>
+            </CardFooter>
+          </Card>
+
           {/* expressPay Ghana Gateway Credentials */}
           <Card className="border-2 border-emerald-100 shadow-md">
             <CardHeader className="bg-gradient-to-r from-emerald-50/60 to-teal-50/60">
