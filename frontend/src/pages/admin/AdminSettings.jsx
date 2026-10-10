@@ -1217,18 +1217,15 @@ const AdminSettings = memo(() => {
               <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
                 <div className="space-y-2">
                   <Label htmlFor="bachs-mode-select">Environment Mode</Label>
-                  <Select
+                  <select
+                    id="bachs-mode-select"
                     value={bachsMode}
-                    onValueChange={(val) => setBachsMode(val)}
+                    onChange={(e) => setBachsMode(e.target.value)}
+                    className="w-full h-10 px-3 text-sm bg-white border border-gray-300 rounded-lg shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 font-medium"
                   >
-                    <SelectTrigger id="bachs-mode-select">
-                      <SelectValue placeholder="Select environment" />
-                    </SelectTrigger>
-                    <SelectContent>
-                      <SelectItem value="live">Live / Production (api.bachs.io)</SelectItem>
-                      <SelectItem value="sandbox">Sandbox / Testing (sandbox-api.bachs.io)</SelectItem>
-                    </SelectContent>
-                  </Select>
+                    <option value="live">Live / Production (api.bachs.io)</option>
+                    <option value="sandbox">Sandbox / Testing (sandbox-api.bachs.io)</option>
+                  </select>
                   <p className="text-xs text-muted-foreground">Switch to Live once production credentials are ready.</p>
                 </div>
                 <div className="space-y-2">
