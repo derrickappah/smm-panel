@@ -133,7 +133,9 @@ export default async function handler(req, res) {
       const sessionStatus = (sessionData.status || '').toLowerCase();
       const paymentStatus = (sessionData.payment_status || '').toLowerCase();
       const isPaid = sessionStatus === 'complete' || sessionStatus === 'completed' || paymentStatus === 'paid' || sessionStatus === 'succeeded';
-      const chargeId = sessionData.charge_id || sessionData.payment_intent || sessionData.id;
+      
+      const sessionCheckoutId = sessionData.checkout_id || sessionData.id || verifyCheckoutId;
+      const chargeId = sessionData.charge?.payment_id || sessionData.charge_id || sessionData.payment_intent || sessionCheckoutId;
 
       if (isPaid) {
         // 5. Approve transaction & credit user balance atomically via RPC

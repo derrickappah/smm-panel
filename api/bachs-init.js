@@ -131,7 +131,7 @@ export default async function handler(req, res) {
       origin = `https://${origin}`;
     }
 
-    const successUrl = `${origin}/payment/callback?method=bachs&reference=${reference}&tx_id=${transaction.id}&session_id={CHECKOUT_SESSION_ID}`;
+    const successUrl = `${origin}/payment/callback?method=bachs&reference=${reference}&tx_id=${transaction.id}`;
     const cancelUrl = `${origin}/dashboard`;
 
     // 8. Prepare Bachs Checkout Session payload
