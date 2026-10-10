@@ -1256,7 +1256,7 @@ const AdminSettings = memo(() => {
               <div className="p-3 bg-indigo-50 border border-indigo-200 rounded-lg text-xs text-indigo-900 space-y-1">
                 <p className="font-semibold">Webhook Destination URL:</p>
                 <p className="font-mono select-all bg-white/70 p-1.5 rounded border border-indigo-200">
-                  https://boostupgh.com/api/bachs-webhook
+                  https://www.boostupgh.com/api/bachs-webhook
                 </p>
                 <p className="text-muted-foreground">Subscribe to <span className="font-semibold">collection.succeeded</span> in the Bachs Developer Portal.</p>
               </div>
