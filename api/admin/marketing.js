@@ -556,6 +556,184 @@ export default async function handler(req, res) {
     }
 
     // -------------------------------------------------------------------------
+    // ACTION: EXPORT SINGLE SEGMENT TO CSV (Direct Segment Download)
+    // -------------------------------------------------------------------------
+    if (action === 'export_segment') {
+      const segmentCodeRaw = req.body?.segment_code || req.query?.segment_code;
+      const segmentCode = parseInt(segmentCodeRaw, 10);
+
+      if (isNaN(segmentCode) || segmentCode < 1 || segmentCode > 12) {
+        return res.status(400).json({ error: 'Valid segment_code (1-12) is required' });
+      }
+
+      const segmentDef = CANONICAL_SEGMENTS.find(s => s.code === segmentCode);
+      const isHoldSegment = segmentCode === 12;
+
+      // Deduplicate by phone_e164 (pick most recently active account)
+      const exportQuery = `
+        SELECT 
+          DISTINCT ON (f.phone_e164)
+          f.user_id,
+          f.phone_e164,
+          f.raw_phone,
+          f.verified_balance,
+          f.balance_state,
+          f.primary_segment,
+          f.priority_category,
+          f.selection_reason,
+          f.deposits_lifetime,
+          f.total_deposit_amount,
+          f.last_deposit_at,
+          f.orders_lifetime,
+          f.total_spend,
+          f.last_order_at,
+          f.shortfall,
+          f.target_service_name,
+          f.is_eligible,
+          f.ineligibility_reasons
+        FROM public.tg_customer_features_daily f
+        WHERE f.snapshot_date = CURRENT_DATE 
+          AND f.primary_segment = $1
+          ${isHoldSegment ? '' : 'AND f.is_eligible = TRUE'}
+        ORDER BY f.phone_e164, f.last_active_at DESC NULLS LAST;
+      `;
+
+      // Use rpc or direct postgres execute if available, or postgres query through Supabase
+      // In Supabase JS client, we can query tg_customer_features_daily directly
+      let customers = [];
+      const { data: dbData, error: dbError } = await serviceClient
+        .from('tg_customer_features_daily')
+        .select(`
+          user_id,
+          phone_e164,
+          raw_phone,
+          verified_balance,
+          balance_state,
+          primary_segment,
+          priority_category,
+          selection_reason,
+          deposits_lifetime,
+          total_deposit_amount,
+          last_deposit_at,
+          orders_lifetime,
+          total_spend,
+          last_order_at,
+          shortfall,
+          target_service_name,
+          is_eligible,
+          ineligibility_reasons,
+          last_active_at
+        `)
+        .eq('snapshot_date', new Date().toISOString().split('T')[0])
+        .eq('primary_segment', segmentCode)
+        .order('last_active_at', { ascending: false, nullsFirst: false });
+
+      if (dbError) throw dbError;
+
+      // Filter eligibility (except Segment 12 which is an audit list)
+      const filtered = (dbData || []).filter(c => isHoldSegment || c.is_eligible === true);
+
+      // Deduplicate by normalized phone
+      const seenPhones = new Set();
+      filtered.forEach(c => {
+        const phone = c.phone_e164 || c.raw_phone;
+        if (!phone) return;
+        if (!seenPhones.has(phone)) {
+          seenPhones.add(phone);
+          customers.push(c);
+        }
+      });
+
+      if (customers.length === 0) {
+        return res.status(400).json({ error: `No users found in Segment ${segmentCode} for export.` });
+      }
+
+      // Build CSV with formula injection protection
+      const headers = [
+        'User ID',
+        'Phone Number (E.164)',
+        'Local Phone (Ghana)',
+        'Verified Balance (GHS)',
+        'Segment Code',
+        'Segment Name',
+        'Primary Goal',
+        'Priority',
+        'Shortfall (GHS)',
+        'Target Service',
+        'Lifetime Deposits Count',
+        'Lifetime Deposits Total (GHS)',
+        'Last Deposit Date',
+        'Lifetime Orders Count',
+        'Lifetime Orders Total (GHS)',
+        'Last Order Date',
+        'Selection Rationale',
+        'Recommended SMS Copy'
+      ];
+
+      const csvRows = [headers.join(',')];
+
+      customers.forEach(c => {
+        const localPhone = c.phone_e164?.startsWith('+233')
+          ? '0' + c.phone_e164.substring(4)
+          : (c.raw_phone || '');
+
+        const renderedCopy = (segmentDef?.recommendedCopy || '')
+          .replace(/\{\{balance\}\}/g, `GHS ${Number(c.verified_balance || 0).toFixed(2)}`)
+          .replace(/\{\{shortfall\}\}/g, `GHS ${Number(c.shortfall || 0).toFixed(2)}`);
+
+        const row = [
+          sanitizeCsvCell(c.user_id),
+          sanitizeCsvCell(c.phone_e164 || ''),
+          sanitizeCsvCell(localPhone),
+          sanitizeCsvCell(Number(c.verified_balance || 0).toFixed(2)),
+          sanitizeCsvCell(c.primary_segment),
+          sanitizeCsvCell(segmentDef?.name || `Segment ${c.primary_segment}`),
+          sanitizeCsvCell(segmentDef?.goal || ''),
+          sanitizeCsvCell(c.priority_category || 'medium'),
+          sanitizeCsvCell(Number(c.shortfall || 0).toFixed(2)),
+          sanitizeCsvCell(c.target_service_name || ''),
+          sanitizeCsvCell(c.deposits_lifetime || 0),
+          sanitizeCsvCell(Number(c.total_deposit_amount || 0).toFixed(2)),
+          sanitizeCsvCell(c.last_deposit_at || ''),
+          sanitizeCsvCell(c.orders_lifetime || 0),
+          sanitizeCsvCell(Number(c.total_spend || 0).toFixed(2)),
+          sanitizeCsvCell(c.last_order_at || ''),
+          sanitizeCsvCell(c.selection_reason || ''),
+          sanitizeCsvCell(renderedCopy)
+        ].map(cell => `"${String(cell).replace(/"/g, '""')}"`);
+
+        csvRows.push(row.join(','));
+      });
+
+      // Audit Log
+      await serviceClient.from('tg_audit_log').insert({
+        actor_id: authUser.id,
+        action: 'export_segment_csv',
+        entity: 'tg_customer_features_daily',
+        details: {
+          segment_code: segmentCode,
+          segment_name: segmentDef?.name,
+          recipients_count: customers.length,
+          exported_at: new Date().toISOString()
+        }
+      });
+
+      const safeSegName = (segmentDef?.name || `segment_${segmentCode}`)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+
+      const fileContent = csvRows.join('\n');
+      const gzipped = zlib.gzipSync(Buffer.from(fileContent, 'utf-8'));
+
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+      res.setHeader('Content-Disposition', `attachment; filename=segment_${segmentCode}_${safeSegName}_${new Date().toISOString().split('T')[0]}.csv`);
+
+      return res.status(200).send(gzipped);
+    }
+
+    // -------------------------------------------------------------------------
     // ACTION: CAMPAIGNS LIST
     // -------------------------------------------------------------------------
     if (action === 'campaigns') {

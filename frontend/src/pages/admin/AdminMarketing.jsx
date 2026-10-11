@@ -402,6 +402,43 @@ export default function AdminMarketing() {
     }
   };
 
+  // State for segment downloading
+  const [downloadingSegment, setDownloadingSegment] = useState(null);
+
+  // Direct Segment Export to CSV
+  const handleExportSegment = async (segmentCode, segmentName) => {
+    try {
+      setDownloadingSegment(segmentCode);
+      toast.info(`Preparing CSV export for Segment ${segmentCode} (${segmentName})...`);
+      const headers = await getAuthHeader();
+      const res = await fetch(`/api/admin/marketing?action=export_segment&segment_code=${segmentCode}`, { headers });
+
+      if (!res.ok) {
+        const errJson = await res.json().catch(() => ({}));
+        throw new Error(errJson.error || 'Failed to export segment CSV');
+      }
+
+      const blob = await res.blob();
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      const safeName = (segmentName || `segment_${segmentCode}`)
+        .toLowerCase()
+        .replace(/[^a-z0-9]+/g, '_')
+        .replace(/^_+|_+$/g, '');
+      a.download = `segment_${segmentCode}_${safeName}_${new Date().toISOString().split('T')[0]}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      window.URL.revokeObjectURL(url);
+      document.body.removeChild(a);
+      toast.success(`Segment ${segmentCode} CSV exported successfully!`);
+    } catch (err) {
+      toast.error(err.message || 'Error downloading segment CSV');
+    } finally {
+      setDownloadingSegment(null);
+    }
+  };
+
   // Trigger On-Demand Feature Refresh
   const handleRefreshFeatures = async () => {
     try {
@@ -801,7 +838,18 @@ export default function AdminMarketing() {
                         <div className="text-xs text-gray-400">Eligible Users</div>
                         <div className="text-lg font-bold text-gray-900">{count}</div>
                       </div>
-                      <div className="flex items-center gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap justify-end">
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          disabled={downloadingSegment === seg.code}
+                          onClick={() => handleExportSegment(seg.code, seg.name)}
+                          className="text-xs flex items-center gap-1 text-gray-700 hover:text-indigo-600 hover:border-indigo-300"
+                          title={`Download Segment ${seg.code} audience as CSV`}
+                        >
+                          <Download className={`w-3.5 h-3.5 ${downloadingSegment === seg.code ? 'animate-bounce' : ''}`} />
+                          {downloadingSegment === seg.code ? 'Exporting...' : 'Download CSV'}
+                        </Button>
                         <Button
                           variant="ghost"
                           size="sm"
