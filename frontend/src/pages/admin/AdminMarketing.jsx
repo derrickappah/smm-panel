@@ -47,6 +47,93 @@ import {
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
 
+export const CANONICAL_SEGMENTS = [
+  {
+    code: 1,
+    name: 'Frequent Depositors With Low Balances',
+    goal: 'Deposit',
+    description: 'Deposited >= 3 times in 90 days, recent orders, but currently low wallet balance.',
+    recommendedCopy: 'BoostUpGH: Your balance is low ({{balance}}). Top up now to keep your orders running smoothly! Reply STOP to opt out'
+  },
+  {
+    code: 2,
+    name: 'Repeat Buyers Who May Need to Top Up',
+    goal: 'Deposit',
+    description: 'Ordered >= 3 times recently, but current balance is below typical order cost.',
+    recommendedCopy: 'BoostUpGH: Ready for your next boost? Your current balance is {{balance}}. Top up easily today: Reply STOP to opt out'
+  },
+  {
+    code: 3,
+    name: 'Regular Depositors Who Have Stopped',
+    goal: 'Win-Back Deposit',
+    description: 'Previously deposited regularly but interval exceeded 2x their personal gap.',
+    recommendedCopy: 'BoostUpGH: We miss you! Enjoy fast social media delivery on your next top-up. Reply STOP to opt out'
+  },
+  {
+    code: 4,
+    name: 'Previously Deposited, Low Balance Active',
+    goal: 'Deposit',
+    description: 'Has deposited before, balance is zero/low, actively visited in last 14 days.',
+    recommendedCopy: 'BoostUpGH: Welcome back! Add funds to your wallet to start instant orders today. Reply STOP to opt out'
+  },
+  {
+    code: 5,
+    name: 'Zero/Low Balance With Abandoned or Failed Deposits',
+    goal: 'Finish Deposit',
+    description: 'Tried to deposit in the last 30 days but attempt failed/expired; no pending attempt.',
+    recommendedCopy: 'BoostUpGH: Your recent top-up was not completed. Finish your payment securely to activate your orders. Reply STOP to opt out'
+  },
+  {
+    code: 6,
+    name: 'Positive Balance With Shortfall for Viewed Service',
+    goal: 'Specific Top-Up',
+    description: 'Holds funds but insufficient for intended or frequent service.',
+    recommendedCopy: 'BoostUpGH: You have {{balance}} in your wallet. Top up the difference to get your favourite service instantly! Reply STOP to opt out'
+  },
+  {
+    code: 7,
+    name: 'Money Available But Quiet (Order Goal)',
+    goal: 'Order (No Deposit Request)',
+    description: 'Has sufficient wallet funds (GHS 15+) but has not ordered in 21+ days.',
+    recommendedCopy: 'BoostUpGH: You have {{balance}} waiting in your wallet! Put your funds to work with fast orders today. Reply STOP to opt out'
+  },
+  {
+    code: 8,
+    name: 'First-Time Depositors',
+    goal: 'Second Deposit / First Order',
+    description: 'Has made exactly 1 lifetime deposit and needs guidance for repeat purchase.',
+    recommendedCopy: 'BoostUpGH: Thank you for your first deposit! Place your order now or top up anytime for fast delivery. Reply STOP to opt out'
+  },
+  {
+    code: 9,
+    name: 'Repeat Buyers Who Stopped Ordering',
+    goal: 'Order Reactivation',
+    description: 'Has >= 3 orders historically but overdue on typical ordering interval.',
+    recommendedCopy: 'BoostUpGH: Looking to grow your social presence again? Check out our newly updated fast services today! Reply STOP to opt out'
+  },
+  {
+    code: 10,
+    name: 'Never-Deposited Active Customers',
+    goal: 'First Deposit',
+    description: '0 lifetime deposits, but actively browsed or initiated actions recently.',
+    recommendedCopy: 'BoostUpGH: Ready to grow your followers and likes? Top up your wallet in seconds to get started! Reply STOP to opt out'
+  },
+  {
+    code: 11,
+    name: 'Never-Deposited Inactive Customers',
+    goal: 'Cold Benchmark',
+    description: '0 lifetime deposits, no activity in 30+ days. Excluded by default from campaigns.',
+    recommendedCopy: 'BoostUpGH: Boost your social media accounts today with Ghana’s trusted SMM panel! Reply STOP to opt out'
+  },
+  {
+    code: 12,
+    name: 'Customers With Unresolved Payments',
+    goal: 'HOLD (Support Queue)',
+    description: 'Has pending or initiated deposits. STRICTLY EXCLUDED from marketing campaigns.',
+    recommendedCopy: 'N/A - EXCLUDED FROM MARKETING'
+  }
+];
+
 export default function AdminMarketing() {
   const [activeTab, setActiveTab] = useState('overview');
   const [loading, setLoading] = useState(true);
