@@ -457,24 +457,9 @@ export default async function handler(req, res) {
         p_campaign_id: campaignId
       });
 
-      // Fetch TREATMENT recipients only (HOLDOUT IS STRICTLY EXCLUDED)
+      // Fetch TREATMENT recipients only via unconstrained RPC (HOLDOUT IS STRICTLY EXCLUDED, bypasses PostgREST 1000 row cap)
       const { data: recipients, error } = await serviceClient
-        .from('tg_campaign_recipients')
-        .select(`
-          id,
-          user_id,
-          phone_e164,
-          arm,
-          segment_primary,
-          priority_category,
-          balance_at_selection,
-          selection_reason,
-          rendered_message,
-          recheck_status
-        `)
-        .eq('campaign_id', campaignId)
-        .eq('arm', 'treatment')
-        .eq('recheck_status', 'valid');
+        .rpc('tg_export_campaign_recipients', { p_campaign_id: campaignId });
 
       if (error) throw error;
 
@@ -569,80 +554,13 @@ export default async function handler(req, res) {
       const segmentDef = CANONICAL_SEGMENTS.find(s => s.code === segmentCode);
       const isHoldSegment = segmentCode === 12;
 
-      // Deduplicate by phone_e164 (pick most recently active account)
-      const exportQuery = `
-        SELECT 
-          DISTINCT ON (f.phone_e164)
-          f.user_id,
-          f.phone_e164,
-          f.raw_phone,
-          f.verified_balance,
-          f.balance_state,
-          f.primary_segment,
-          f.priority_category,
-          f.selection_reason,
-          f.deposits_lifetime,
-          f.total_deposit_amount,
-          f.last_deposit_at,
-          f.orders_lifetime,
-          f.total_spend,
-          f.last_order_at,
-          f.shortfall,
-          f.target_service_name,
-          f.is_eligible,
-          f.ineligibility_reasons
-        FROM public.tg_customer_features_daily f
-        WHERE f.snapshot_date = CURRENT_DATE 
-          AND f.primary_segment = $1
-          ${isHoldSegment ? '' : 'AND f.is_eligible = TRUE'}
-        ORDER BY f.phone_e164, f.last_active_at DESC NULLS LAST;
-      `;
-
-      // Use rpc or direct postgres execute if available, or postgres query through Supabase
-      // In Supabase JS client, we can query tg_customer_features_daily directly
-      let customers = [];
+      // Fetch recipients via dedicated unconstrained RPC function (bypasses PostgREST 1000 row cap)
       const { data: dbData, error: dbError } = await serviceClient
-        .from('tg_customer_features_daily')
-        .select(`
-          user_id,
-          phone_e164,
-          raw_phone,
-          verified_balance,
-          balance_state,
-          primary_segment,
-          priority_category,
-          selection_reason,
-          deposits_lifetime,
-          total_deposit_amount,
-          last_deposit_at,
-          orders_lifetime,
-          total_spend,
-          last_order_at,
-          shortfall,
-          target_service_name,
-          is_eligible,
-          ineligibility_reasons,
-          last_active_at
-        `)
-        .eq('snapshot_date', new Date().toISOString().split('T')[0])
-        .eq('primary_segment', segmentCode)
-        .order('last_active_at', { ascending: false, nullsFirst: false });
+        .rpc('tg_export_segment_recipients_v2', { p_segment_code: segmentCode });
 
       if (dbError) throw dbError;
 
-      // Filter eligibility (except Segment 12 which is an audit list)
-      const filtered = (dbData || []).filter(c => isHoldSegment || c.is_eligible === true);
-
-      // Deduplicate by normalized phone
-      const seenPhones = new Set();
-      filtered.forEach(c => {
-        const phone = c.phone_e164 || c.raw_phone;
-        if (!phone) return;
-        if (!seenPhones.has(phone)) {
-          seenPhones.add(phone);
-          customers.push(c);
-        }
-      });
+      const customers = dbData || [];
 
       if (customers.length === 0) {
         return res.status(400).json({ error: `No users found in Segment ${segmentCode} for export.` });
