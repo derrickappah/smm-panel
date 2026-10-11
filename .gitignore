@@ -142,9 +142,9 @@ sync_and_refund_results.json
 discrepancies.json
 
 # Root one-off test scripts and utilities
-test*.js
-test*.py
-backend_test*.py
+/test*.js
+/test*.py
+/backend_test*.py
 generate_hubtel_*.py
 build_excel_file.js
 test_reports/

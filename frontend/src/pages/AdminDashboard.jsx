@@ -10,13 +10,14 @@ import {
   MessageSquare, UserPlus, RefreshCw, BarChart3, Menu, X, LayoutDashboard, Tag,
   ChevronLeft, ChevronRight, FileText, Server, HelpCircle, CreditCard, Scale, Bell, Video,
   Gift, Settings, Layers, Search, Download, ShieldAlert, ShieldCheck, Sliders, Clock,
-  TrendingUp, Activity
+  TrendingUp, Activity, Target
 } from 'lucide-react';
 import { useReferralStats } from '@/hooks/useAdminReferrals';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 
 // Lazy load all admin components
+const AdminMarketing = lazy(() => import('@/pages/admin/AdminMarketing'));
 const AdminStats = lazy(() => import('@/pages/admin/AdminStats'));
 const AdminAnalytics = lazy(() => import('@/pages/admin/AdminAnalytics'));
 const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
@@ -90,6 +91,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
       const sectionMap = {
         'dashboard': 'dashboard',
         'analytics': 'analytics',
+        'marketing': 'marketing',
         'deposits': 'deposits',
         'high-deposits': 'high-deposits',
         'deposits/high': 'high-deposits',
@@ -395,6 +397,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
   const sectionTitles = {
     dashboard: 'Dashboard',
     analytics: 'Analytics & Segmentation',
+    marketing: 'Customer Targeting & SMS Campaigns',
     deposits: 'Deposits',
     'high-deposits': 'High Deposits (>200 GHS)',
     orders: 'Orders',
@@ -441,6 +444,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
   const navItems = [
     { id: 'dashboard', label: 'Dashboard', icon: LayoutDashboard },
     { id: 'analytics', label: 'Analytics', icon: BarChart3 },
+    { id: 'marketing', label: 'SMS Marketing', icon: Target },
     { id: 'deposits', label: 'Deposits', icon: DollarSign, badge: stats.pending_deposits },
     { id: 'high-deposits', label: 'High Deposits (>200)', icon: TrendingUp },
     { id: 'orders', label: 'Orders', icon: ShoppingCart },
@@ -809,6 +813,13 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                 <TabsContent value="analytics" className="lg:mt-0 w-full max-w-full">
                   <Suspense fallback={<ComponentLoader />}>
                     <AdminAnalytics />
+                  </Suspense>
+                </TabsContent>
+
+                {/* Marketing & SMS Targeting Section */}
+                <TabsContent value="marketing" className="lg:mt-0 w-full max-w-full">
+                  <Suspense fallback={<ComponentLoader />}>
+                    <AdminMarketing />
                   </Suspense>
                 </TabsContent>
 
