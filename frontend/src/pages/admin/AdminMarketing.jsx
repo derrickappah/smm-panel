@@ -405,7 +405,8 @@ export default function AdminMarketing() {
   // Trigger On-Demand Feature Refresh
   const handleRefreshFeatures = async () => {
     try {
-      toast.info('Recalculating customer features snapshot across all users...');
+      setRefreshing(true);
+      toast.info('Recalculating customer features snapshot across all users... Please wait.');
       const headers = await getAuthHeader();
       const res = await fetch('/api/admin/marketing', {
         method: 'POST',
@@ -415,12 +416,14 @@ export default function AdminMarketing() {
       const data = await res.json();
       if (data.success) {
         toast.success(`Features snapshot refreshed! Processed ${data.result?.users_processed || 'all'} records.`);
-        fetchOverview();
+        await fetchOverview();
       } else {
         toast.error(data.error || 'Failed to refresh features');
       }
     } catch (err) {
-      toast.error('Error refreshing features');
+      toast.error('Error refreshing features: ' + (err.message || 'Network error'));
+    } finally {
+      setRefreshing(false);
     }
   };
 
