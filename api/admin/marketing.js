@@ -457,9 +457,9 @@ export default async function handler(req, res) {
         p_campaign_id: campaignId
       });
 
-      // Fetch TREATMENT recipients only via unconstrained RPC (HOLDOUT IS STRICTLY EXCLUDED, bypasses PostgREST 1000 row cap)
+      // Fetch TREATMENT recipients only via unconstrained RPC (HOLDOUT IS STRICTLY EXCLUDED, returns single aggregated JSON object to completely bypass PostgREST table row limits)
       const { data: recipients, error } = await serviceClient
-        .rpc('tg_export_campaign_recipients', { p_campaign_id: campaignId });
+        .rpc('tg_export_campaign_json', { p_campaign_id: campaignId });
 
       if (error) throw error;
 
@@ -554,9 +554,9 @@ export default async function handler(req, res) {
       const segmentDef = CANONICAL_SEGMENTS.find(s => s.code === segmentCode);
       const isHoldSegment = segmentCode === 12;
 
-      // Fetch recipients via dedicated unconstrained RPC function (bypasses PostgREST 1000 row cap)
+      // Fetch recipients via dedicated unconstrained JSON RPC (returns single aggregated JSON array, 100% bypassing PostgREST row limits)
       const { data: dbData, error: dbError } = await serviceClient
-        .rpc('tg_export_segment_recipients_v2', { p_segment_code: segmentCode });
+        .rpc('tg_export_segment_json', { p_segment_code: segmentCode });
 
       if (dbError) throw dbError;
 
