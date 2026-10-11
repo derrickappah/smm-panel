@@ -135,7 +135,22 @@ export default async function handler(req, res) {
     for (const profile of profiles) {
       if (!profile.email) continue;
 
-      // Check if account is banned
+      // 1. Attempt sign in with email and password first (verifies caller owns account)
+      const { data: authData, error: signInErr } = await anonSupabase.auth.signInWithPassword({
+        email: profile.email,
+        password: userPassword,
+        options: {
+          captchaToken: useCaptcha,
+          captcha_token: useCaptcha
+        }
+      });
+
+      if (signInErr || !authData?.session) {
+        authError = signInErr;
+        continue;
+      }
+
+      // 2. Password verified! Now check if this authenticated account is suspended
       const { data: bannedRecord } = await supabase
         .from('banned_users')
         .select('user_id')
@@ -143,11 +158,11 @@ export default async function handler(req, res) {
         .maybeSingle();
 
       if (bannedRecord) {
-        // Ban device immediately
+        // Ban device only after caller has authenticated with suspended account credentials
         await banDeviceInDatabase({
           deviceHash,
           userId: profile.id,
-          reason: 'Attempted login with suspended account via phone'
+          reason: 'Authenticated login with suspended account via phone'
         });
 
         try {
@@ -163,23 +178,9 @@ export default async function handler(req, res) {
         return res.status(403).json({ error: 'Access to this service is currently unavailable.' });
       }
 
-      // Attempt sign in with email and password
-      const { data: authData, error: signInErr } = await anonSupabase.auth.signInWithPassword({
-        email: profile.email,
-        password: userPassword,
-        options: {
-          captchaToken: useCaptcha,
-          captcha_token: useCaptcha
-        }
-      });
-
-      if (!signInErr && authData?.session) {
-        authenticatedSession = authData.session;
-        authenticatedUser = authData.user;
-        break;
-      } else {
-        authError = signInErr;
-      }
+      authenticatedSession = authData.session;
+      authenticatedUser = authData.user;
+      break;
     }
 
     if (!authenticatedSession) {

@@ -98,28 +98,22 @@ async function handleAutomaticRefund(supabase, order, statusInfo, mappedStatus) 
  */
 async function verifyCronAuth(req) {
     const authHeader = req.headers['authorization'] || '';
-    const userAgent = (req.headers['user-agent'] || '').toLowerCase();
     const cronSecret = process.env.CRON_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
 
-    // 1. Check Vercel Cron User-Agent or x-vercel-cron header
-    if (userAgent.includes('vercel-cron') || req.headers['x-vercel-cron']) {
-        return true;
+    if (!cronSecret) {
+        console.error('[CRON AUTH] Neither CRON_SECRET nor SUPABASE_SERVICE_ROLE_KEY is configured in environment');
+        return false;
     }
 
-    // 2. Check Bearer token matching CRON_SECRET or Service Role Key
+    // 1. Check Bearer token matching CRON_SECRET or Service Role Key (Vercel standard)
     if (authHeader.startsWith('Bearer ')) {
         const token = authHeader.replace('Bearer ', '').trim();
-        if (cronSecret && token === cronSecret) return true;
+        if (token === cronSecret) return true;
         if (process.env.SUPABASE_SERVICE_ROLE_KEY && token === process.env.SUPABASE_SERVICE_ROLE_KEY) return true;
     }
 
-    // 3. Check QStash signature header
-    if (req.headers['upstash-signature']) {
-        return true;
-    }
-
-    // 4. Fallback: check custom x-cron-secret header
-    if (req.headers['x-cron-secret'] && cronSecret && req.headers['x-cron-secret'] === cronSecret) {
+    // 2. Check custom x-cron-secret header
+    if (req.headers['x-cron-secret'] && req.headers['x-cron-secret'] === cronSecret) {
         return true;
     }
 

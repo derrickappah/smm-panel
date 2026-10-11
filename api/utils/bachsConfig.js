@@ -1,8 +1,8 @@
 import { getServiceRoleClient } from './auth.js';
 
-const FALLBACK_SECRET_KEY = process.env.BACHS_SECRET_KEY || 'sk_live_8955eece_mZYQVJcXXVDY44FMrw1FD4I7N3oSO3YwkazheZy4Dso';
-const FALLBACK_WEBHOOK_SECRET = process.env.BACHS_WEBHOOK_SECRET || 'whsec_a17bca8edf93c8434b28979069d14a1d0cd442dbeb22b1753aacdb6957202cc3';
-const FALLBACK_MODE = (process.env.BACHS_MODE || 'live').toLowerCase().trim();
+const FALLBACK_SECRET_KEY = process.env.BACHS_SECRET_KEY || '';
+const FALLBACK_WEBHOOK_SECRET = process.env.BACHS_WEBHOOK_SECRET || '';
+const FALLBACK_MODE = (process.env.BACHS_MODE || 'sandbox').toLowerCase().trim();
 
 /**
  * Get dynamic Bachs configuration.
@@ -33,8 +33,9 @@ export async function getBachsConfig(supabaseClient = null) {
 
     const secretKey = settingsMap.bachs_secret_key || FALLBACK_SECRET_KEY;
     const webhookSecret = settingsMap.bachs_webhook_secret || FALLBACK_WEBHOOK_SECRET;
-    const rawMode = (settingsMap.bachs_mode || FALLBACK_MODE || 'live').toLowerCase().trim();
-    const isEnabled = settingsMap.payment_method_bachs_enabled !== 'false';
+    const rawMode = (settingsMap.bachs_mode || FALLBACK_MODE || 'sandbox').toLowerCase().trim();
+    const isConfigured = !!(secretKey && webhookSecret);
+    const isEnabled = isConfigured && settingsMap.payment_method_bachs_enabled !== 'false';
     const minDeposit = parseFloat(settingsMap.payment_method_bachs_min_deposit || '1');
 
     // Auto-detect live mode if secret key starts with sk_live_ or mode is explicitly 'live'/'production'
@@ -60,7 +61,7 @@ export async function getBachsConfig(supabaseClient = null) {
       webhookSecret: FALLBACK_WEBHOOK_SECRET,
       mode: isLive ? 'live' : 'sandbox',
       isLive,
-      isEnabled: true,
+      isEnabled: false,
       minDeposit: 1,
       baseUrl,
       checkoutSessionsUrl: `${baseUrl}/v1/checkout-sessions`

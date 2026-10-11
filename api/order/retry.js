@@ -76,6 +76,27 @@ export default async function handler(req, res) {
             .eq('id', order_id)
             .single();
 
+        if (!orderDetails) {
+            return res.status(404).json({ error: 'Order details not found' });
+        }
+
+        // Validate that order has not been refunded or completed
+        if (['refunded', 'refunds', 'completed', 'canceled', 'cancelled'].includes(orderDetails.status)) {
+            return res.status(400).json({
+                error: 'Order is not retryable',
+                message: `This order is already ${orderDetails.status} and cannot be retried.`
+            });
+        }
+
+        // Enforce maximum retry attempt cap (3 attempts max)
+        if (Number(orderDetails.manual_retry_count || 0) >= 3) {
+            await supabase.from('orders').update({ status: 'failed' }).eq('id', order_id);
+            return res.status(400).json({
+                error: 'Maximum retry limit reached',
+                message: 'This order has exceeded the maximum number of retry attempts (3). Please contact support.'
+            });
+        }
+
         let provider = null;
         let provider_service_id = null;
 

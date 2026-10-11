@@ -156,8 +156,20 @@ export async function verifyAuth(req) {
     return /^https?:\/\/(localhost|127\.0\.0\.1|\[::1\])(:[0-9]+)?(\/|$)/i.test(url);
   };
 
-  const hasValidOrigin = reqOrigin && (allowedOrigins.includes(reqOrigin) || isLocalHost(reqOrigin));
-  const hasValidReferer = reqReferer && (allowedOrigins.some(ao => reqReferer.startsWith(ao)) || isLocalHost(reqReferer));
+  const getUrlOrigin = (urlStr) => {
+    if (!urlStr) return null;
+    try {
+      return new URL(urlStr).origin;
+    } catch {
+      return null;
+    }
+  };
+
+  const parsedOrigin = getUrlOrigin(reqOrigin);
+  const parsedRefererOrigin = getUrlOrigin(reqReferer);
+
+  const hasValidOrigin = parsedOrigin && (allowedOrigins.includes(parsedOrigin) || isLocalHost(parsedOrigin));
+  const hasValidReferer = parsedRefererOrigin && (allowedOrigins.includes(parsedRefererOrigin) || isLocalHost(parsedRefererOrigin));
 
   if (!hasValidOrigin && !hasValidReferer) {
     throw new Error('Access denied: Invalid request origin. Access is only permitted from the official web interface.');

@@ -251,7 +251,7 @@ export default async function handler(req, res) {
     const salt = crypto.randomBytes(16).toString('hex');
     const otpHash = crypto.createHash('sha256').update(salt + otpCode).digest('hex');
 
-    const { error: insertError } = await supabase.from('system_events').insert({
+    const { data: insertedEvent, error: insertError } = await supabase.from('system_events').insert({
       event_type: 'otp_generated',
       severity: 'info',
       source: 'auth_onboarding',
@@ -263,7 +263,7 @@ export default async function handler(req, res) {
         expires_at: expiresAt,
         verified: false
       }
-    });
+    }).select('id').maybeSingle();
 
     if (insertError) {
       console.error('Error logging OTP event:', insertError);
@@ -348,8 +348,8 @@ export default async function handler(req, res) {
         }
       }
 
-      // If SMS sent successfully, update system_events record
-      if (smsSent) {
+      // If SMS sent successfully, update system_events record specifically for this event ID
+      if (smsSent && insertedEvent?.id) {
         await supabase.from('system_events').update({
           metadata: {
             identifier,
@@ -361,7 +361,7 @@ export default async function handler(req, res) {
             sms_ref: dispatchRef,
             sms_sent: true
           }
-        }).eq('description', `OTP generated for ${identifier}`).order('created_at', { ascending: false }).limit(1);
+        }).eq('id', insertedEvent.id);
       }
     }
 

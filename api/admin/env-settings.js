@@ -17,6 +17,34 @@ function maskSecret(val) {
   return `${prefix}••••••••${suffix}`;
 }
 
+const RESTRICTED_INFRASTRUCTURE_KEYS = new Set([
+  'SUPABASE_SERVICE_ROLE_KEY',
+  'SUPABASE_JWT_SECRET',
+  'JWT_SECRET',
+  'UPSTASH_REDIS_REST_TOKEN',
+  'UPSTASH_REDIS_REST_URL',
+  'CRON_SECRET',
+  'HUBTEL_CLIENT_SECRET',
+  'PAYSTACK_SECRET_KEY',
+  'KORAPAY_SECRET_KEY',
+  'BACHS_SECRET_KEY',
+  'BACHS_WEBHOOK_SECRET'
+]);
+
+const ALLOWED_PROVIDER_DOMAINS = [
+  'api.smmgen.com',
+  'smmcost.com',
+  'jbsmmpanel.com',
+  'worldofsmm.com',
+  'g1618.com',
+  'oldsmm.com',
+  'apiowner.com',
+  'tiksta.com',
+  'smmraja.com',
+  'smmtake.com',
+  'quickmedia.digital'
+];
+
 /**
  * API handler for Admin Environment Variables & System Configuration
  */
@@ -78,7 +106,8 @@ export default async function handler(req, res) {
           resolvedValue = known.default;
         }
 
-        const isRevealed = revealAll || (revealKey && (revealKey === known.key || revealKey === known.key.toLowerCase()));
+        const isRestricted = RESTRICTED_INFRASTRUCTURE_KEYS.has(known.key) || RESTRICTED_INFRASTRUCTURE_KEYS.has(known.key.toUpperCase());
+        const isRevealed = !isRestricted && (revealAll || (revealKey && (revealKey === known.key || revealKey === known.key.toLowerCase())));
         const displayValue = (known.isSecret && !isRevealed) ? maskSecret(resolvedValue) : resolvedValue;
 
         return {
@@ -101,7 +130,8 @@ export default async function handler(req, res) {
         if (!processedKeys.has(item.key) && !processedKeys.has(item.key.toUpperCase())) {
           const keyUpper = item.key.toUpperCase();
           const isSecret = keyUpper.includes('SECRET') || keyUpper.includes('KEY') || keyUpper.includes('TOKEN') || keyUpper.includes('PASSWORD');
-          const isRevealed = revealAll || (revealKey && revealKey === item.key);
+          const isRestricted = RESTRICTED_INFRASTRUCTURE_KEYS.has(item.key) || RESTRICTED_INFRASTRUCTURE_KEYS.has(keyUpper);
+          const isRevealed = !isRestricted && (revealAll || (revealKey && revealKey === item.key));
           const displayValue = (isSecret && !isRevealed) ? maskSecret(item.value) : item.value;
 
           variables.push({
@@ -138,6 +168,12 @@ export default async function handler(req, res) {
     if (action === 'get_value') {
       const { key } = req.body || req.query;
       if (!key) return res.status(400).json({ error: 'Variable key is required' });
+
+      if (RESTRICTED_INFRASTRUCTURE_KEYS.has(key) || RESTRICTED_INFRASTRUCTURE_KEYS.has(key.toUpperCase())) {
+        return res.status(403).json({
+          error: 'Direct retrieval of critical infrastructure master secrets via API is strictly prohibited. Manage via deployment provider.'
+        });
+      }
 
       const value = await getConfig(key);
       return res.status(200).json({
@@ -246,6 +282,24 @@ export default async function handler(req, res) {
       if (['smmgen', 'smmcost', 'jbsmmpanel', 'worldofsmm', 'g1618', 'oldsmm', 'apiowner'].includes(normalizedTarget)) {
         const urlKey = `${normalizedTarget.toUpperCase()}_API_URL`;
         const secretKey = `${normalizedTarget.toUpperCase()}_API_KEY`;
+
+        if (customUrl) {
+          let parsedCustomUrl;
+          try {
+            parsedCustomUrl = new URL(customUrl);
+          } catch {
+            return res.status(400).json({ success: false, error: 'Invalid custom URL format' });
+          }
+          const isAllowedDomain = ALLOWED_PROVIDER_DOMAINS.some(domain => 
+            parsedCustomUrl.hostname === domain || parsedCustomUrl.hostname.endsWith('.' + domain)
+          );
+          if (!isAllowedDomain) {
+            return res.status(400).json({
+              success: false,
+              error: 'Security restriction: Custom URL must belong to an approved provider domain to prevent credential exfiltration.'
+            });
+          }
+        }
 
         const apiUrl = customUrl || await getConfig(urlKey);
         const apiKey = customKey || await getConfig(secretKey);

@@ -207,6 +207,23 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Failed to update password. Please try again later.' });
     }
 
+    // Invalidate all existing user sessions across Redis and database
+    const revocationTimestamp = new Date().toISOString();
+    if (redis) {
+      try {
+        await redis.set(`auth:session:revoked:${userId}`, revocationTimestamp);
+      } catch (redisErr) {
+        console.warn('[RESET PASSWORD] Redis session revocation warning:', redisErr.message);
+      }
+    }
+    try {
+      await supabase.from('profiles').update({
+        sessions_revoked_at: revocationTimestamp
+      }).eq('id', userId);
+    } catch (dbRevokeErr) {
+      console.warn('[RESET PASSWORD] DB session revocation notice:', dbRevokeErr.message);
+    }
+
     // Invalidate the OTP so it cannot be used again
     try {
       await supabase.from('system_events').update({

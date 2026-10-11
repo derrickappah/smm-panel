@@ -14,6 +14,7 @@ import {
 import crypto from 'crypto';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { getOrCreateRequestId, logStructured, recordIncident } from '../utils/monitoring.js';
+import { redis } from '../utils/redisClient.js';
 
 function resolveItemProvider(item, activeDynamicProviders = []) {
     if (!item) return { provider: null, provider_service_id: null };
@@ -141,6 +142,7 @@ export default async function handler(req, res) {
             }
 
             serviceItemName = service.name || 'SMM Service';
+            serviceUrlType = service.url_type || null;
 
             // Calculate authoritative cost server-side
             const ratePerUnit = Number(service.rate);
@@ -298,9 +300,28 @@ export default async function handler(req, res) {
             }
         }
 
-        // ── STEP 4: Idempotency Check ─────────────────────────────────────────
+        // ── STEP 4: Idempotency Check & Concurrency Mutex ─────────────────────
         const hashData = `${user.id}-${service_id || package_id}-${cleanedLink}-${quantity}-${Math.floor(Date.now() / 60000)}`;
         const idempotencyHash = crypto.createHash('md5').update(hashData).digest('hex');
+
+        // Distributed lock to serialize concurrent identical order submissions
+        const lockKey = `smm:order:lock:${user.id}:${idempotencyHash}`;
+        let lockAcquired = true;
+        if (redis) {
+            try {
+                const setRes = await redis.set(lockKey, 'locked', { nx: true, ex: 10 });
+                lockAcquired = (setRes === 'OK' || setRes === true);
+            } catch (redisLockErr) {
+                console.warn('[ORDER CREATE] Redis lock warning:', redisLockErr.message);
+            }
+        }
+
+        if (!lockAcquired) {
+            return res.status(409).json({
+                error: 'Order in progress',
+                message: 'This order is currently being placed. Please wait a few seconds.',
+            });
+        }
 
         const { data: existingOrder } = await supabase
             .from('orders')

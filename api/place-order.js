@@ -162,25 +162,40 @@ export default async function handler(req, res) {
     if (service_id) {
       const { data: serviceData, error: serviceError } = await supabaseService
         .from('services')
-        .select('rate, min_quantity, max_quantity, category')
+        .select('rate, rate_unit, min_quantity, max_quantity, category, enabled, seller_only')
         .eq('id', service_id)
         .single();
 
-      if (serviceError || !serviceData) {
-        return res.status(400).json({ error: 'Invalid service ID or service not found' });
+      if (serviceError || !serviceData || serviceData.enabled === false) {
+        return res.status(400).json({ error: 'Service not found or disabled' });
       }
 
-      // Calculate expected cost: rate is usually per 1000 items
-      // Adjust calculation based on your specific rate logic (assuming rate is per 1000)
-      const ratePer1k = Number(serviceData.rate);
-      const expectedCost = (ratePer1k * quantityNum) / 1000;
+      // Enforce seller_only role restrictions
+      const { data: userProfile } = await supabaseService
+        .from('profiles')
+        .select('role')
+        .eq('id', user.id)
+        .single();
+      const userRole = userProfile?.role || 'user';
+
+      if (userRole === 'seller' && !serviceData.seller_only) {
+        return res.status(403).json({ error: 'Sellers can only order seller services' });
+      }
+      if (userRole !== 'seller' && userRole !== 'admin' && serviceData.seller_only) {
+        return res.status(403).json({ error: 'This service is only available to sellers' });
+      }
+
+      // Calculate expected cost based on service rate_unit
+      const ratePerUnit = Number(serviceData.rate);
+      const rateUnit = Number(serviceData.rate_unit) || 1000;
+      const expectedCost = Math.round(((ratePerUnit * quantityNum) / rateUnit) * 100) / 100;
 
       // Allow small floating point difference (0.01)
       if (Math.abs(expectedCost - totalCostNum) > 0.01) {
         console.error(`Price mismatch attempt: User sent ${totalCostNum}, expected ${expectedCost} for service ${service_id}`);
         return res.status(400).json({
           error: 'Price mismatch. Please refresh and try again.',
-          details: 'Calculated cost does not match provided cost.' // Don't reveal exact numbers to attacker
+          details: 'Calculated cost does not match provided cost.'
         });
       }
 
