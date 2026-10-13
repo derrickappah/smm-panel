@@ -57,8 +57,11 @@ const DevDashboard = ({ user }) => {
             if (!response.ok) throw new Error('Unauthorized or fetch failed');
             return response.json();
         },
-        refetchInterval: 60000, // 60s auto-refresh for metrics (only when tab is visible)
-        refetchIntervalInBackground: false
+        refetchInterval: 120000, // 120s — backend has 60s Redis cache, so 60s poll was redundant
+        refetchIntervalInBackground: false,
+        staleTime: 60 * 1000,    // 60s stale (matches backend cache TTL)
+        gcTime: 5 * 60 * 1000,
+        refetchOnWindowFocus: false
     });
 
     useEffect(() => {

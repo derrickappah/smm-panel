@@ -69,17 +69,29 @@ const AdminStats = memo(({
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) return 0;
 
-        // Fetch config
-        const { data: appSettings } = await supabase
-          .from('app_settings')
-          .select('key, value')
-          .in('key', ['rate_catcher_exchange_rate', 'rate_catcher_markup_percent']);
+        // Fetch config + catalog in parallel — avoids a sequential DB round trip
+        // env-settings uses the server-side 5-min app_settings cache
+        const [settingsRes, catalogRes] = await Promise.all([
+          fetch('/api/admin/env-settings', {
+            headers: { 'Authorization': `Bearer ${session.access_token}` }
+          }),
+          fetch('/api/admin/rate-catcher', {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': `Bearer ${session.access_token}`
+            },
+            body: JSON.stringify({ action: 'catalog' })
+          })
+        ]);
 
         let exchangeRate = 15.0;
         let markupPercent = 50.0;
 
-        if (appSettings) {
-          appSettings.forEach(item => {
+        if (settingsRes.ok) {
+          const settingsData = await settingsRes.json();
+          const settings = settingsData.settings || [];
+          settings.forEach(item => {
             if (item.key === 'rate_catcher_exchange_rate') {
               exchangeRate = parseFloat(item.value) || 15.0;
             } else if (item.key === 'rate_catcher_markup_percent') {
@@ -88,18 +100,9 @@ const AdminStats = memo(({
           });
         }
 
-        const response = await fetch('/api/admin/rate-catcher', {
-          method: 'POST',
-          headers: {
-            'Content-Type': 'application/json',
-            'Authorization': `Bearer ${session.access_token}`
-          },
-          body: JSON.stringify({ action: 'catalog' })
-        });
+        if (!catalogRes.ok) throw new Error('API failed');
+        const resData = await catalogRes.json();
 
-        if (!response.ok) throw new Error('API failed');
-        const resData = await response.json();
-        
         const items = resData.discrepancies || [];
         let count = 0;
         items.forEach(item => {

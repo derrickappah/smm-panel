@@ -1,13 +1,13 @@
 /**
  * Check Reward Eligibility Endpoint
- * 
+ *
  * Checks if the authenticated user is eligible to claim today's reward
  * based on their deposit history and claim status.
- * 
+ *
  * Route: POST /api/reward/check-reward-eligibility
  */
 
-import { createClient } from '@supabase/supabase-js';
+import { verifyAuth, getServiceRoleClient } from '../utils/auth.js';
 
 export default async function handler(req, res) {
     // Enable CORS
@@ -39,44 +39,46 @@ export default async function handler(req, res) {
     }
 
     try {
-        // Get authorization token
-        const authHeader = req.headers.authorization;
-        if (!authHeader || !authHeader.startsWith('Bearer ')) {
-            return res.status(401).json({ error: 'Unauthorized - No token provided' });
-        }
-
-        const token = authHeader.replace('Bearer ', '');
-
-        // Initialize Supabase client with user's token
-        const SUPABASE_URL = process.env.SUPABASE_URL || process.env.REACT_APP_SUPABASE_URL;
-        const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || process.env.REACT_APP_SUPABASE_ANON_KEY;
-
-        if (!SUPABASE_URL || !SUPABASE_ANON_KEY) {
-            return res.status(500).json({ error: 'Server configuration error' });
-        }
-
-        const supabase = createClient(SUPABASE_URL, SUPABASE_ANON_KEY, {
-            global: {
-                headers: {
-                    Authorization: `Bearer ${token}`
-                }
-            }
-        });
-
-        // Verify user authentication
-        const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-        if (authError || !user) {
+        // Verify auth via JWT-only decode (0 DB calls)
+        let user;
+        try {
+            const authResult = await verifyAuth(req);
+            user = authResult.user;
+        } catch (authError) {
             return res.status(401).json({ error: 'Unauthorized - Invalid token' });
         }
+
+        // Use singleton service-role client for all reads
+        const supabase = getServiceRoleClient();
 
         // Get today's date (server-side, UTC)
         const today = new Date().toISOString().split('T')[0]; // YYYY-MM-DD format
 
-        // Fetch current reward settings
-        const { data: settings, error: settingsError } = await supabase
-            .from('reward_settings')
-            .select('*')
-            .single();
+        // Fetch reward settings, today's deposits, and existing claim in parallel
+        const [
+            { data: settings, error: settingsError },
+            { data: deposits, error: depositsError },
+            { data: existingClaim, error: claimError }
+        ] = await Promise.all([
+            supabase
+                .from('reward_settings')
+                .select('daily_deposit_limit, likes_amount, views_amount')
+                .single(),
+            supabase
+                .from('transactions')
+                .select('amount')
+                .eq('user_id', user.id)
+                .eq('type', 'deposit')
+                .eq('status', 'approved')
+                .gte('created_at', `${today}T00:00:00Z`)
+                .lte('created_at', `${today}T23:59:59Z`),
+            supabase
+                .from('daily_reward_claims')
+                .select('id')
+                .eq('user_id', user.id)
+                .eq('claim_date', today)
+                .maybeSingle()
+        ]);
 
         if (settingsError || !settings) {
             console.error('Error fetching reward settings:', settingsError);
@@ -86,18 +88,6 @@ export default async function handler(req, res) {
             });
         }
 
-        const requiredDeposit = parseFloat(settings.daily_deposit_limit);
-
-        // Calculate today's total approved deposits
-        const { data: deposits, error: depositsError } = await supabase
-            .from('transactions')
-            .select('amount')
-            .eq('user_id', user.id)
-            .eq('type', 'deposit')
-            .eq('status', 'approved')
-            .gte('created_at', `${today}T00:00:00Z`)
-            .lte('created_at', `${today}T23:59:59Z`);
-
         if (depositsError) {
             console.error('Error fetching deposits:', depositsError);
             return res.status(500).json({
@@ -106,16 +96,6 @@ export default async function handler(req, res) {
             });
         }
 
-        const totalDeposits = deposits?.reduce((sum, d) => sum + parseFloat(d.amount), 0) || 0;
-
-        // Check if user already claimed today
-        const { data: existingClaim, error: claimError } = await supabase
-            .from('daily_reward_claims')
-            .select('id')
-            .eq('user_id', user.id)
-            .eq('claim_date', today)
-            .maybeSingle();
-
         if (claimError) {
             console.error('Error checking existing claim:', claimError);
             return res.status(500).json({
@@ -123,6 +103,9 @@ export default async function handler(req, res) {
                 details: claimError.message
             });
         }
+
+        const requiredDeposit = parseFloat(settings.daily_deposit_limit);
+        const totalDeposits = deposits?.reduce((sum, d) => sum + parseFloat(d.amount), 0) || 0;
 
         // Determine eligibility status
         const responseData = {

@@ -65,7 +65,10 @@ const AdminMonitoringDashboard = () => {
             return res.json();
         },
         refetchInterval: 120000, // 120s auto-refresh when tab is active
-        refetchIntervalInBackground: false
+        refetchIntervalInBackground: false,
+        staleTime: 30 * 1000,   // 30s stale (matches backend 30s Redis cache TTL)
+        gcTime: 5 * 60 * 1000,
+        refetchOnWindowFocus: false
     });
 
     const health = data?.health || {};

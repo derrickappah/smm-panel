@@ -45,13 +45,19 @@ const executeBannedUsersServerAction = async ({ searchTerm }) => {
   }
 
   // Direct Supabase Fallback
-  const { data: banned, error } = await supabase.from('banned_users').select('*').order('banned_at', { ascending: false });
+  const { data: banned, error } = await supabase
+    .from('banned_users')
+    .select('id, user_id, reason, banned_at, banned_by')
+    .order('banned_at', { ascending: false });
   if (error) throw error;
 
   const userIds = (banned || []).map(b => b.user_id);
   let profiles = [];
   if (userIds.length > 0) {
-    const { data: profs } = await supabase.from('profiles').select('*').in('id', userIds);
+    const { data: profs } = await supabase
+      .from('profiles')
+      .select('id, email, name, phone_number, balance, role')
+      .in('id', userIds);
     profiles = profs || [];
   }
 
@@ -103,8 +109,8 @@ const AdminBannedUsers = memo(() => {
     queryKey: ['admin', 'banned-users-list', { searchTerm: debouncedSearch }],
     queryFn: () => executeBannedUsersServerAction({ searchTerm: debouncedSearch }),
     enabled: isAdmin,
-    staleTime: 30 * 1000,
-    gcTime: 5 * 60 * 1000,
+    staleTime: 5 * 60 * 1000, // 5m — banned list changes rarely (was 30s)
+    gcTime: 10 * 60 * 1000,
     placeholderData: (previousData) => previousData
   });
 
