@@ -1,4 +1,5 @@
 import React, { useState, useCallback, useEffect } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
 import { 
@@ -14,6 +15,7 @@ import {
 } from 'lucide-react';
 
 const AdminRateCatcher = () => {
+  const queryClient = useQueryClient();
   const [loading, setLoading] = useState(false);
   const [activeTab, setActiveTab] = useState('catalog');
   const [catalogItems, setCatalogItems] = useState([]);
@@ -67,6 +69,7 @@ const AdminRateCatcher = () => {
         ], { onConflict: 'key' });
 
       if (error) throw error;
+      queryClient.invalidateQueries({ queryKey: ['admin', 'profit-risks'] });
       toast.success('Configuration saved successfully');
     } catch (err) {
       toast.error(`Failed to save configuration: ${err.message}`);
@@ -187,6 +190,7 @@ const AdminRateCatcher = () => {
         )
       );
 
+      queryClient.invalidateQueries({ queryKey: ['admin', 'profit-risks'] });
       toast.success(`Successfully updated rate for "${serviceName}" to ${newRate.toFixed(2)} GHS`);
     } catch (error) {
       toast.error(`Failed to update rate: ${error.message}`);

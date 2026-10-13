@@ -69,12 +69,12 @@ const AdminStats = memo(({
         const { data: { session } } = await supabase.auth.getSession();
         if (!session) return 0;
 
-        // Fetch config + catalog in parallel — avoids a sequential DB round trip
-        // env-settings uses the server-side 5-min app_settings cache
+        // Fetch config from Supabase + catalog from rate-catcher in parallel
         const [settingsRes, catalogRes] = await Promise.all([
-          fetch('/api/admin/env-settings', {
-            headers: { 'Authorization': `Bearer ${session.access_token}` }
-          }),
+          supabase
+            .from('app_settings')
+            .select('key, value')
+            .in('key', ['rate_catcher_exchange_rate', 'rate_catcher_markup_percent']),
           fetch('/api/admin/rate-catcher', {
             method: 'POST',
             headers: {
@@ -88,10 +88,8 @@ const AdminStats = memo(({
         let exchangeRate = 15.0;
         let markupPercent = 50.0;
 
-        if (settingsRes.ok) {
-          const settingsData = await settingsRes.json();
-          const settings = settingsData.settings || [];
-          settings.forEach(item => {
+        if (settingsRes.data && settingsRes.data.length > 0) {
+          settingsRes.data.forEach(item => {
             if (item.key === 'rate_catcher_exchange_rate') {
               exchangeRate = parseFloat(item.value) || 15.0;
             } else if (item.key === 'rate_catcher_markup_percent') {
@@ -117,9 +115,9 @@ const AdminStats = memo(({
         return 0;
       }
     },
-    staleTime: 10 * 60 * 1000,
-    gcTime: 30 * 60 * 1000,
-    refetchOnWindowFocus: false,
+    staleTime: 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: true,
   });
 
   const activePaymentMethods = useMemo(() => {
