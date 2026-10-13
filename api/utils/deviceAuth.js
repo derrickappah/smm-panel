@@ -204,9 +204,13 @@ export async function resolveDevice(req, res = null, options = {}) {
 
   const deviceHash = hashDeviceId(deviceId);
 
-  // Fast-Path: Check Redis ban cache
+  // Fast-Path: Check Redis ban & clean-verified cache
   const banCacheKey = `smm:device:${deviceHash}:banned`;
-  let isBannedCached = await getCached(banCacheKey);
+  const okCacheKey = `smm:device:${deviceHash}:ok:${userId || 'anon'}`;
+  const [isBannedCached, isOkCached] = await Promise.all([
+    getCached(banCacheKey),
+    !isNew ? getCached(okCacheKey) : Promise.resolve(null)
+  ]);
 
   if (isBannedCached === true || isBannedCached === 'true') {
     return {
@@ -215,6 +219,16 @@ export async function resolveDevice(req, res = null, options = {}) {
       isBanned: true,
       deviceRecord: null,
       isNew
+    };
+  }
+
+  if (isOkCached === true || isOkCached === 'true') {
+    return {
+      deviceId,
+      deviceHash,
+      isBanned: false,
+      deviceRecord: null,
+      isNew: false
     };
   }
 
@@ -250,11 +264,6 @@ export async function resolveDevice(req, res = null, options = {}) {
 
       if (bannedEntry) {
         targetUserIsBanned = true;
-      } else {
-        const { data: authUser } = await supabase.auth.admin.getUserById(checkUserId);
-        if (authUser?.user?.banned_until && new Date(authUser.user.banned_until) > new Date()) {
-          targetUserIsBanned = true;
-        }
       }
     }
 
@@ -276,8 +285,10 @@ export async function resolveDevice(req, res = null, options = {}) {
         } catch (e) {}
       }
 
-      // Update Redis cache
       await setCached(banCacheKey, isBanned ? 'true' : 'false', isBanned ? 86400 * 7 : 300);
+      if (!isBanned) {
+        await setCached(okCacheKey, 'true', 600);
+      }
 
       // If user is authenticated and device record either has no user_id or needs last_seen updated
       const needsUserLink = userId && (!existingDevice.user_id || existingDevice.user_id !== userId);
@@ -327,6 +338,9 @@ export async function resolveDevice(req, res = null, options = {}) {
       }
 
       await setCached(banCacheKey, isBanned ? 'true' : 'false', isBanned ? 86400 * 7 : 300);
+      if (!isBanned) {
+        await setCached(okCacheKey, 'true', 600);
+      }
     }
   } catch (dbErr) {
     console.error('Database exception in resolveDevice:', dbErr.message);

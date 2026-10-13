@@ -8,7 +8,7 @@
 
 import { getServiceRoleClient } from './auth.js';
 
-const CACHE_TTL_MS = 30 * 1000; // 30 seconds TTL
+const CACHE_TTL_MS = 5 * 60 * 1000; // 5 minutes TTL (setConfig/deleteConfig invalidate immediately)
 let cacheMap = new Map();
 let lastFullFetchTime = 0;
 let isFetchingFull = null;

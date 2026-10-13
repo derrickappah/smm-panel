@@ -102,23 +102,11 @@ export async function verifyAuth(req) {
 
       if (bannedEntry) {
         isBanned = 'true';
-        await setCached(banCacheKey, 'true', 300);
+        await setCached(banCacheKey, 'true', 900);
       } else {
-        const { data: authUserData } = await adminClient.auth.admin.getUserById(user.id);
-        const bannedUntil = authUserData?.user?.banned_until;
-        if (bannedUntil && new Date(bannedUntil) > new Date()) {
-          isBanned = 'true';
-          await setCached(banCacheKey, 'true', 300);
-          await adminClient.from('banned_users').upsert({
-            user_id: user.id,
-            reason: 'Account suspended by admin',
-            banned_at: new Date().toISOString()
-          }, { onConflict: 'user_id' }).catch(() => {});
-        } else {
-          isBanned = 'false';
-          // 5 min TTL: ban-user.js / unban-user.js overwrite this key, so bans still apply instantly
-          await setCached(banCacheKey, 'false', 300);
-        }
+        isBanned = 'false';
+        // 15 min TTL: ban-user.js / unban-user.js overwrite this key immediately on ban/unban
+        await setCached(banCacheKey, 'false', 900);
       }
     } catch (checkErr) {
       console.warn('Error checking ban status in verifyAuth:', checkErr.message);

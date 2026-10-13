@@ -169,8 +169,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
   // Verify pending payments that might have succeeded (complex version with balance updates)
   const verifyPendingPayments = useCallback(async () => {
     try {
-      const authResult = await supabase.auth.getUser();
-      const authUser = authResult?.data?.user;
+      const { data: { session } } = await supabase.auth.getSession();
+      const authUser = session?.user;
       if (!authUser) return;
 
       // Find recent pending deposit transactions (within last 48 hours to catch old ones too)
@@ -475,8 +475,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       }
 
       try {
-        const authResult = await supabase.auth.getUser();
-        const authUser = authResult?.data?.user;
+        const { data: { session } } = await supabase.auth.getSession();
+        const authUser = session?.user;
         if (!authUser) return;
 
         // Find the most recent pending deposit transaction (within last 2 hours)

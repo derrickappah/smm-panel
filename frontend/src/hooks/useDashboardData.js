@@ -404,8 +404,8 @@ export const useDashboardData = () => {
   } = useQuery({
     queryKey: ['services'],
     queryFn: fetchServices,
-    staleTime: 60 * 1000,
-    refetchInterval: 300 * 1000, // 5m polling fallback (realtime handles live sync)
+    staleTime: 5 * 60 * 1000,
+    refetchInterval: false, // Realtime handles live sync
     refetchOnWindowFocus: false,
     retry: 1,
     onError: (error) => {

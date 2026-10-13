@@ -232,22 +232,16 @@ export const prefetchPaymentSettings = async () => {
   }
 };
 
-export const usePaymentMethods = () => {
-  const queryClient = useQueryClient();
+// Singleton Realtime & BroadcastChannel sync for payment settings across all mounted hook consumers
+let sharedPaymentChannel = null;
+let sharedBroadcastChannel = null;
+let paymentChannelSubscribers = 0;
 
-  const { data, isLoading, refetch } = useQuery({
-    queryKey: PAYMENT_SETTINGS_QUERY_KEY,
-    queryFn: fetchPaymentSettingsFn,
-    staleTime: 60 * 1000, // Data fresh for 60s; realtime updates invalidate cache immediately
-    refetchInterval: 300 * 1000, // Poll every 5m fallback (realtime handles live sync)
-    refetchOnWindowFocus: true, // refetch when window gains focus
-    placeholderData: DEFAULT_PAYMENT_SETTINGS // Use defaults while loading
-  });
+function subscribePaymentSettingsSync(queryClient) {
+  paymentChannelSubscribers++;
 
-  // Real-time synchronization for app_settings changes
-  useEffect(() => {
-    // 1. Supabase realtime postgres_changes subscription
-    const channel = supabase
+  if (!sharedPaymentChannel) {
+    sharedPaymentChannel = supabase
       .channel('payment-settings-realtime')
       .on(
         'postgres_changes',
@@ -268,26 +262,51 @@ export const usePaymentMethods = () => {
         }
       )
       .subscribe();
+  }
 
-    // 2. BroadcastChannel for cross-tab sync in the browser
-    let bc;
+  if (!sharedBroadcastChannel) {
     try {
       if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        bc = new BroadcastChannel('payment_settings_sync');
-        bc.onmessage = () => {
+        sharedBroadcastChannel = new BroadcastChannel('payment_settings_sync');
+        sharedBroadcastChannel.onmessage = () => {
           queryClient.invalidateQueries({ queryKey: PAYMENT_SETTINGS_QUERY_KEY });
         };
       }
     } catch {
       // Ignore BroadcastChannel errors
     }
+  }
 
-    return () => {
-      supabase.removeChannel(channel);
-      if (bc) {
-        bc.close();
+  return () => {
+    paymentChannelSubscribers = Math.max(0, paymentChannelSubscribers - 1);
+    if (paymentChannelSubscribers === 0) {
+      if (sharedPaymentChannel) {
+        supabase.removeChannel(sharedPaymentChannel);
+        sharedPaymentChannel = null;
       }
-    };
+      if (sharedBroadcastChannel) {
+        sharedBroadcastChannel.close();
+        sharedBroadcastChannel = null;
+      }
+    }
+  };
+}
+
+export const usePaymentMethods = () => {
+  const queryClient = useQueryClient();
+
+  const { data, isLoading, refetch } = useQuery({
+    queryKey: PAYMENT_SETTINGS_QUERY_KEY,
+    queryFn: fetchPaymentSettingsFn,
+    staleTime: 5 * 60 * 1000, // Data fresh for 5m; realtime updates invalidate cache immediately
+    refetchInterval: false, // Realtime handles live sync
+    refetchOnWindowFocus: false,
+    placeholderData: DEFAULT_PAYMENT_SETTINGS // Use defaults while loading
+  });
+
+  // Real-time synchronization for app_settings changes (singleton across all components)
+  useEffect(() => {
+    return subscribePaymentSettingsSync(queryClient);
   }, [queryClient]);
 
   // Load from localStorage or use data default

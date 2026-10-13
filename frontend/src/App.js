@@ -69,9 +69,6 @@ function App() {
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
-    // Initialize persistent device session
-    initDeviceSession();
-
     // Pre-fetch payment settings as early as possible
     prefetchPaymentSettings();
 
@@ -94,18 +91,15 @@ function App() {
       return;
     }
 
-    console.log('Setting up auth listener...');
+    let deviceInitializedForToken = undefined;
 
     // Listen for auth state changes
     // This listener handles INITIAL_SESSION, SIGNED_IN, SIGNED_OUT, etc.
     const {
       data: { subscription },
     } = supabase.auth.onAuthStateChange(async (event, session) => {
-      console.log('Auth state changed event:', event, 'User ID:', session?.user?.id);
-
       // Handle password recovery event
       if (event === 'PASSWORD_RECOVERY') {
-        console.log('Password recovery event detected, redirecting...');
         try {
           sessionStorage.setItem('supabase_recovery_mode', 'true');
         } catch (e) {}
@@ -118,23 +112,29 @@ function App() {
       }
 
       if (session?.user) {
-        console.log('Session user present, loading profile...');
         // Load user profile without blocking on device session
         loadUserProfile(session.user.id);
 
-        // Verify device session in parallel with access token
-        initDeviceSession(session.access_token).then((deviceResult) => {
-          if (deviceResult?.isBanned) {
-            console.warn('[SECURITY] Device is restricted, signing out');
-            supabase.auth.signOut();
-            setUser(null);
-          }
-        }).catch(() => {});
+        // Verify device session only when token changes (avoids duplicate calls on mount/token refresh)
+        const tokenKey = session.user.id;
+        if (deviceInitializedForToken !== tokenKey) {
+          deviceInitializedForToken = tokenKey;
+          initDeviceSession(session.access_token).then((deviceResult) => {
+            if (deviceResult?.isBanned) {
+              console.warn('[SECURITY] Device is restricted, signing out');
+              supabase.auth.signOut();
+              setUser(null);
+            }
+          }).catch(() => {});
+        }
       } else {
-        console.log('No session user, clearing user state');
         setUser(null);
         clearTimeout(fallbackTimeout);
         setLoading(false);
+        if (deviceInitializedForToken !== null) {
+          deviceInitializedForToken = null;
+          initDeviceSession().catch(() => {});
+        }
       }
     });
 

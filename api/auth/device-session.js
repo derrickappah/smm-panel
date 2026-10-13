@@ -41,8 +41,8 @@ export default async function handler(req, res) {
       }
     }
 
-    // Resolve or generate device identity
-    const { deviceId, deviceHash, isBanned, deviceRecord, isNew } = await resolveDevice(req, res, { userId });
+    // Resolve or generate device identity (uses Redis fast-path if already verified clean)
+    const { deviceId, deviceHash, isBanned, isNew } = await resolveDevice(req, res, { userId });
 
     // Ensure cookies are always explicitly set/refreshed
     const isSecure = isRequestSecure(req);
