@@ -85,7 +85,7 @@ export default async function handler(req, res) {
           profiles (
             name, email, phone_number
           )
-        `, { count: 'exact' });
+        `, pageNum === 0 ? { count: 'exact' } : undefined);
 
       // Apply status filter
       if (statusFilter && statusFilter !== 'all') {
@@ -159,31 +159,7 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Database order query failed', details: ordersError.message });
     }
 
-    // Parallel fetch status counts if on first page
-    let statusCounts = { all: totalCount || 0 };
-    if (pageNum === 0 && (!statusFilter || statusFilter === 'all') && !searchTerm) {
-      try {
-        const [pendingRes, processingRes, completedRes, canceledRes, refundedRes] = await Promise.all([
-          supabase.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
-          supabase.from('orders').select('id', { count: 'exact', head: true }).or('status.eq.processing,status.eq.in progress'),
-          supabase.from('orders').select('id', { count: 'exact', head: true }).eq('status', 'completed'),
-          supabase.from('orders').select('id', { count: 'exact', head: true }).or('status.eq.canceled,status.eq.cancelled'),
-          supabase.from('orders').select('id', { count: 'exact', head: true }).or('status.eq.refunded,refund_status.eq.succeeded')
-        ]);
-
-        statusCounts = {
-          all: totalCount || 0,
-          pending: pendingRes.count || 0,
-          processing: processingRes.count || 0,
-          completed: completedRes.count || 0,
-          canceled: canceledRes.count || 0,
-          refunded: refundedRes.count || 0
-        };
-      } catch (countErr) {
-        console.warn('Status counts calculation error:', countErr);
-      }
-    }
-
+    const statusCounts = { all: totalCount || 0 };
     const searchTimeMs = Math.round(performance.now() - startTime);
 
     return res.status(200).json({

@@ -35,20 +35,20 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
     const { data: loggedEvents = [], isLoading: isLoadingEvents, refetch: refetchEvents } = useQuery({
         queryKey: ['admin', 'audit-logged-events'],
         queryFn: async () => {
-            const { data: activityLogs, error: actErr } = await supabase
-                .from('activity_logs')
-                .select('*')
-                .order('created_at', { ascending: false })
-                .limit(300);
+            const [{ data: activityLogs, error: actErr }, { data: sysEvents, error: sysErr }] = await Promise.all([
+                supabase
+                    .from('activity_logs')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(300),
+                supabase
+                    .from('system_events')
+                    .select('*')
+                    .order('created_at', { ascending: false })
+                    .limit(300)
+            ]);
 
             if (actErr) console.warn('Error fetching activity_logs:', actErr);
-
-            const { data: sysEvents, error: sysErr } = await supabase
-                .from('system_events')
-                .select('*')
-                .order('created_at', { ascending: false })
-                .limit(300);
-
             if (sysErr) console.warn('Error fetching system_events:', sysErr);
 
             const normalizedAct = (activityLogs || []).map(a => ({
@@ -79,6 +79,7 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
                 new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
             );
         },
+        staleTime: 2 * 60 * 1000,
         refetchInterval: 120000, // 120s fallback when tab is active (realtime feed updates live)
         refetchIntervalInBackground: false
     });
@@ -95,7 +96,8 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
                 .limit(500);
             if (error) return [];
             return data || [];
-        }
+        },
+        staleTime: 2 * 60 * 1000
     });
 
     const { data: balanceLogs = [], isLoading: isLoadingBalanceLogs, refetch: refetchBalanceLogs } = useQuery({
@@ -104,7 +106,8 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
             const { data, error } = await supabase.from('balance_audit_log').select('*').order('created_at', { ascending: false }).limit(100);
             if (error) return [];
             return data || [];
-        }
+        },
+        staleTime: 2 * 60 * 1000
     });
 
     const { data: suspiciousActivities = [], isLoading: isLoadingSuspicious, refetch: refetchSuspicious } = useQuery({
@@ -113,7 +116,8 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
             const { data, error } = await supabase.from('security_suspicious_activity').select('*').order('detected_at', { ascending: false }).limit(100);
             if (error) return [];
             return data || [];
-        }
+        },
+        staleTime: 2 * 60 * 1000
     });
 
     const { data: ghostOrders = [], isLoading: isLoadingGhosts, refetch: refetchGhosts } = useQuery({
@@ -122,19 +126,50 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
             const { data, error } = await supabase.from('security_ghost_orders').select('*').order('detected_at', { ascending: false }).limit(100);
             if (error) return [];
             return data || [];
-        }
+        },
+        staleTime: 2 * 60 * 1000
     });
 
     useEffect(() => {
         const auditChannel = supabase
             .channel('admin-audit-live-feed')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'activity_logs' }, () => refetchEvents())
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'system_events' }, () => refetchEvents())
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'activity_logs' }, (payload) => {
+                const a = payload.new;
+                if (!a) return;
+                const item = {
+                    id: `act_${a.id}`,
+                    created_at: a.created_at,
+                    event_name: a.action_type || 'ACTIVITY_LOG',
+                    description: a.description || '',
+                    severity: a.severity || 'info',
+                    user_id: a.user_id || null,
+                    ip_address: a.ip_address || (a.metadata?.ip_address) || null,
+                    details: a.metadata || {},
+                    source: 'activity_logs'
+                };
+                queryClient.setQueryData(['admin', 'audit-logged-events'], (old = []) => [item, ...old].slice(0, 600));
+            })
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'system_events' }, (payload) => {
+                const s = payload.new;
+                if (!s) return;
+                const item = {
+                    id: `sys_${s.id}`,
+                    created_at: s.created_at,
+                    event_name: s.event_type || 'SYSTEM_EVENT',
+                    description: s.description || (typeof s.details === 'string' ? s.details : s.details?.description || ''),
+                    severity: s.severity || 'info',
+                    user_id: s.details?.user_id || s.details?.userId || null,
+                    ip_address: s.details?.ip_address || s.details?.ip || null,
+                    details: typeof s.details === 'object' ? s.details : { raw: s.details },
+                    source: 'system_events'
+                };
+                queryClient.setQueryData(['admin', 'audit-logged-events'], (old = []) => [item, ...old].slice(0, 600));
+            })
             .on('postgres_changes', { event: '*', schema: 'public', table: 'security_suspicious_activity' }, () => refetchSuspicious())
             .on('postgres_changes', { event: '*', schema: 'public', table: 'security_ghost_orders' }, () => refetchGhosts())
             .subscribe();
         return () => supabase.removeChannel(auditChannel);
-    }, [refetchEvents, refetchSuspicious, refetchGhosts]);
+    }, [queryClient, refetchSuspicious, refetchGhosts]);
 
     const handleRunDeepScan = async () => {
         setScanning(true);

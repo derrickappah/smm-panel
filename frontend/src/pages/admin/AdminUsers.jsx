@@ -245,12 +245,12 @@ const AdminUsers = memo(({ onRefresh, refreshing = false }) => {
 
         // 1. Create transaction record FIRST
         const { createManualAdjustmentTransaction } = await import('@/lib/transactionHelpers');
-        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const { data: { session } } = await supabase.auth.getSession();
         
         const transactionResult = await createManualAdjustmentTransaction(
           userId,
           netAdjustment,
-          authUser?.id,
+          session?.user?.id,
           adjustmentReason || `Manual balance ${adjustmentType === 'add' ? 'credit' : 'debit'} by admin`
         );
 

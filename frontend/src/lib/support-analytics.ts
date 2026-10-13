@@ -18,8 +18,14 @@ export const getSupportMetrics = async (
     // Ensure user is authenticated before making queries
     await checkAuth();
     
-    let query = supabase.from('conversations').select('*', { count: 'exact' });
-    let messagesQuery = supabase.from('messages').select('*', { count: 'exact' });
+    let query = supabase
+      .from('conversations')
+      .select('created_at, priority, assigned_to', { count: 'exact' })
+      .order('created_at', { ascending: true });
+    let messagesQuery = supabase
+      .from('messages')
+      .select('created_at', { count: 'exact' })
+      .order('created_at', { ascending: true });
 
     if (startDate) {
       query = query.gte('created_at', startDate);
@@ -43,61 +49,25 @@ export const getSupportMetrics = async (
       throw new Error('Permission denied: Admin access required');
     }
 
-    const totalConversations = conversationsResult.count || 0;
-    const totalMessages = messagesResult.count || 0;
+    const conversationsData = conversationsResult.data || [];
+    const messagesData = messagesResult.data || [];
+    const totalConversations = conversationsResult.count ?? conversationsData.length;
+    const totalMessages = messagesResult.count ?? messagesData.length;
 
-    // Get conversations by day
-    const { data: conversationsData, error: conversationsError } = await supabase
-      .from('conversations')
-      .select('created_at')
-      .order('created_at', { ascending: true });
+    const conversationsByDay = groupByDay(conversationsData, 'created_at');
+    const messagesByDay = groupByDay(messagesData, 'created_at');
 
-    if (conversationsError && conversationsError.code === '42501') {
-      throw new Error('Permission denied: Admin access required');
-    }
-
-    const conversationsByDay = groupByDay(conversationsData || [], 'created_at');
-
-    // Get messages by day
-    const { data: messagesData, error: messagesError } = await supabase
-      .from('messages')
-      .select('created_at')
-      .order('created_at', { ascending: true });
-
-    if (messagesError && messagesError.code === '42501') {
-      throw new Error('Permission denied: Admin access required');
-    }
-
-    const messagesByDay = groupByDay(messagesData || [], 'created_at');
-
-    // Get priority breakdown
-    const { data: priorityData, error: priorityError } = await supabase
-      .from('conversations')
-      .select('priority');
-
-    if (priorityError && priorityError.code === '42501') {
-      throw new Error('Permission denied: Admin access required');
-    }
-
-    const priorityBreakdown = (priorityData || []).reduce((acc, conv) => {
+    const priorityBreakdown = conversationsData.reduce((acc, conv) => {
       const priority = conv.priority || 'medium';
       acc[priority] = (acc[priority] || 0) + 1;
       return acc;
     }, {} as Record<string, number>);
 
-    // Get assignment stats
-    const { data: assignmentData, error: assignmentError } = await supabase
-      .from('conversations')
-      .select('assigned_to')
-      .not('assigned_to', 'is', null);
-
-    if (assignmentError && assignmentError.code === '42501') {
-      throw new Error('Permission denied: Admin access required');
-    }
+    const assignmentData = conversationsData.filter((c) => Boolean(c.assigned_to));
 
     // Get admin profiles separately
-    const adminIds = [...new Set((assignmentData || []).map(c => c.assigned_to).filter(Boolean))];
-    let adminProfilesMap = {};
+    const adminIds = [...new Set(assignmentData.map(c => c.assigned_to).filter(Boolean))];
+    let adminProfilesMap: Record<string, any> = {};
     if (adminIds.length > 0) {
       const { data: adminProfiles } = await supabase
         .from('profiles')
@@ -105,14 +75,14 @@ export const getSupportMetrics = async (
         .in('id', adminIds);
 
       if (adminProfiles) {
-        adminProfilesMap = adminProfiles.reduce((acc, p) => {
+        adminProfilesMap = adminProfiles.reduce((acc: Record<string, any>, p: any) => {
           acc[p.id] = p;
           return acc;
         }, {});
       }
     }
 
-    const assignmentStats = (assignmentData || []).reduce((acc, conv) => {
+    const assignmentStats = assignmentData.reduce((acc, conv) => {
       const adminId = conv.assigned_to;
       if (adminId) {
         const adminName = adminProfilesMap[adminId]?.name || 'Unknown';
@@ -173,12 +143,12 @@ export const getAdminPerformance = async (
       admins.map(async (admin) => {
         let conversationsQuery = supabase
           .from('conversations')
-          .select('*', { count: 'exact' })
+          .select('id', { count: 'exact', head: true })
           .eq('assigned_to', admin.id);
 
         let messagesQuery = supabase
           .from('messages')
-          .select('*', { count: 'exact' })
+          .select('id', { count: 'exact', head: true })
           .eq('sender_id', admin.id)
           .eq('sender_role', 'admin');
 

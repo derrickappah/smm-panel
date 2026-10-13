@@ -12,7 +12,7 @@
  * - Uses service_role key server-side — no client write access to transactions needed
  */
 
-import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
+import { verifyAuth, getServiceRoleClient, getUserRole } from './utils/auth.js';
 import { logUserAction } from './utils/activityLogger.js';
 
 export default async function handler(req, res) {
@@ -77,16 +77,13 @@ export default async function handler(req, res) {
     }
 
     // 4. Ownership check — user can only reject their own transaction; admins can reject any
-    const { data: callerProfile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-
-    const isAdmin = callerProfile?.role === 'admin';
-
-    if (!isAdmin && transaction.user_id !== user.id) {
-      return res.status(403).json({ error: 'Access denied: this transaction does not belong to you' });
+    let isAdmin = false;
+    if (transaction.user_id !== user.id) {
+      const role = await getUserRole(user, supabase);
+      isAdmin = role === 'admin';
+      if (!isAdmin) {
+        return res.status(403).json({ error: 'Access denied: this transaction does not belong to you' });
+      }
     }
 
     // 5. Type check — only deposit transactions can be rejected via this endpoint

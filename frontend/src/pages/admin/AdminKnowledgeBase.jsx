@@ -24,13 +24,13 @@ const fetchAllKBArticles = async () => {
 
 // Create KB article
 const createKBArticle = async (articleData) => {
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { session } } = await supabase.auth.getSession();
   
   const { data, error } = await supabase
     .from('knowledge_base_articles')
     .insert({
       ...articleData,
-      created_by: user?.id
+      created_by: session?.user?.id
     })
     .select()
     .single();

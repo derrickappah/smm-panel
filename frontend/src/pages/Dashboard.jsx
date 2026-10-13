@@ -209,6 +209,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       }
 
       // Verify each pending transaction with Paystack or Korapay
+      let serverVerifyCalled = false;
       for (const transaction of pendingTransactions) {
         const transactionAge = Date.now() - new Date(transaction.created_at).getTime();
         const thirtyMinutes = 30 * 60 * 1000;
@@ -243,14 +244,6 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
                 // Payment was successful, approve transaction via secure API
                 console.log('Found successful payment for pending transaction:', transaction.id);
 
-                // Get JWT token for API authentication
-                const authResult = await supabase.auth.getSession();
-                const session = authResult?.data?.session;
-                if (!session?.access_token) {
-                  console.warn('No session token available for transaction approval');
-                  continue;
-                }
-
                 // Approve transaction via secure API endpoint
                 try {
                   const approveResponse = await fetch('/api/approve-paystack-deposit', {
@@ -270,10 +263,9 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
                     const approveResult = await approveResponse.json();
                     if (approveResult.success) {
                       console.log('Transaction approved successfully via API:', approveResult);
-                      // Update user balance if approval was successful
-                      if (approveResult.new_balance !== undefined) {
-                        await onUpdateUser();
-                      }
+                      await onUpdateUser();
+                      toast.success(`Payment verified! ₵${transaction.amount.toFixed(2)} added to your balance.`);
+                      continue;
                     } else {
                       console.warn('Transaction approval failed:', approveResult.message);
                     }
@@ -285,7 +277,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
                   console.error('Error approving transaction via API:', approveError);
                 }
 
-                // Verify status was updated
+                // Fallback only if API approval did not succeed
                 const { data: statusCheck } = await supabase
                   .from('transactions')
                   .select('status, paystack_status, paystack_reference')
@@ -303,26 +295,26 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
                       paystack_reference: verifyData.reference || transaction.paystack_reference
                     })
                     .eq('id', transaction.id);
-                }
 
-                // Update balance
-                const { data: profile } = await supabase
-                  .from('profiles')
-                  .select('balance')
-                  .eq('id', authUser.id)
-                  .single();
-
-                if (profile) {
-                  const newBalance = (profile.balance || 0) + transaction.amount;
-                  await supabase
+                  // Update balance
+                  const { data: profile } = await supabase
                     .from('profiles')
-                    .update({ balance: newBalance })
-                    .eq('id', authUser.id);
+                    .select('balance')
+                    .eq('id', authUser.id)
+                    .single();
 
-                  // Refresh user data
-                  await onUpdateUser();
-                  toast.success(`Payment verified! ₵${transaction.amount.toFixed(2)} added to your balance.`);
+                  if (profile) {
+                    const newBalance = (profile.balance || 0) + transaction.amount;
+                    await supabase
+                      .from('profiles')
+                      .update({ balance: newBalance })
+                      .eq('id', authUser.id);
+                  }
                 }
+
+                // Refresh user data
+                await onUpdateUser();
+                toast.success(`Payment verified! ₵${transaction.amount.toFixed(2)} added to your balance.`);
               } else if (verifyData.status === 'failed' || verifyData.status === 'abandoned') {
                 // Payment failed or was abandoned, mark as rejected and store Paystack status
                 console.log('Payment failed or abandoned, marking transaction as rejected:', {
@@ -411,9 +403,10 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
           }
         } else {
           // No reference stored - this means callback never fired
-          // For recent transactions (within 30 minutes), try server-side verification
+          // For recent transactions (within 30 minutes), try server-side verification once per check
           // which can match Paystack transactions by amount and time even without a stored reference
-          if (transactionAge <= thirtyMinutes && transaction.deposit_method === 'paystack') {
+          if (transactionAge <= thirtyMinutes && transaction.deposit_method === 'paystack' && !serverVerifyCalled) {
+            serverVerifyCalled = true;
             try {
               console.log('Attempting server-side verification for transaction without reference:', transaction.id);
 
@@ -1103,15 +1096,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
       // Check if already approved (avoid duplicate processing)
       if (transactionToUpdate.status === 'approved') {
-        console.log('Transaction already approved, checking balance...');
-
-        // Verify balance was updated
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('balance')
-          .eq('id', authUser.id)
-          .single();
-
+        console.log('Transaction already approved, refreshing balance...');
         toast.success(`Payment already processed! ₵${transactionToUpdate.amount.toFixed(2)} is in your balance.`);
         setDepositAmount('');
         setPendingTransaction(null);
@@ -1185,14 +1170,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       if (!approveResult.success) {
         // Check if transaction was already approved (idempotent)
         if (approveResult.message && approveResult.message.includes('already approved')) {
-          console.log('Transaction already approved, verifying balance...');
-          // Transaction is already approved, just verify balance and show success
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('balance')
-            .eq('id', authUser.id)
-            .single();
-
+          console.log('Transaction already approved, refreshing balance...');
           toast.success(`Payment already processed! ₵${transactionToUpdate.amount.toFixed(2)} is in your balance.`);
           setDepositAmount('');
           setPendingTransaction(null);
@@ -1213,22 +1191,11 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         reference: reference
       });
 
-      // Get updated balance for UI
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('balance')
-        .eq('id', authUser.id)
-        .single();
-
-      if (profileError) {
-        console.warn('Error fetching profile after approval (non-critical):', profileError);
-        // Use balance from approval result if available
-        const newBalance = approveResult.new_balance || (approveResult.old_balance + transactionToUpdate.amount);
-        setOptimisticBalance(newBalance);
-      } else {
-        const newBalance = parseFloat(profile.balance || 0);
-        setOptimisticBalance(newBalance);
-      }
+      // Use balance returned directly by the atomic approval RPC
+      const newBalance = approveResult.new_balance !== undefined && approveResult.new_balance !== null
+        ? parseFloat(approveResult.new_balance)
+        : parseFloat((approveResult.old_balance || 0) + transactionToUpdate.amount);
+      setOptimisticBalance(newBalance);
 
       // INSTANT UI UPDATE: Refresh user data immediately
       onUpdateUser(); // Don't await - let it run in background
@@ -1245,90 +1212,6 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
       setDepositAmount('');
       setPendingTransaction(null);
-
-      // Run automatic manual verification in background (non-blocking)
-      (async () => {
-        try {
-          console.log('Running automatic verification for transaction:', transactionToUpdate.id);
-
-          const verifyAuthResult = await supabase.auth.getSession();
-          const session = verifyAuthResult?.data?.session;
-
-          const verifyResponse = await fetch('/api/manual-verify-paystack-deposit', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': session?.access_token ? `Bearer ${session.access_token}` : ''
-            },
-            body: JSON.stringify({
-              transactionId: transactionToUpdate.id
-            })
-          });
-
-          if (verifyResponse.ok) {
-            const verifyData = await verifyResponse.json();
-            console.log('Automatic verification completed:', verifyData);
-          } else {
-            const errorData = await verifyResponse.json().catch(() => ({}));
-            console.warn('Automatic verification warning (non-critical):', errorData.error || 'Unknown error');
-          }
-        } catch (verifyError) {
-          // Log but don't fail - this is a background verification step
-          console.warn('Automatic verification error (non-critical):', verifyError);
-        }
-      })();
-
-      // Run verification in background (non-blocking) - read-only check, no retry updates
-      (async () => {
-        console.log('Verifying balance was updated (background, read-only check)...');
-        let balanceVerified = false;
-        const expectedBalance = approveResult.new_balance || (approveResult.old_balance + transactionToUpdate.amount);
-
-        for (let verifyAttempt = 1; verifyAttempt <= 3; verifyAttempt++) {
-          // Wait a moment for database to sync
-          await new Promise(resolve => setTimeout(resolve, 200));
-
-          const { data: verifyProfile, error: verifyError } = await supabase
-            .from('profiles')
-            .select('balance')
-            .eq('id', authUser.id)
-            .maybeSingle();
-
-          if (verifyError || !verifyProfile) {
-            console.warn(`Balance verification attempt ${verifyAttempt} failed (background):`, verifyError);
-            continue;
-          }
-
-          const verifiedBalance = parseFloat(verifyProfile.balance || 0);
-
-          // Allow small floating point differences (0.01)
-          if (Math.abs(verifiedBalance - expectedBalance) < 0.01) {
-            balanceVerified = true;
-            console.log(`✅ Balance verified successfully (background, attempt ${verifyAttempt}):`, {
-              expected: expectedBalance,
-              actual: verifiedBalance
-            });
-            break;
-          } else {
-            console.warn(`Balance verification attempt ${verifyAttempt} - mismatch (background):`, {
-              expected: expectedBalance,
-              actual: verifiedBalance,
-              difference: Math.abs(verifiedBalance - expectedBalance)
-            });
-            // Don't retry balance update - trust the atomic function result
-            // If there's a mismatch, it's likely a timing issue or needs admin attention
-          }
-        }
-
-        if (!balanceVerified) {
-          console.error('⚠️ WARNING: Balance verification failed after multiple attempts (background)!', {
-            transactionId: transactionToUpdate.id,
-            transactionAmount: transactionToUpdate.amount,
-            expectedBalance: expectedBalance
-          });
-          toast.warning('Balance verification failed. Please refresh the page to confirm your balance. If the issue persists, contact support.');
-        }
-      })();
     } catch (error) {
       console.error('Error processing payment:', error);
       console.error('Error details:', {

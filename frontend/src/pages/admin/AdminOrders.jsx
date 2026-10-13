@@ -90,7 +90,8 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
         .in('status', ['pending', 'processing', 'in progress'])
         .not('status', 'eq', 'completed')
         .not('status', 'eq', 'refunded')
-        .order('created_at', { ascending: false });
+        .order('created_at', { ascending: false })
+        .limit(200);
 
       if (error) {
         console.error('[AdminOrders] Error fetching pending orders:', error);
@@ -119,9 +120,11 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
   }, []);
 
   // Handle checking pending orders status from panels
-  const handleCheckPendingOrders = useCallback(async () => {
+  const handleCheckPendingOrders = useCallback(async (arg = true) => {
+    const isManual = arg !== false;
     console.log('[AdminOrders] ===== handleCheckPendingOrders CALLED =====', {
       isCheckingStatus,
+      isManual,
       timestamp: new Date().toISOString()
     });
 
@@ -141,7 +144,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
 
       if (pendingOrders.length === 0) {
         console.log('[AdminOrders] No pending orders to check');
-        toast.info('No pending orders to check');
+        if (isManual) toast.info('No pending orders to check');
         setIsCheckingStatus(false);
         return;
       }
@@ -157,7 +160,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
         }, 500); // Debounce to 500ms
       };
 
-      // Check orders status with high concurrency and bypassed interval
+      // Check orders status with high concurrency
       console.log('[AdminOrders] Calling checkOrdersStatusBatch with:', {
         orderCount: pendingOrders.length,
         jbsmmpanelOrders: pendingOrders.filter(o => o.jbsmmpanel_order_id).length,
@@ -171,7 +174,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
 
       const result = await checkOrdersStatusBatch(pendingOrders, {
         concurrency: 12, // High concurrency (10-15 range)
-        minIntervalMinutes: 0, // Bypass interval check for manual/admin checks
+        minIntervalMinutes: isManual ? 0 : 5, // Respect 5-min cooldown for automatic mount checks
         useServerSideBulkCheck: true, // Use more reliable server-side checks
         onStatusUpdate: (orderId, newStatus, oldStatus) => {
           console.log('[AdminOrders] Status updated:', { orderId, newStatus, oldStatus });
@@ -190,8 +193,10 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
       if (invalidationTimeout) {
         clearTimeout(invalidationTimeout);
       }
-      queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] });
-      queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
+      if (result.updated > 0 || isManual) {
+        queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] });
+        queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
+      }
 
       // Show summary toast notification
       const errorCount = result.errors?.length || 0;
@@ -200,7 +205,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
           `Status check complete: Checked ${result.checked} orders, updated ${result.updated}, ${errorCount} errors`,
           { duration: 5000 }
         );
-      } else {
+      } else if (isManual || result.updated > 0) {
         toast.success(
           `Status check complete: Checked ${result.checked} orders, updated ${result.updated}`,
           { duration: 4000 }
@@ -208,7 +213,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
       }
 
       // Refresh parent component if callback provided
-      if (onRefresh) {
+      if (onRefresh && (result.updated > 0 || isManual)) {
         onRefresh();
       }
     } catch (error) {
@@ -225,28 +230,30 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
     }
   }, [isCheckingStatus, fetchPendingOrders, queryClient, onRefresh]);
 
-  // Auto-trigger status check on component mount (only once)
+  // Auto-trigger status check on component mount (with 5-minute session cooldown across tab switches)
   useEffect(() => {
     console.log('[AdminOrders] Auto-check effect:', { hasAutoChecked, isLoading, timerExists: !!autoCheckTimerRef.current });
 
     // Only set up timer if we haven't checked yet and data is loaded
     if (!hasAutoChecked && !isLoading && !autoCheckTimerRef.current) {
+      const lastAutoCheck = Number(sessionStorage.getItem('admin_orders_auto_check') || 0);
+      if (Date.now() - lastAutoCheck < 5 * 60 * 1000) {
+        setHasAutoChecked(true);
+        return;
+      }
+
       console.log('[AdminOrders] Auto-triggering status check...');
 
       // Run in background after a short delay to let page load
       autoCheckTimerRef.current = setTimeout(() => {
-        console.log('[AdminOrders] ===== TIMER FIRED =====');
-        console.log('[AdminOrders] handleCheckPendingOrders type:', typeof handleCheckPendingOrders);
-
         // Mark as checked BEFORE calling to prevent re-triggering
         setHasAutoChecked(true);
+        sessionStorage.setItem('admin_orders_auto_check', String(Date.now()));
         autoCheckTimerRef.current = null;
 
         if (typeof handleCheckPendingOrders === 'function') {
-          console.log('[AdminOrders] Calling handleCheckPendingOrders...');
           try {
-            const result = handleCheckPendingOrders();
-            console.log('[AdminOrders] handleCheckPendingOrders returned:', result);
+            const result = handleCheckPendingOrders(false);
             if (result && typeof result.then === 'function') {
               result.then(
                 (res) => console.log('[AdminOrders] handleCheckPendingOrders promise resolved:', res),

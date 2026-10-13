@@ -6,7 +6,7 @@
  * - Admins: Can check any order using elevated service role privileges.
  */
 
-import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
+import { verifyAuth, getServiceRoleClient, getUserRole } from './utils/auth.js';
 import { getConfig } from './utils/config.js';
 import {
     mapSMMGenStatus,
@@ -150,14 +150,9 @@ export default async function handler(req, res) {
             return res.status(400).json({ error: 'Missing or invalid orderIds array' });
         }
 
-        // Check if user is admin to determine client type
-        const { data: profile } = await userClient
-            .from('profiles')
-            .select('role')
-            .eq('id', user.id)
-            .single();
-
-        const isAdmin = profile?.role === 'admin';
+        // Check if user is admin to determine client type (cached via Redis + memory)
+        const role = await getUserRole(user, userClient);
+        const isAdmin = role === 'admin';
 
         // Use service role for admins to bypass RLS, user client for regular users
         const dbClient = isAdmin ? getServiceRoleClient() : userClient;

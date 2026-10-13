@@ -1,7 +1,6 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { supabase } from '@/lib/supabase';
 import SEO from '@/components/SEO';
 import { generateServiceSchema, generateBreadcrumbSchema } from '@/utils/schema';
 import { generateServiceMetaTags } from '@/utils/metaTags';
@@ -9,58 +8,28 @@ import { getServiceKeywords } from '@/data/keywords';
 import { ArrowRight, TrendingUp, Shield, Clock, DollarSign, CheckCircle, Users, Heart, Eye, MessageCircle } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import PlatformIcon from '@/components/PlatformIcon';
+import { useServices } from '@/hooks/useDashboardData';
 
 const ServiceLandingPage = ({ user, onLogout }) => {
   const { platform, serviceType } = useParams();
   const navigate = useNavigate();
-  const [services, setServices] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState(null);
+  const { data: allServices = [], isLoading: loading, error: queryError } = useServices();
+  const error = queryError ? 'Failed to load services' : null;
 
-  useEffect(() => {
-    fetchServices();
-  }, [platform, serviceType]);
-
-  const fetchServices = async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      let userRole = 'user';
-      const { data: { session } } = await supabase.auth.getSession();
-      const authUser = session?.user;
-      if (authUser) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', authUser.id)
-          .single();
-        userRole = profile?.role || 'user';
-      }
-
-      let query = supabase
-        .from('services')
-        .select('*')
-        .eq('platform', platform?.toLowerCase())
-        .eq('service_type', serviceType?.toLowerCase())
-        .eq('enabled', true);
-
-      if (userRole === 'seller') {
-        query = query.eq('seller_only', true);
-      } else if (userRole !== 'admin') {
-        query = query.eq('seller_only', false);
-      }
-
-      const { data, error: fetchError } = await query.order('rate', { ascending: true });
-
-      if (fetchError) throw fetchError;
-      setServices(data || []);
-    } catch (err) {
-      console.error('Error fetching services:', err);
-      setError('Failed to load services');
-    } finally {
-      setLoading(false);
-    }
-  };
+  const services = useMemo(() => {
+    const userRole = user?.role || 'user';
+    const targetPlatform = platform?.toLowerCase();
+    const targetType = serviceType?.toLowerCase();
+    return (allServices || [])
+      .filter((s) => {
+        if ((s.platform || '').toLowerCase() !== targetPlatform) return false;
+        if ((s.service_type || '').toLowerCase() !== targetType) return false;
+        if (userRole === 'seller') return s.seller_only === true;
+        if (userRole !== 'admin') return !s.seller_only;
+        return true;
+      })
+      .sort((a, b) => (Number(a.rate) || 0) - (Number(b.rate) || 0));
+  }, [allServices, platform, serviceType, user?.role]);
 
   const platformDisplay = platform?.charAt(0).toUpperCase() + platform?.slice(1) || '';
   const serviceTypeDisplay = serviceType?.replace(/_/g, ' ').replace(/\b\w/g, l => l.toUpperCase()) || '';

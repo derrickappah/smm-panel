@@ -21,7 +21,7 @@
  * - Authorization: Bearer <supabase_jwt_token>
  */
 
-import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
+import { verifyAuth, getServiceRoleClient, getUserRole } from './utils/auth.js';
 
 export default async function handler(req, res) {
   // Enable CORS
@@ -53,11 +53,11 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-    let user, userSupabase;
+  try {
+    let user;
     try {
       const authResult = await verifyAuth(req);
       user = authResult.user;
-      userSupabase = authResult.supabase;
     } catch (authError) {
       return res.status(401).json({
         error: 'Authentication required',
@@ -116,18 +116,9 @@ export default async function handler(req, res) {
         .eq('id', transactionId)
         .single();
 
-      if (!txError && transaction) {
-        // Get user profile to check if admin
-        const { data: profile } = await userSupabase
-          .from('profiles')
-          .select('role')
-          .eq('id', user.id)
-          .single();
-
-        const isAdmin = profile?.role === 'admin';
-
-        // Check ownership or admin
-        if (!isAdmin && transaction.user_id !== user.id) {
+      if (!txError && transaction && transaction.user_id !== user.id) {
+        const role = await getUserRole(user);
+        if (role !== 'admin') {
           return res.status(403).json({
             error: 'Access denied: You can only verify your own transactions'
           });
@@ -142,18 +133,9 @@ export default async function handler(req, res) {
         .eq('paystack_reference', reference)
         .maybeSingle();
 
-      if (transaction) {
-        // Get user profile to check if admin
-        const { data: profile } = await userSupabase
-          .from('profiles')
-          .select('role')
-          .eq('id', user.id)
-          .single();
-
-        const isAdmin = profile?.role === 'admin';
-
-        // Check ownership or admin
-        if (!isAdmin && transaction.user_id !== user.id) {
+      if (transaction && transaction.user_id !== user.id) {
+        const role = await getUserRole(user);
+        if (role !== 'admin') {
           return res.status(403).json({
             error: 'Access denied: You can only verify your own transactions'
           });

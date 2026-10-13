@@ -1,20 +1,18 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
-import { supabase } from '@/lib/supabase';
 import SEO from '@/components/SEO';
 import { generateBreadcrumbSchema } from '@/utils/schema';
 import { generatePlatformMetaTags } from '@/utils/metaTags';
 import { ArrowRight, Instagram, Youtube, Facebook, Twitter, Music, TrendingUp, Shield, Clock, DollarSign, Users, Heart, Eye, MessageCircle, Send } from 'lucide-react';
 import Navbar from '@/components/Navbar';
 import PlatformIcon from '@/components/PlatformIcon';
+import { useServices } from '@/hooks/useDashboardData';
 
 const PlatformLandingPage = ({ user, onLogout }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const [services, setServices] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [serviceTypes, setServiceTypes] = useState([]);
+  const { data: allServices = [], isLoading: loading } = useServices();
 
   // Extract platform from URL path (e.g., /instagram-services -> instagram)
   const platformName = location.pathname.replace('/', '').replace('-services', '').toLowerCase() || '';
@@ -34,52 +32,19 @@ const PlatformLandingPage = ({ user, onLogout }) => {
 
   const PlatformIcon = platformIcons[platformName] || TrendingUp;
 
-  useEffect(() => {
-    fetchServices();
-  }, [platformName]);
-
-  const fetchServices = async () => {
-    setLoading(true);
-    try {
-      let userRole = 'user';
-      const { data: { session } } = await supabase.auth.getSession();
-      const authUser = session?.user;
-      if (authUser) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', authUser.id)
-          .single();
-        userRole = profile?.role || 'user';
-      }
-
-      let query = supabase
-        .from('services')
-        .select('*')
-        .eq('platform', platformName)
-        .eq('enabled', true);
-
-      if (userRole === 'seller') {
-        query = query.eq('seller_only', true);
-      } else if (userRole !== 'admin') {
-        query = query.eq('seller_only', false);
-      }
-
-      const { data, error } = await query.order('service_type', { ascending: true });
-
-      if (error) throw error;
-      
-      setServices(data || []);
-      
-      // Get unique service types
-      const types = [...new Set((data || []).map(s => s.service_type))];
-      setServiceTypes(types);
-    } catch (err) {
-      console.error('Error fetching services:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const { services, serviceTypes } = useMemo(() => {
+    const userRole = user?.role || 'user';
+    const filtered = (allServices || [])
+      .filter((s) => {
+        if ((s.platform || '').toLowerCase() !== platformName) return false;
+        if (userRole === 'seller') return s.seller_only === true;
+        if (userRole !== 'admin') return !s.seller_only;
+        return true;
+      })
+      .sort((a, b) => String(a.service_type || '').localeCompare(String(b.service_type || '')));
+    const types = [...new Set(filtered.map((s) => s.service_type))];
+    return { services: filtered, serviceTypes: types };
+  }, [allServices, platformName, user?.role]);
 
   // Generate SEO data
   const seoData = generatePlatformMetaTags(platformName);

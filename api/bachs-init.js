@@ -44,24 +44,7 @@ export default async function handler(req, res) {
 
     const supabase = getServiceRoleClient();
 
-    // 4. Check if user is banned
-    const { data: bannedUser } = await supabase
-      .from('banned_users')
-      .select('user_id')
-      .eq('user_id', user.id)
-      .maybeSingle();
-
-    if (bannedUser) {
-      await logSecurityEvent({
-        action_type: 'BANNED_USER_DEPOSIT_ATTEMPT',
-        description: `Banned user ${user.id} attempted to initiate Bachs deposit`,
-        metadata: { user_id: user.id, amount: depositAmount },
-        req
-      });
-      return res.status(403).json({ error: 'Account suspended. Deposits are disabled.' });
-    }
-
-    // 5. Load Bachs configuration
+    // 4. Load Bachs configuration (banned user check already enforced by verifyAuth)
     const config = await getBachsConfig(supabase);
 
     if (!config.isEnabled) {

@@ -86,6 +86,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   const messagesRef = useRef<Message[]>([]);
   const conversationsRef = useRef<Conversation[]>([]);
   const loadedTargetIdRef = useRef<string | null>(null);
+  const ticketsRef = useRef<Ticket[]>([]);
 
   useEffect(() => {
     messagesRef.current = messages;
@@ -94,6 +95,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   useEffect(() => {
     conversationsRef.current = conversations;
   }, [conversations]);
+
+  useEffect(() => {
+    ticketsRef.current = tickets;
+  }, [tickets]);
 
   // Load user's conversations (should only be 0 or 1 conversation)
   const loadConversations = useCallback(async () => {
@@ -174,62 +179,42 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         ...data.map(c => c.assigned_to).filter(Boolean)
       ]));
 
-      let profilesMap = {};
-      if (userIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, name, email')
-          .in('id', userIds);
-
-        if (profiles) {
-          profilesMap = profiles.reduce((acc, p) => {
-            acc[p.id] = p;
-            return acc;
-          }, {});
-        }
-      }
-
-      // Get all unread counts and most recent unread timestamps in a single query (fixes N+1 problem)
+      let profilesMap: Record<string, any> = {};
       let unreadCountMap: Record<string, number> = {};
       let unreadLatestMap: Record<string, string> = {};
       let lastMessageMap: Record<string, any> = {};
       let dropIssueMap: Record<string, boolean> = {};
-      if (userRole?.userId) {
-        const conversationIds = data.map(c => c.id);
 
-        // Single query to get all unread messages for these conversations (with timestamps)
-        const { data: unreadMessages } = await supabase
-          .from('messages')
-          .select('conversation_id, created_at')
-          .in('conversation_id', conversationIds)
-          .is('read_at', null)
-          .neq('sender_id', userRole.userId)
-          .order('created_at', { ascending: false });
+      const conversationIds = data.map(c => c.id);
+      const [profilesRes, recentMessagesRes] = await Promise.all([
+        userIds.length > 0
+          ? supabase.from('profiles').select('id, name, email').in('id', userIds)
+          : Promise.resolve({ data: null }),
+        userRole?.userId && conversationIds.length > 0
+          ? supabase.from('messages').select('*').in('conversation_id', conversationIds).order('created_at', { ascending: false })
+          : Promise.resolve({ data: null })
+      ]);
 
-        // Build unread count map and most recent unread timestamp map
-        (unreadMessages || []).forEach((msg) => {
-          // Count unread messages
-          unreadCountMap[msg.conversation_id] = (unreadCountMap[msg.conversation_id] || 0) + 1;
+      if (profilesRes.data) {
+        profilesMap = profilesRes.data.reduce((acc: Record<string, any>, p: any) => {
+          acc[p.id] = p;
+          return acc;
+        }, {});
+      }
 
-          // Track most recent unread message timestamp (messages are already sorted desc)
-          if (!unreadLatestMap[msg.conversation_id]) {
-            unreadLatestMap[msg.conversation_id] = msg.created_at;
-          }
-        });
-
-        // Also fetch the most recent message for each conversation and check for drop issues
-        const { data: recentMessages } = await supabase
-          .from('messages')
-          .select('*')
-          .in('conversation_id', conversationIds)
-          .order('created_at', { ascending: false });
-
-        (recentMessages || []).forEach((msg) => {
+      if (userRole?.userId && recentMessagesRes.data) {
+        (recentMessagesRes.data || []).forEach((msg: any) => {
           if (!lastMessageMap[msg.conversation_id]) {
             lastMessageMap[msg.conversation_id] = msg;
           }
           if (msg.is_drop_issue) {
             dropIssueMap[msg.conversation_id] = true;
+          }
+          if (!msg.read_at && msg.sender_id !== userRole.userId) {
+            unreadCountMap[msg.conversation_id] = (unreadCountMap[msg.conversation_id] || 0) + 1;
+            if (!unreadLatestMap[msg.conversation_id]) {
+              unreadLatestMap[msg.conversation_id] = msg.created_at;
+            }
           }
         });
       }
@@ -482,7 +467,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         .from('messages')
         .select('*')
         .order('created_at', { ascending: false })
-        .limit(50);
+        .limit(51);
 
       if (isTicket) {
         query = query.eq('ticket_id', ticketIdOrConversationId);
@@ -494,27 +479,16 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       if (error) throw error;
 
-      const messagesData = (data || []).reverse(); // Reverse to show oldest first
+      const rawMessages = data || [];
+      const hasMore = rawMessages.length > 50;
+      const messagesData = rawMessages.slice(0, 50).reverse(); // Reverse to show oldest first
       setMessages(messagesData);
       loadedTargetIdRef.current = ticketIdOrConversationId;
 
       if (messagesData.length > 0) {
         oldestMessageIdRef.current = messagesData[0].id;
-        // Check if there are more messages
-        let countQuery = supabase
-          .from('messages')
-          .select('*', { count: 'exact', head: true })
-          .lt('created_at', messagesData[0].created_at);
-
-        if (isTicket) {
-          countQuery = countQuery.eq('ticket_id', ticketIdOrConversationId);
-        } else {
-          countQuery = countQuery.eq('conversation_id', ticketIdOrConversationId);
-        }
-
-        const { count } = await countQuery;
-        setHasMoreMessages((count || 0) > 0);
       }
+      setHasMoreMessages(hasMore);
     } catch (error: any) {
       console.error('Error loading messages:', error);
       toast.error('Failed to load messages');
@@ -537,7 +511,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         .select('*')
         .lt('created_at', oldestMessage.created_at)
         .order('created_at', { ascending: false })
-        .limit(50);
+        .limit(51);
 
       if (currentTicket) {
         query = query.eq('ticket_id', currentTicket.id);
@@ -551,25 +525,13 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       if (error) throw error;
 
-      const newMessages = (data || []).reverse();
+      const rawMessages = data || [];
+      const hasMore = rawMessages.length > 50;
+      const newMessages = rawMessages.slice(0, 50).reverse();
       if (newMessages.length > 0) {
         setMessages((prev) => [...newMessages, ...prev]);
         oldestMessageIdRef.current = newMessages[0].id;
-
-        // Check if there are more messages
-        let countQuery = supabase
-          .from('messages')
-          .select('*', { count: 'exact', head: true })
-          .lt('created_at', newMessages[0].created_at);
-
-        if (currentTicket) {
-          countQuery = countQuery.eq('ticket_id', currentTicket.id);
-        } else if (currentConversation) {
-          countQuery = countQuery.eq('conversation_id', currentConversation.id);
-        }
-
-        const { count } = await countQuery;
-        setHasMoreMessages((count || 0) > 0);
+        setHasMoreMessages(hasMore);
       } else {
         setHasMoreMessages(false);
       }
@@ -584,6 +546,23 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   // Mark messages as read (for both tickets and conversations) - MUST be defined before sendTicketMessage
   const markMessagesAsRead = useCallback(async (ticketIdOrConversationId: string, isTicket: boolean = false) => {
     try {
+      // Skip DB call if we already know there are no unread messages from the other party
+      const hasUnreadInLoaded = messagesRef.current.some(
+        (m) =>
+          (isTicket ? m.ticket_id === ticketIdOrConversationId : m.conversation_id === ticketIdOrConversationId) &&
+          !m.read_at &&
+          m.sender_id !== userRole?.userId
+      );
+      const targetItem = isTicket
+        ? ticketsRef.current.find((t) => t.id === ticketIdOrConversationId)
+        : conversationsRef.current.find((c) => c.id === ticketIdOrConversationId);
+      const hasUnreadCount = (targetItem?.unread_count ?? 0) > 0;
+
+      // Only skip when the list item is known and reports 0 unread (and no unread in loaded messages)
+      if (targetItem && !hasUnreadCount && !hasUnreadInLoaded) {
+        return;
+      }
+
       if (isTicket) {
         // For tickets, mark messages directly
         const { error } = await supabase
@@ -1207,41 +1186,34 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         return;
       }
 
-      // Get user profiles
+      // Get user profiles and unread message counts in parallel
       const userIds = Array.from(new Set(data.map(t => t.user_id)));
-      let profilesMap = {};
-      if (userIds.length > 0) {
-        const { data: profiles } = await supabase
-          .from('profiles')
-          .select('id, name, email')
-          .in('id', userIds);
+      const ticketIds = data.map(t => t.id);
+      let profilesMap: Record<string, any> = {};
+      let unreadCountMap: Record<string, number> = {};
 
-        if (profiles) {
-          profilesMap = profiles.reduce((acc, p) => {
-            acc[p.id] = p;
-            return acc;
-          }, {});
-        }
+      const [profilesRes, unreadRes] = await Promise.all([
+        userIds.length > 0
+          ? supabase.from('profiles').select('id, name, email').in('id', userIds)
+          : Promise.resolve({ data: null }),
+        ticketIds.length > 0 && userRole?.userId
+          ? supabase.from('messages').select('ticket_id').in('ticket_id', ticketIds).is('read_at', null).neq('sender_id', userRole.userId)
+          : Promise.resolve({ data: null })
+      ]);
+
+      if (profilesRes.data) {
+        profilesMap = profilesRes.data.reduce((acc: Record<string, any>, p: any) => {
+          acc[p.id] = p;
+          return acc;
+        }, {});
       }
 
-      // Get unread message counts for tickets
-      const ticketIds = data.map(t => t.id);
-      let unreadCountMap: Record<string, number> = {};
-      if (ticketIds.length > 0 && userRole?.userId) {
-        const { data: unreadMessages } = await supabase
-          .from('messages')
-          .select('ticket_id')
-          .in('ticket_id', ticketIds)
-          .is('read_at', null)
-          .neq('sender_id', userRole.userId);
-
-        if (unreadMessages) {
-          unreadMessages.forEach((msg) => {
-            if (msg.ticket_id) {
-              unreadCountMap[msg.ticket_id] = (unreadCountMap[msg.ticket_id] || 0) + 1;
-            }
-          });
-        }
+      if (unreadRes.data) {
+        unreadRes.data.forEach((msg: any) => {
+          if (msg.ticket_id) {
+            unreadCountMap[msg.ticket_id] = (unreadCountMap[msg.ticket_id] || 0) + 1;
+          }
+        });
       }
 
       const ticketsWithUsers = data.map((ticket) => ({
@@ -1374,24 +1346,20 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         .select('*')
         .eq('ticket_id', ticketId)
         .order('created_at', { ascending: false })
-        .limit(50);
+        .limit(51);
 
       if (error) throw error;
 
-      const messagesData = (data || []).reverse(); // Reverse to show oldest first
+      const rawMessages = data || [];
+      const hasMore = rawMessages.length > 50;
+      const messagesData = rawMessages.slice(0, 50).reverse(); // Reverse to show oldest first
       setMessages(messagesData);
+      loadedTargetIdRef.current = ticketId;
 
       if (messagesData.length > 0) {
         oldestMessageIdRef.current = messagesData[0].id;
-        // Check if there are more messages
-        const { count } = await supabase
-          .from('messages')
-          .select('*', { count: 'exact', head: true })
-          .eq('ticket_id', ticketId)
-          .lt('created_at', messagesData[0].created_at);
-
-        setHasMoreMessages((count || 0) > 0);
       }
+      setHasMoreMessages(hasMore);
     } catch (error: any) {
       console.error('Error loading ticket messages:', error);
       toast.error('Failed to load messages');
@@ -1760,16 +1728,32 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         async (payload) => {
           // Use ref to get current conversation (avoids stale closure)
           const currentConv = currentConversationRef.current;
-          if (currentConv) {
-            const { data } = await supabase
-              .from('typing_indicators')
-              .select('*')
-              .eq('conversation_id', currentConv.id)
-              .eq('is_typing', true)
-              .neq('user_id', userRole.userId);
+          if (!currentConv) return;
 
-            setTypingIndicators(data || []);
+          const newRec = (payload.new || {}) as any;
+          const oldRec = (payload.old || {}) as any;
+          const changedConvId = newRec.conversation_id || oldRec.conversation_id;
+          const changedUserId = newRec.user_id || oldRec.user_id;
+
+          if (changedConvId && changedConvId !== currentConv.id) return;
+          if (changedUserId && changedUserId === userRole.userId) return;
+
+          if (payload.eventType === 'INSERT' || payload.eventType === 'UPDATE') {
+            setTypingIndicators((prev) => {
+              const filtered = prev.filter((item) => item.user_id !== newRec.user_id);
+              return newRec.is_typing ? [...filtered, newRec] : filtered;
+            });
+            return;
           }
+
+          const { data } = await supabase
+            .from('typing_indicators')
+            .select('*')
+            .eq('conversation_id', currentConv.id)
+            .eq('is_typing', true)
+            .neq('user_id', userRole.userId);
+
+          setTypingIndicators(data || []);
         }
       )
       .subscribe((status) => {

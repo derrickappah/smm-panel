@@ -1,87 +1,33 @@
-import React, { useState, useEffect } from 'react';
+import React, { useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import SEO from '@/components/SEO';
 import Navbar from '@/components/Navbar';
 import { generateBreadcrumbSchema } from '@/utils/schema';
-import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { ArrowRight, CheckCircle } from 'lucide-react';
 import PlatformIcon from '@/components/PlatformIcon';
+import { useServices } from '@/hooks/useDashboardData';
 
 const PricingPage = ({ user, onLogout }) => {
   const navigate = useNavigate();
-  const [services, setServices] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const { data: allServices = [], isLoading: loading } = useServices();
 
-  useEffect(() => {
-    fetchSampleServices();
-  }, []);
-
-  const fetchSampleServices = async () => {
-    try {
-      let userRole = 'user';
-      const { data: { session } } = await supabase.auth.getSession();
-      const authUser = session?.user;
-      if (authUser) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', authUser.id)
-          .single();
-        userRole = profile?.role || 'user';
-      }
-
-      // Try with rate_unit first, fallback to without it if column doesn't exist
-      let query = supabase
-        .from('services')
-        .select('id, platform, service_type, name, rate, rate_unit, min_quantity, max_quantity, seller_only')
-        .eq('enabled', true);
-
-      if (userRole === 'seller') {
-        query = query.eq('seller_only', true);
-      } else if (userRole !== 'admin') {
-        query = query.eq('seller_only', false);
-      }
-
-      let { data, error } = await query
-        .order('platform', { ascending: true })
-        .order('rate', { ascending: true })
-        .limit(20);
-
-      // If rate_unit column doesn't exist, try without it
-      if (error && (error.message?.includes('rate_unit') || error.code === '42703')) {
-        console.warn('rate_unit column not found, fetching without it:', error.message);
-        let fallbackQuery = supabase
-          .from('services')
-          .select('id, platform, service_type, name, rate, min_quantity, max_quantity, seller_only')
-          .eq('enabled', true);
-
-        if (userRole === 'seller') {
-          fallbackQuery = fallbackQuery.eq('seller_only', true);
-        } else if (userRole !== 'admin') {
-          fallbackQuery = fallbackQuery.eq('seller_only', false);
-        }
-
-        const fallbackResult = await fallbackQuery
-          .order('platform', { ascending: true })
-          .order('rate', { ascending: true })
-          .limit(20);
-        
-        if (fallbackResult.error) throw fallbackResult.error;
-        
-        // Add default rate_unit for backward compatibility
-        data = (fallbackResult.data || []).map(service => ({ ...service, rate_unit: 1000 }));
-        error = null;
-      }
-
-      if (error) throw error;
-      setServices(data || []);
-    } catch (err) {
-      console.error('Error fetching services:', err);
-    } finally {
-      setLoading(false);
-    }
-  };
+  const services = useMemo(() => {
+    const userRole = user?.role || 'user';
+    return (allServices || [])
+      .filter((s) => {
+        if (userRole === 'seller') return s.seller_only === true;
+        if (userRole !== 'admin') return !s.seller_only;
+        return true;
+      })
+      .sort((a, b) => {
+        const pCmp = String(a.platform || '').localeCompare(String(b.platform || ''));
+        if (pCmp !== 0) return pCmp;
+        return (Number(a.rate) || 0) - (Number(b.rate) || 0);
+      })
+      .slice(0, 20)
+      .map((service) => ({ ...service, rate_unit: service.rate_unit || 1000 }));
+  }, [allServices, user?.role]);
 
   const breadcrumbSchema = generateBreadcrumbSchema([
     { name: 'Home', url: '/' },

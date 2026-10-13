@@ -3,6 +3,7 @@ import { verifyTransactionOwner } from './utils/auth.js';
 import { logAdminAction, logSecurityEvent } from './utils/activityLogger.js';
 import { redis } from './utils/redisClient.js';
 import { setCorsHeaders } from './utils/corsHeaders.js';
+import { getConfig } from './utils/config.js';
 
 export default async function handler(req, res) {
   // Enable CORS
@@ -183,13 +184,9 @@ export default async function handler(req, res) {
 
     // Check if payment method is enabled in app_settings (unless user is admin)
     if (!isAdmin) {
-      const { data: settingData } = await supabase
-        .from('app_settings')
-        .select('value')
-        .eq('key', `payment_method_${method}_enabled`)
-        .maybeSingle();
+      const methodEnabled = await getConfig(`payment_method_${method}_enabled`, 'true');
 
-      if (settingData && settingData.value === 'false') {
+      if (methodEnabled === 'false') {
         return res.status(400).json({
           error: `Payment method '${method}' is currently disabled.`,
           transaction_id: transaction_id,

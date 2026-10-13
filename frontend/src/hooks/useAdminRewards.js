@@ -158,50 +158,33 @@ export function useRewardStats() {
             const today = new Date().toISOString().split('T')[0];
             const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
-            // Claims today
-            const { data: todayClaims, error: todayError } = await supabase
+            const { data: allClaims, error } = await supabase
                 .from('daily_reward_claims')
-                .select('id', { count: 'exact', head: true })
-                .eq('claim_date', today);
+                .select('user_id, deposit_total, claim_date');
 
-            if (todayError) throw todayError;
+            if (error) throw error;
 
-            // Claims this week
-            const { data: weekClaims, error: weekError } = await supabase
-                .from('daily_reward_claims')
-                .select('id', { count: 'exact', head: true })
-                .gte('claim_date', weekAgo);
+            const rows = allClaims || [];
+            let claimsTodayCount = 0;
+            let claimsThisWeekCount = 0;
+            let depositSum = 0;
+            const userSet = new Set();
 
-            if (weekError) throw weekError;
-
-            // Unique users
-            const { data: uniqueUsers, error: usersError } = await supabase
-                .from('daily_reward_claims')
-                .select('user_id');
-
-            if (usersError) throw usersError;
-
-            const uniqueUserCount = new Set(uniqueUsers?.map(u => u.user_id)).size;
-
-            // Average deposit
-            const { data: avgDeposit, error: avgError } = await supabase
-                .from('daily_reward_claims')
-                .select('deposit_total');
-
-            if (avgError) throw avgError;
-
-            const averageDeposit = avgDeposit?.length > 0
-                ? avgDeposit.reduce((sum, c) => sum + parseFloat(c.deposit_total), 0) / avgDeposit.length
-                : 0;
+            for (const c of rows) {
+                if (c.claim_date === today) claimsTodayCount++;
+                if (c.claim_date >= weekAgo) claimsThisWeekCount++;
+                if (c.user_id) userSet.add(c.user_id);
+                depositSum += parseFloat(c.deposit_total) || 0;
+            }
 
             return {
-                claimsToday: todayClaims?.length || 0,
-                claimsThisWeek: weekClaims?.length || 0,
-                uniqueUsers: uniqueUserCount,
-                averageDeposit: averageDeposit
+                claimsToday: claimsTodayCount,
+                claimsThisWeek: claimsThisWeekCount,
+                uniqueUsers: userSet.size,
+                averageDeposit: rows.length > 0 ? depositSum / rows.length : 0
             };
         },
-        staleTime: 60 * 1000, // 1 minute
+        staleTime: 2 * 60 * 1000, // 2 minutes
     });
 }
 

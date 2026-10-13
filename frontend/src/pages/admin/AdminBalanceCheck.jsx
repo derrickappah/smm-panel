@@ -72,9 +72,9 @@ const AdminBalanceCheck = memo(() => {
         return;
       }
 
-      // Get current admin user ID
-      const { data: { user: authUser } } = await supabase.auth.getUser();
-      const adminId = authUser?.id || null;
+      // Get current admin user ID from local session
+      const { data: { session } } = await supabase.auth.getSession();
+      const adminId = session?.user?.id || null;
 
       // Create transaction record FIRST (before balance update)
       // This ensures the balance_audit_log trigger can find and link to it

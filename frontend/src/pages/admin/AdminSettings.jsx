@@ -603,20 +603,17 @@ const AdminSettings = memo(() => {
 
       // Log settings change
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          await logUserActivity({
-            action_type: 'settings_changed',
-            entity_type: 'settings',
-            description: `${displayName} payment method ${enabled ? 'enabled' : 'disabled'}`,
-            metadata: {
-              setting_key: `payment_method_${displayName.toLowerCase().replace(' ', '_')}_enabled`,
-              old_value: !enabled,
-              new_value: enabled
-            },
-            severity: 'security'
-          });
-        }
+        await logUserActivity({
+          action_type: 'settings_changed',
+          entity_type: 'settings',
+          description: `${displayName} payment method ${enabled ? 'enabled' : 'disabled'}`,
+          metadata: {
+            setting_key: `payment_method_${displayName.toLowerCase().replace(' ', '_')}_enabled`,
+            old_value: !enabled,
+            new_value: enabled
+          },
+          severity: 'security'
+        });
       } catch (error) {
         console.warn('Failed to log settings change:', error);
       }
@@ -704,19 +701,16 @@ const AdminSettings = memo(() => {
 
       // Log settings change
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          await logUserActivity({
-            action_type: 'settings_changed',
-            entity_type: 'settings',
-            description: `${displayName} minimum deposit updated to ₵${amount}`,
-            metadata: {
-              setting_key: `payment_method_${displayName.toLowerCase().replace(' ', '_')}_min_deposit`,
-              new_value: amount
-            },
-            severity: 'info'
-          });
-        }
+        await logUserActivity({
+          action_type: 'settings_changed',
+          entity_type: 'settings',
+          description: `${displayName} minimum deposit updated to ₵${amount}`,
+          metadata: {
+            setting_key: `payment_method_${displayName.toLowerCase().replace(' ', '_')}_min_deposit`,
+            new_value: amount
+          },
+          severity: 'info'
+        });
       } catch (error) {
         console.warn('Failed to log settings change:', error);
       }
@@ -773,18 +767,15 @@ const AdminSettings = memo(() => {
 
       // Log settings change
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          await logUserActivity({
-            action_type: 'settings_changed',
-            entity_type: 'settings',
-            description: 'Payment methods display order updated',
-            metadata: {
-              new_order: newOrder
-            },
-            severity: 'info'
-          });
-        }
+        await logUserActivity({
+          action_type: 'settings_changed',
+          entity_type: 'settings',
+          description: 'Payment methods display order updated',
+          metadata: {
+            new_order: newOrder
+          },
+          severity: 'info'
+        });
       } catch (error) {
         console.warn('Failed to log settings change:', error);
       }
@@ -967,20 +958,17 @@ const AdminSettings = memo(() => {
 
       // Log settings change
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          await logUserActivity({
-            action_type: 'settings_changed',
-            entity_type: 'settings',
-            description: `CAPTCHA verification ${enabled ? 'enabled' : 'disabled'}`,
-            metadata: {
-              setting_key: 'require_captcha',
-              old_value: !enabled,
-              new_value: enabled
-            },
-            severity: 'security'
-          });
-        }
+        await logUserActivity({
+          action_type: 'settings_changed',
+          entity_type: 'settings',
+          description: `CAPTCHA verification ${enabled ? 'enabled' : 'disabled'}`,
+          metadata: {
+            setting_key: 'require_captcha',
+            old_value: !enabled,
+            new_value: enabled
+          },
+          severity: 'security'
+        });
       } catch (error) {
         console.warn('Failed to log settings change:', error);
       }
@@ -1018,20 +1006,17 @@ const AdminSettings = memo(() => {
 
       // Log settings change
       try {
-        const { data: { user } } = await supabase.auth.getUser();
-        if (user) {
-          await logUserActivity({
-            action_type: 'settings_changed',
-            entity_type: 'settings',
-            description: `OTP verification ${enabled ? 'enabled' : 'disabled'}`,
-            metadata: {
-              setting_key: 'require_otp',
-              old_value: !enabled,
-              new_value: enabled
-            },
-            severity: 'security'
-          });
-        }
+        await logUserActivity({
+          action_type: 'settings_changed',
+          entity_type: 'settings',
+          description: `OTP verification ${enabled ? 'enabled' : 'disabled'}`,
+          metadata: {
+            setting_key: 'require_otp',
+            old_value: !enabled,
+            new_value: enabled
+          },
+          severity: 'security'
+        });
       } catch (error) {
         console.warn('Failed to log settings change:', error);
       }

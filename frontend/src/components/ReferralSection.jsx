@@ -54,57 +54,54 @@ const ReferralSection = ({ user }) => {
   const [actionLoading, setActionLoading] = useState(false);
 
   useEffect(() => {
-    if (user) {
+    if (user?.id) {
       fetchReferralData();
     }
-  }, [user]);
+  }, [user?.id]);
 
   const fetchReferralData = async () => {
     try {
       setLoading(true);
 
-      // 1. Fetch user's referral code
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('referral_code')
-        .eq('id', user.id)
-        .single();
-      
-      if (profile?.referral_code) {
-        setReferralCode(profile.referral_code);
+      const [profileRes, walletRes, referralsRes, transRes] = await Promise.all([
+        user.referral_code
+          ? Promise.resolve({ data: { referral_code: user.referral_code } })
+          : supabase
+              .from('profiles')
+              .select('referral_code')
+              .eq('id', user.id)
+              .maybeSingle(),
+        supabase
+          .from('referral_wallets')
+          .select('*')
+          .eq('user_id', user.id)
+          .maybeSingle(),
+        supabase
+          .from('referrals')
+          .select('*, profiles:referee_id(name, email, created_at)')
+          .eq('referrer_id', user.id)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('referral_transactions')
+          .select('*')
+          .eq('user_id', user.id)
+          .order('created_at', { ascending: false })
+      ]);
+
+      if (profileRes.data?.referral_code) {
+        setReferralCode(profileRes.data.referral_code);
       }
 
-      // 2. Fetch referral wallet
-      const { data: walletData } = await supabase
-        .from('referral_wallets')
-        .select('*')
-        .eq('user_id', user.id)
-        .single();
-      
-      if (walletData) {
-        setWallet(walletData);
+      if (walletRes.data) {
+        setWallet(walletRes.data);
       }
 
-      // 3. Fetch referrals list
-      const { data: referralsData } = await supabase
-        .from('referrals')
-        .select('*, profiles:referee_id(name, email, created_at)')
-        .eq('referrer_id', user.id)
-        .order('created_at', { ascending: false });
-      
-      if (referralsData) {
-        setReferrals(referralsData);
+      if (referralsRes.data) {
+        setReferrals(referralsRes.data);
       }
 
-      // 4. Fetch referral transactions
-      const { data: transData } = await supabase
-        .from('referral_transactions')
-        .select('*')
-        .eq('user_id', user.id)
-        .order('created_at', { ascending: false });
-      
-      if (transData) {
-        setTransactions(transData);
+      if (transRes.data) {
+        setTransactions(transRes.data);
       }
 
     } catch (error) {

@@ -24,6 +24,7 @@
  */
 
 import { verifyTransactionOwner, getServiceRoleClient } from './utils/auth.js';
+import { getConfig } from './utils/config.js';
 
 export default async function handler(req, res) {
   // Enable CORS
@@ -134,14 +135,9 @@ export default async function handler(req, res) {
 
     // Verify the payment if the caller is not an admin
     if (!isAdmin) {
-      // Check if Paystack is enabled in app_settings
-      const { data: settingData } = await supabase
-        .from('app_settings')
-        .select('value')
-        .eq('key', 'payment_method_paystack_enabled')
-        .maybeSingle();
-
-      if (settingData && settingData.value === 'false') {
+      // Check if Paystack is enabled in cached app_settings
+      const paystackEnabled = await getConfig('payment_method_paystack_enabled', 'true');
+      if (paystackEnabled === 'false') {
         return res.status(400).json({
           error: "Payment method 'paystack' is currently disabled.",
           transaction_id: transaction_id,
@@ -213,7 +209,7 @@ export default async function handler(req, res) {
         }
 
         // Prevent duplicate reference replay
-        const { data: dupCheck, error: dupCheckError } = await supabase
+        const { data: dupCheck } = await supabase
           .from('transactions')
           .select('id')
           .eq('paystack_reference', activeRef)
@@ -238,27 +234,7 @@ export default async function handler(req, res) {
       }
     }
 
-    // First, ensure reference is stored if provided
-    if (reference) {
-      try {
-        const { error: refError } = await supabase
-          .from('transactions')
-          .update({ paystack_reference: reference })
-          .eq('id', transaction_id);
-
-        if (refError && refError.code !== 'PGRST116') {
-          // PGRST116 means no rows found, which is okay - we'll handle it in the function
-          console.warn('Warning: Could not store reference before approval:', refError);
-        } else {
-          console.log('Reference stored successfully:', reference);
-        }
-      } catch (refStoreError) {
-        console.warn('Warning: Error storing reference:', refStoreError);
-        // Continue anyway - the database function will try to store it
-      }
-    }
-
-    // Call the atomic database function (v2 hardened)
+    // Call the atomic database function (v2 hardened — stores p_payment_reference atomically)
     const status = paystack_status || 'success';
     const { data: result, error: rpcError } = await supabase.rpc('approve_deposit_transaction_universal_v2', {
       p_transaction_id: transaction_id,

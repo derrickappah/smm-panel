@@ -104,40 +104,57 @@ export default function AdminAnalytics() {
     const [totalUsers, setTotalUsers] = useState(0);
     const [page, setPage] = useState(1);
     const [searchTerm, setSearchTerm] = useState('');
+    const [debouncedSearchTerm, setDebouncedSearchTerm] = useState('');
     const [sortField, setSortField] = useState('created_at');
     const [sortOrder, setSortOrder] = useState('desc');
     const [activePieIndex, setActivePieIndex] = useState(-1);
     const limit = 50;
 
+    useEffect(() => {
+        const timer = setTimeout(() => {
+            setDebouncedSearchTerm(searchTerm);
+        }, 350);
+        return () => clearTimeout(timer);
+    }, [searchTerm]);
+
     // --- LIVE PRESENCE LOGIC ---
     useEffect(() => {
         if (activeTab !== 'live') return;
 
-        // Connect to presence channel
-        const channel = supabase.channel('online-users');
+        // Read from existing global presence channel (maintained by UserPresenceTracker) without tearing it down
+        const existingChannel = supabase.getChannels().find(ch => ch.topic === 'realtime:online-users');
+        const channel = existingChannel || supabase.channel('online-users');
 
-        channel
-            .on('presence', { event: 'sync' }, () => {
-                const state = channel.presenceState();
-                const flattened = [];
-                
-                Object.keys(state).forEach(key => {
-                    const presences = state[key];
-                    if (presences && presences.length > 0) {
-                        // In case of multiple tabs for same user, take the latest active
-                        const latest = presences.reduce((prev, current) => {
-                            return new Date(current.last_active) > new Date(prev.last_active) ? current : prev;
-                        });
-                        flattened.push(latest);
-                    }
-                });
+        const syncPresence = () => {
+            const state = channel.presenceState();
+            const flattened = [];
+            
+            Object.keys(state).forEach(key => {
+                const presences = state[key];
+                if (presences && presences.length > 0) {
+                    // In case of multiple tabs for same user, take the latest active
+                    const latest = presences.reduce((prev, current) => {
+                        return new Date(current.last_active) > new Date(prev.last_active) ? current : prev;
+                    });
+                    flattened.push(latest);
+                }
+            });
 
-                setOnlineUsers(flattened);
-            })
-            .subscribe();
+            setOnlineUsers(flattened);
+        };
+
+        syncPresence();
+        channel.on('presence', { event: 'sync' }, syncPresence);
+        if (!existingChannel) {
+            channel.subscribe();
+        }
+        const interval = setInterval(syncPresence, 5000);
 
         return () => {
-            supabase.removeChannel(channel);
+            clearInterval(interval);
+            if (!existingChannel) {
+                supabase.removeChannel(channel);
+            }
         };
     }, [activeTab]);
 
@@ -189,7 +206,7 @@ export default function AdminAnalytics() {
                 body: JSON.stringify({
                     action: 'list',
                     segment: activeSegment,
-                    search: searchTerm,
+                    search: debouncedSearchTerm,
                     limit,
                     offset,
                     sortField,
@@ -209,14 +226,12 @@ export default function AdminAnalytics() {
         } finally {
             setListLoading(false);
         }
-    }, [activeSegment, page, searchTerm, sortField, sortOrder]);
+    }, [activeSegment, page, debouncedSearchTerm, sortField, sortOrder]);
 
-    // Fetch initial segmentation stats on mount
+    // Fetch initial segmentation stats once on mount
     useEffect(() => {
-        if (activeTab === 'segmentation') {
-            fetchStats();
-        }
-    }, [activeTab]);
+        fetchStats();
+    }, []);
 
     // Re-fetch list on filter/page change
     useEffect(() => {

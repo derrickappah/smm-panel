@@ -9,33 +9,35 @@ export const useAdminServiceNotifications = () => {
   const { data: notifications = [], isLoading, refetch } = useQuery({
     queryKey: ['admin', 'service-notifications'],
     queryFn: async () => {
-      // Fetch notifications
-      const { data: notifications, error: notificationsError } = await supabase
-        .from('service_notifications')
-        .select(`
-          *,
-          service:services(id, name, platform),
-          promotion_package:promotion_packages(id, name, platform)
-        `)
-        .order('created_at', { ascending: false });
+      const [
+        { data: notifications, error: notificationsError },
+        { data: counts, error: countsError }
+      ] = await Promise.all([
+        supabase
+          .from('service_notifications')
+          .select(`
+            *,
+            service:services(id, name, platform),
+            promotion_package:promotion_packages(id, name, platform)
+          `)
+          .order('created_at', { ascending: false }),
+        supabase
+          .from('service_notification_acknowledgments')
+          .select('notification_id')
+      ]);
 
       if (notificationsError) throw notificationsError;
-
-      // Fetch acknowledgment counts for each notification
-      const { data: counts, error: countsError } = await supabase
-        .from('service_notification_acknowledgments')
-        .select('notification_id', { count: 'exact', head: false });
-
       if (countsError) throw countsError;
 
       // Map counts to notifications
-      const mappedNotifications = notifications.map(n => {
+      const mappedNotifications = (notifications || []).map(n => {
         const count = counts?.filter(c => c.notification_id === n.id).length || 0;
         return { ...n, acknowledgment_count: count };
       });
 
       return mappedNotifications;
-    }
+    },
+    staleTime: 2 * 60 * 1000
   });
 
   // Create notification

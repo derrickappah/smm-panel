@@ -1,8 +1,11 @@
 import { getServiceRoleClient } from './auth.js';
+import { getCached, setCached } from './redisClient.js';
 
 const FALLBACK_MERCHANT_ID = process.env.EXPRESSPAY_MERCHANT_ID || '513907792936';
 const FALLBACK_API_KEY = process.env.EXPRESSPAY_API_KEY || 'JsFpZgcWt50KtHr5rXfvY-1jNHXNF9xp8t9sGVLgXT-YlYUb6hjS6Ogv4lccgiT-7luN8ciOkJrhud7I5gn';
 const FALLBACK_MODE = (process.env.EXPRESSPAY_MODE || 'live').toLowerCase().trim();
+const EXPRESSPAY_CONFIG_CACHE_KEY = 'smm:config:expresspay_v1';
+const EXPRESSPAY_CONFIG_TTL_SECONDS = 300; // 5 minutes
 
 /**
  * Get dynamic expressPay configuration.
@@ -10,6 +13,11 @@ const FALLBACK_MODE = (process.env.EXPRESSPAY_MODE || 'live').toLowerCase().trim
  */
 export async function getExpressPayConfig(supabaseClient = null) {
   try {
+    const cached = await getCached(EXPRESSPAY_CONFIG_CACHE_KEY);
+    if (cached && typeof cached === 'object' && cached.submitUrl) {
+      return cached;
+    }
+
     const supabase = supabaseClient || getServiceRoleClient();
     const { data: settings, error } = await supabase
       .from('app_settings')
@@ -40,7 +48,7 @@ export async function getExpressPayConfig(supabaseClient = null) {
     const isLive = mode === 'live' || mode === 'production';
     const baseUrl = isLive ? 'https://expresspaygh.com' : 'https://sandbox.expresspaygh.com';
 
-    return {
+    const result = {
       merchantId,
       apiKey,
       mode: isLive ? 'live' : 'sandbox',
@@ -51,6 +59,8 @@ export async function getExpressPayConfig(supabaseClient = null) {
       checkoutUrl: `${baseUrl}/api/checkout.php?token=`,
       queryUrl: `${baseUrl}/api/query.php`
     };
+    await setCached(EXPRESSPAY_CONFIG_CACHE_KEY, result, EXPRESSPAY_CONFIG_TTL_SECONDS);
+    return result;
   } catch (err) {
     console.error('[expressPay Config] Failed to load config:', err);
     const isLive = FALLBACK_MODE === 'live' || FALLBACK_MODE === 'production';
