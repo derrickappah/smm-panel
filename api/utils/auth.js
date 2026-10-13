@@ -167,25 +167,25 @@ export async function verifyAuth(req) {
 }
 
 /**
- * Verify user has admin role
- * @param {Object} req - Request object
- * @returns {Object} - { user, supabase, isAdmin } or throws error
+/**
+ * Get user role with 15-minute Redis caching (`smm:user:${user.id}:role`)
+ * @param {Object} user - Authenticated user object
+ * @param {Object} supabase - Supabase client
+ * @returns {Promise<string>} - User role ('user', 'seller', 'admin', 'superadmin', etc.)
  */
-export async function verifyAdmin(req) {
-  const { user, supabase } = await verifyAuth(req);
+export async function getUserRole(user, supabase) {
+  if (!user?.id) return 'user';
 
-  // Quick check on JWT token app_metadata or user role first
-  if (user?.app_metadata?.role === 'admin' || user?.app_metadata?.role === 'superadmin' || user?.role === 'admin' || user?.role === 'superadmin') {
-    return { user, supabase, isAdmin: true };
+  if (user?.app_metadata?.role === 'admin' || user?.app_metadata?.role === 'superadmin') {
+    return user.app_metadata.role;
   }
 
-  // Check Redis cache for user role first (300s TTL)
   const cacheKey = `smm:user:${user.id}:role`;
   let userRole = await getCached(cacheKey);
 
   if (!userRole) {
-    // 1. Check profiles table
-    const { data: profile } = await supabase
+    const client = supabase || getServiceRoleClient();
+    const { data: profile } = await client
       .from('profiles')
       .select('role')
       .eq('id', user.id)
@@ -193,9 +193,8 @@ export async function verifyAdmin(req) {
 
     userRole = profile?.role;
 
-    // 2. Fallback to users table if not found in profiles
     if (!userRole) {
-      const { data: userRec } = await supabase
+      const { data: userRec } = await client
         .from('users')
         .select('role')
         .eq('id', user.id)
@@ -205,9 +204,21 @@ export async function verifyAdmin(req) {
     }
 
     userRole = userRole || 'user';
-    await setCached(cacheKey, userRole, 300);
+    await setCached(cacheKey, userRole, 900);
   }
 
+  return userRole;
+}
+
+/**
+ * Verify user has admin role
+ * @param {Object} req - Request object
+ * @returns {Object} - { user, supabase, isAdmin } or throws error
+ */
+export async function verifyAdmin(req) {
+  const { user, supabase } = await verifyAuth(req);
+
+  const userRole = await getUserRole(user, supabase);
   const isAdmin = userRole === 'admin' || userRole === 'superadmin';
 
   if (!isAdmin) {
@@ -226,20 +237,7 @@ export async function verifyAdmin(req) {
 export async function verifyTransactionOwner(req, transactionId) {
   const { user, supabase } = await verifyAuth(req);
 
-  // Get user profile to check role
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('role')
-    .eq('id', user.id)
-    .single();
-
-  if (profileError) {
-    throw new Error('Failed to fetch user profile');
-  }
-
-  const isAdmin = profile?.role === 'admin';
-
-  // Get transaction
+  // Get transaction first — if the user owns it, skip the profile/role check entirely
   const { data: transaction, error: txError } = await supabase
     .from('transactions')
     .select('*')
@@ -250,8 +248,14 @@ export async function verifyTransactionOwner(req, transactionId) {
     throw new Error('Transaction not found');
   }
 
-  // Check ownership or admin
-  if (!isAdmin && transaction.user_id !== user.id) {
+  if (transaction.user_id === user.id) {
+    return { user, supabase, transaction, isAdmin: false };
+  }
+
+  const userRole = await getUserRole(user, supabase);
+  const isAdmin = userRole === 'admin' || userRole === 'superadmin';
+
+  if (!isAdmin) {
     throw new Error('Access denied: You can only access your own transactions');
   }
 

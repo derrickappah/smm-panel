@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useCallback, memo } from 'react';
+import React, { useState, useCallback, memo } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -10,19 +11,42 @@ import {
 import { toast } from 'sonner';
 
 const ProviderBalancesRow = memo(({ onSectionChange }) => {
-  const [loading, setLoading] = useState(true);
+  const queryClient = useQueryClient();
   const [refreshing, setRefreshing] = useState(false);
-  const [data, setData] = useState(null);
-  const [error, setError] = useState(null);
-  const [lastUpdated, setLastUpdated] = useState(null);
+
+  const { data, isLoading: loading, error: queryError, dataUpdatedAt } = useQuery({
+    queryKey: ['admin', 'provider-balances'],
+    queryFn: async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        throw new Error('Not authenticated');
+      }
+
+      const response = await fetch('/api/admin/provider-balances', {
+        method: 'GET',
+        headers: {
+          'Authorization': `Bearer ${session.access_token}`
+        }
+      });
+
+      if (!response.ok) {
+        const errJson = await response.json().catch(() => ({}));
+        throw new Error(errJson.error || `HTTP ${response.status}`);
+      }
+
+      return response.json();
+    },
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
+
+  const error = queryError?.message || null;
+  const lastUpdated = dataUpdatedAt ? new Date(dataUpdatedAt) : null;
 
   const fetchBalances = useCallback(async (isManualRefresh = false) => {
-    if (isManualRefresh) {
-      setRefreshing(true);
-    } else {
-      setLoading(true);
-    }
-    setError(null);
+    if (!isManualRefresh) return;
+    setRefreshing(true);
 
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -30,8 +54,7 @@ const ProviderBalancesRow = memo(({ onSectionChange }) => {
         throw new Error('Not authenticated');
       }
 
-      const url = `/api/admin/provider-balances${isManualRefresh ? '?refresh=true' : ''}`;
-      const response = await fetch(url, {
+      const response = await fetch('/api/admin/provider-balances?refresh=true', {
         method: 'GET',
         headers: {
           'Authorization': `Bearer ${session.access_token}`
@@ -44,27 +67,15 @@ const ProviderBalancesRow = memo(({ onSectionChange }) => {
       }
 
       const result = await response.json();
-      setData(result);
-      setLastUpdated(new Date());
-
-      if (isManualRefresh) {
-        toast.success('Provider balances updated');
-      }
+      queryClient.setQueryData(['admin', 'provider-balances'], result);
+      toast.success('Provider balances updated');
     } catch (err) {
       console.error('[ProviderBalancesRow] Fetch error:', err);
-      setError(err.message || 'Failed to load balances');
-      if (isManualRefresh) {
-        toast.error(`Failed to refresh: ${err.message}`);
-      }
+      toast.error(`Failed to refresh: ${err.message}`);
     } finally {
-      setLoading(false);
       setRefreshing(false);
     }
-  }, []);
-
-  useEffect(() => {
-    fetchBalances(false);
-  }, [fetchBalances]);
+  }, [queryClient]);
 
   const handleCardClick = (tab) => {
     if (onSectionChange && tab) {

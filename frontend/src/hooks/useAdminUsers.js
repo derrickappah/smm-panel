@@ -10,9 +10,10 @@ const fetchUsers = async ({ pageParam = 0 }) => {
   const from = pageParam * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
 
+  const selectOptions = pageParam === 0 ? { count: 'exact' } : undefined;
   const { data, error, count } = await supabase
     .from('profiles')
-    .select('id, email, name, balance, role, phone_number, created_at', { count: 'exact' })
+    .select('id, email, name, balance, role, phone_number, created_at', selectOptions)
     .order('created_at', { ascending: false })
     .range(from, to);
 
@@ -37,15 +38,6 @@ const fetchAllUsers = async () => {
   let from = 0;
   let hasMore = true;
   
-  // First, get total count to optimize fetching
-  const { count, error: countError } = await supabase
-    .from('profiles')
-    .select('*', { count: 'exact', head: true });
-  
-  if (countError) {
-    throw countError;
-  }
-  
   // Fetch all batches - optimized sequential fetching for large datasets
   while (hasMore) {
     const to = from + BATCH_SIZE - 1;
@@ -62,7 +54,7 @@ const fetchAllUsers = async () => {
 
     if (data && data.length > 0) {
       allUsers = allUsers.concat(data);
-      hasMore = data.length === BATCH_SIZE && allUsers.length < (count || Infinity);
+      hasMore = data.length === BATCH_SIZE;
       from += BATCH_SIZE;
     } else {
       hasMore = false;

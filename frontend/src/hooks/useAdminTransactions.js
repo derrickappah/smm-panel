@@ -9,9 +9,10 @@ const fetchTransactions = async ({ pageParam = 0 }) => {
   const from = pageParam * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
 
+  const selectOptions = pageParam === 0 ? { count: 'exact' } : undefined;
   const { data, error, count } = await supabase
     .from('transactions')
-    .select('id, user_id, amount, type, status, created_at, paystack_status, paystack_reference, manual_reference, korapay_reference, moolre_reference, moolre_status, moolre_channel, order_id, profiles!transactions_user_id_fkey(email, name), orders(id, oldsmm_order_id, apiowner_order_id, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, component_provider_order_ids)', { count: 'exact' })
+    .select('id, user_id, amount, type, status, created_at, paystack_status, paystack_reference, manual_reference, korapay_reference, moolre_reference, moolre_status, moolre_channel, order_id, profiles!transactions_user_id_fkey(email, name), orders(id, oldsmm_order_id, apiowner_order_id, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, component_provider_order_ids)', selectOptions)
     .order('created_at', { ascending: false })
     .range(from, to);
 
@@ -35,15 +36,6 @@ const fetchAllTransactions = async () => {
   let allTransactions = [];
   let from = 0;
   let hasMore = true;
-  
-  // First, get total count to optimize fetching
-  const { count, error: countError } = await supabase
-    .from('transactions')
-    .select('*', { count: 'exact', head: true });
-  
-  if (countError) {
-    throw countError;
-  }
 
   // Fetch all batches - optimized sequential fetching for large datasets
   while (hasMore) {
@@ -61,7 +53,7 @@ const fetchAllTransactions = async () => {
 
     if (data && data.length > 0) {
       allTransactions = allTransactions.concat(data);
-      hasMore = data.length === BATCH_SIZE && allTransactions.length < (count || Infinity);
+      hasMore = data.length === BATCH_SIZE;
       from += BATCH_SIZE;
     } else {
       hasMore = false;

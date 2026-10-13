@@ -129,28 +129,32 @@ export function useDepositPolling(
    */
   const verifyBalanceForTransaction = useCallback(async (transaction) => {
     try {
-      const authUser = await getCurrentUser();
-      if (!authUser) {
-        console.warn('No authenticated user found for balance verification');
-        return false;
+      let currentBalance;
+
+      if (transaction.balance !== undefined && transaction.balance !== null && !Number.isNaN(Number(transaction.balance))) {
+        currentBalance = parseFloat(transaction.balance);
+      } else {
+        const authUser = await getCurrentUser();
+        if (!authUser) {
+          console.warn('No authenticated user found for balance verification');
+          return false;
+        }
+
+        // Get current balance (read-only check)
+        const { data: profile, error: profileError } = await supabase
+          .from('profiles')
+          .select('balance')
+          .eq('id', authUser.id)
+          .single();
+
+        if (profileError) {
+          console.error('Error fetching profile for balance verification:', profileError);
+          return false;
+        }
+
+        currentBalance = parseFloat(profile.balance || 0);
       }
 
-      // Wait a moment for database to sync after atomic function update
-      await new Promise(resolve => setTimeout(resolve, 200));
-
-      // Get current balance (read-only check)
-      const { data: profile, error: profileError } = await supabase
-        .from('profiles')
-        .select('balance')
-        .eq('id', authUser.id)
-        .single();
-
-      if (profileError) {
-        console.error('Error fetching profile for balance verification:', profileError);
-        return false;
-      }
-
-      const currentBalance = parseFloat(profile.balance || 0);
       const transactionAmount = parseFloat(transaction.amount);
 
       console.log('✅ Transaction approved - balance verified:', {
@@ -218,7 +222,8 @@ export function useDepositPolling(
           processedTransactionIdsRef.current.add(transactionId);
           const success = await verifyBalanceForTransaction({
             id: transactionId,
-            amount: statusData.amount || pendingTransaction.amount
+            amount: statusData.amount || pendingTransaction.amount,
+            balance: statusData.balance
           });
           setPendingTransaction(null);
           stopPolling();

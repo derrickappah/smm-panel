@@ -1,4 +1,4 @@
-import { verifyAuth, getServiceRoleClient } from '../utils/auth.js';
+import { verifyAuth, getServiceRoleClient, getUserRole } from '../utils/auth.js';
 import { placeProviderOrder, extractOrderId } from '../utils/providers.js';
 import { getConfig } from '../utils/config.js';
 import { getActiveDynamicProviders } from '../utils/dynamicProviderClient.js';
@@ -152,13 +152,8 @@ export default async function handler(req, res) {
                 return res.status(400).json({ error: 'Invalid calculated cost for service' });
             }
 
-            // Enforce seller_only role restrictions
-            const { data: userProfile } = await supabase
-                .from('profiles')
-                .select('role')
-                .eq('id', user.id)
-                .single();
-            const userRole = userProfile?.role || 'user';
+            // Enforce seller_only role restrictions (using 15m Redis role cache)
+            const userRole = await getUserRole(user, supabase);
 
             if (userRole === 'seller' && !service.seller_only) {
                 return res.status(403).json({ error: 'Sellers can only order seller services' });

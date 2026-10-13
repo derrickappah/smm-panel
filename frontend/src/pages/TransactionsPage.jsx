@@ -28,7 +28,6 @@ import { getPaymentStatusConfig } from '@/lib/paymentStatusHelpers';
 const TransactionsPage = ({ user, onLogout }) => {
   const [transactions, setTransactions] = useState([]);
   const [userProfiles, setUserProfiles] = useState({}); // For admin: user_id -> profile data
-  const [orders, setOrders] = useState([]); // For admin: orders to check refund status
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [searchTerm, setSearchTerm] = useState('');
@@ -110,17 +109,6 @@ const TransactionsPage = ({ user, onLogout }) => {
             }
           });
           setUserProfiles(profilesMap);
-
-          // Fetch orders in parallel (only refund_status needed for balance checks)
-          const userIds = [...new Set(transactionsData.map(t => t.user_id))];
-          const { data: ordersData } = await supabase
-            .from('orders')
-            .select('id, refund_status, user_id')
-            .in('user_id', userIds);
-
-          if (ordersData) {
-            setOrders(ordersData);
-          }
         }
       }
     } catch (error) {
@@ -145,37 +133,6 @@ const TransactionsPage = ({ user, onLogout }) => {
   const [balanceCheckResults, setBalanceCheckResults] = useState({});
   const [checkingBalances, setCheckingBalances] = useState(false);
   const [balanceCheckTrigger, setBalanceCheckTrigger] = useState(0); // Trigger for re-checking
-
-  // Load verified transactions from database on mount
-  useEffect(() => {
-    if (isAdmin) {
-      loadVerifiedTransactions();
-    }
-  }, [isAdmin]);
-
-  // Function to load verified transactions from database
-  const loadVerifiedTransactions = async () => {
-    try {
-      const { data, error } = await supabase
-        .from('verified_transactions')
-        .select('transaction_id, verified_status');
-
-      if (error) {
-        console.warn('Failed to load verified transactions from database:', error);
-        return;
-      }
-
-      if (data) {
-        const verified = {};
-        data.forEach(item => {
-          verified[item.transaction_id] = item.verified_status;
-        });
-        setBalanceCheckResults(verified);
-      }
-    } catch (error) {
-      console.warn('Error loading verified transactions:', error);
-    }
-  };
 
   // Function to save verified transaction to database
   const saveVerifiedTransaction = async (transactionId, status) => {
@@ -222,19 +179,6 @@ const TransactionsPage = ({ user, onLogout }) => {
     }
   };
 
-  // Save verified transactions to database whenever results change
-  useEffect(() => {
-    if (isAdmin && Object.keys(balanceCheckResults).length > 0) {
-      // Save each verified transaction to database
-      Object.keys(balanceCheckResults).forEach(transactionId => {
-        const status = balanceCheckResults[transactionId];
-        if (status && status !== 'checking') {
-          saveVerifiedTransaction(transactionId, status);
-        }
-      });
-    }
-  }, [balanceCheckResults, isAdmin]);
-
   // For admin: Efficient balance check per user (not per transaction)
   // This function checks all transactions for a user at once, much faster than per-transaction checks
   const checkUserBalance = async (userId) => {
@@ -247,26 +191,8 @@ const TransactionsPage = ({ user, onLogout }) => {
       return {}; // Can't check without profile
     }
 
-    // Fetch fresh balance once (no triple fetch, no delays)
-    let freshBalance = parseFloat(userProfile.balance || 0);
-    try {
-      const { data: freshProfile, error: freshError } = await supabase
-        .from('profiles')
-        .select('balance')
-        .eq('id', userId)
-        .single();
-
-      if (!freshError && freshProfile) {
-        freshBalance = parseFloat(freshProfile.balance || 0);
-        // Update cached profile
-        if (userProfiles[userId]) {
-          userProfiles[userId].balance = freshBalance;
-        }
-      }
-    } catch (error) {
-      console.warn('Fresh balance fetch failed:', error);
-      // Continue with current balance
-    }
+    // Use the balance already joined in fetchTransactions (profiles!transactions_user_id_fkey)
+    const freshBalance = parseFloat(userProfile.balance || 0);
 
     // Get all transactions for this user
     const userTransactions = transactions.filter(t => t.user_id === userId);

@@ -1,6 +1,7 @@
 import { verifyAuth, getServiceRoleClient } from '../../utils/auth.js';
 import { logUserAction } from '../../utils/activityLogger.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
+import { getConfig } from '../../utils/config.js';
 
 import crypto from 'crypto';
 
@@ -65,36 +66,17 @@ export default async function handler(req, res) {
 
         const supabase = getServiceRoleClient();
 
-        // Check if user is banned
-        const { data: bannedUser } = await supabase
-            .from('banned_users')
-            .select('user_id')
-            .eq('user_id', user.id)
-            .maybeSingle();
+        // Check if Korapay is enabled in cached app_settings (verifyAuth already checked banned_users)
+        const [korapayEnabled, korapayMinDeposit] = await Promise.all([
+            getConfig('payment_method_korapay_enabled'),
+            getConfig('payment_method_korapay_min_deposit')
+        ]);
 
-        if (bannedUser) {
-            return res.status(403).json({ error: 'Account suspended. Deposit initiation is disabled for banned accounts.' });
-        }
-
-        // Check if Korapay is enabled in app_settings
-        const { data: settingsData } = await supabase
-            .from('app_settings')
-            .select('key, value')
-            .in('key', [
-                'payment_method_korapay_enabled',
-                'payment_method_korapay_min_deposit'
-            ]);
-
-        const settingsMap = {};
-        settingsData?.forEach(item => {
-            settingsMap[item.key] = item.value;
-        });
-
-        if (settingsMap.payment_method_korapay_enabled === 'false') {
+        if (korapayEnabled === 'false') {
             return res.status(400).json({ error: "Payment method 'korapay' is currently disabled. Please choose another payment method." });
         }
 
-        const minDeposit = parseFloat(settingsMap.payment_method_korapay_min_deposit) || 1;
+        const minDeposit = parseFloat(korapayMinDeposit) || 1;
         if (totalAmount < minDeposit) {
             return res.status(400).json({ error: `Minimum deposit amount for Korapay is ₵${minDeposit}` });
         }

@@ -9,12 +9,33 @@ const fetchUserDetails = async (userId) => {
     throw new Error('User ID is required');
   }
 
-  // Fetch user profile
-  const { data: profile, error: profileError } = await supabase
-    .from('profiles')
-    .select('id, email, name, balance, role, phone_number, created_at')
-    .eq('id', userId)
-    .single();
+  const [
+    { data: profile, error: profileError },
+    { data: orders, error: ordersError },
+    { data: transactions, error: transactionsError },
+    { data: devices, error: devicesError }
+  ] = await Promise.all([
+    supabase
+      .from('profiles')
+      .select('id, email, name, balance, role, phone_number, created_at')
+      .eq('id', userId)
+      .single(),
+    supabase
+      .from('orders')
+      .select('id, service_id, promotion_package_id, link, quantity, total_cost, status, created_at, completed_at, smmgen_order_id, smmcost_order_id, services(name, platform, service_type), promotion_packages(name, platform, service_type)')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('transactions')
+      .select('id, amount, type, status, created_at, deposit_method, paystack_reference, manual_reference, korapay_reference, moolre_reference, payment_proof_url, order_id')
+      .eq('user_id', userId)
+      .order('created_at', { ascending: false }),
+    supabase
+      .from('user_devices')
+      .select('id, user_id, device_id_hash, first_seen_at, last_seen_at, is_banned, banned_at, ban_reason, user_agent, ip_address, created_at')
+      .eq('user_id', userId)
+      .order('last_seen_at', { ascending: false })
+  ]);
 
   if (profileError) {
     if (profileError.code === '42501' || profileError.message?.includes('permission') || profileError.message?.includes('policy')) {
@@ -23,56 +44,22 @@ const fetchUserDetails = async (userId) => {
     throw profileError;
   }
 
-  // Fetch deposits (all deposit transactions)
-  const { data: deposits, error: depositsError } = await supabase
-    .from('transactions')
-    .select('id, amount, type, status, created_at, deposit_method, paystack_reference, manual_reference, korapay_reference, moolre_reference, payment_proof_url')
-    .eq('user_id', userId)
-    .eq('type', 'deposit')
-    .order('created_at', { ascending: false });
-
-  if (depositsError) {
-    console.error('Error fetching deposits:', depositsError);
-    // Don't throw, just log - we can still show other data
-  }
-
-  // Fetch orders with service details
-  const { data: orders, error: ordersError } = await supabase
-    .from('orders')
-    .select('id, service_id, promotion_package_id, link, quantity, total_cost, status, created_at, completed_at, smmgen_order_id, smmcost_order_id, services(name, platform, service_type), promotion_packages(name, platform, service_type)')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
-
   if (ordersError) {
     console.error('Error fetching orders:', ordersError);
-    // Don't throw, just log - we can still show other data
   }
-
-  // Fetch all transactions (deposits, orders, refunds)
-  const { data: transactions, error: transactionsError } = await supabase
-    .from('transactions')
-    .select('id, amount, type, status, created_at, deposit_method, paystack_reference, manual_reference, korapay_reference, moolre_reference, order_id')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
 
   if (transactionsError) {
     console.error('Error fetching transactions:', transactionsError);
-    // Don't throw, just log - we can still show other data
   }
-
-  // Fetch devices
-  const { data: devices, error: devicesError } = await supabase
-    .from('user_devices')
-    .select('id, user_id, device_id_hash, first_seen_at, last_seen_at, is_banned, banned_at, ban_reason, user_agent, ip_address, created_at')
-    .eq('user_id', userId)
-    .order('last_seen_at', { ascending: false });
 
   if (devicesError) {
     console.warn('Notice: Error fetching user devices:', devicesError.message);
   }
 
+  const deposits = (transactions || []).filter(t => t.type === 'deposit');
+
   // Calculate totals
-  const totalDeposits = (deposits || [])
+  const totalDeposits = deposits
     .filter(t => t.status === 'approved')
     .reduce((sum, t) => sum + parseFloat(t.amount || 0), 0);
 
@@ -82,7 +69,7 @@ const fetchUserDetails = async (userId) => {
 
   return {
     profile: profile || null,
-    deposits: deposits || [],
+    deposits,
     orders: orders || [],
     transactions: transactions || [],
     devices: (devices || []).map(dev => ({

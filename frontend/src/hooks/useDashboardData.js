@@ -342,12 +342,96 @@ const fetchAllPendingOrders = async () => {
   return orders;
 };
 
+// Shared module-level singleton channel so navigating between Dashboard and ServicesPage
+// does not repeatedly tear down and recreate Realtime subscriptions.
+let sharedServicesChannel = null;
+let sharedServicesBroadcastChannel = null;
+let sharedServicesQueryClient = null;
+
+const ensureServicesRealtimeSubscription = (queryClient) => {
+  sharedServicesQueryClient = queryClient;
+
+  if (!sharedServicesChannel) {
+    sharedServicesChannel = supabase
+      .channel('services-realtime-dashboard')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'services'
+        },
+        () => {
+          sharedServicesQueryClient?.invalidateQueries({ queryKey: ['services'] });
+        }
+      )
+      .on(
+        'broadcast',
+        { event: 'services_changed' },
+        () => {
+          sharedServicesQueryClient?.invalidateQueries({ queryKey: ['services'] });
+        }
+      )
+      .subscribe();
+  }
+
+  if (!sharedServicesBroadcastChannel) {
+    try {
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        sharedServicesBroadcastChannel = new BroadcastChannel('services_sync');
+        sharedServicesBroadcastChannel.onmessage = () => {
+          sharedServicesQueryClient?.invalidateQueries({ queryKey: ['services'] });
+        };
+      }
+    } catch {
+      // Ignore BroadcastChannel errors
+    }
+  }
+};
+
+export const useServices = () => {
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    ensureServicesRealtimeSubscription(queryClient);
+  }, [queryClient]);
+
+  return useQuery({
+    queryKey: ['services'],
+    queryFn: fetchServices,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    refetchInterval: false, // Realtime handles live sync
+    refetchOnWindowFocus: false,
+    retry: 1,
+    onError: (error) => {
+      if (!error.message?.includes('500') && !error.message?.includes('Internal Server Error')) {
+        toast.error('Failed to load services');
+      }
+    }
+  });
+};
+
 export const useDashboardData = () => {
   const queryClient = useQueryClient();
 
   // Check all pending orders status in the background (single pass, respects 5-min cooldown since server cron runs every 5m)
   const checkAllPendingOrdersStatus = useCallback(async (qc = queryClient) => {
     try {
+      const authUser = await getCurrentUser();
+      if (!authUser) return;
+
+      const cooldownKey = `dashboard_pending_check_${authUser.id}`;
+      try {
+        const lastCheck = Number(sessionStorage.getItem(cooldownKey) || 0);
+        if (lastCheck && Date.now() - lastCheck < 5 * 60 * 1000) {
+          return;
+        }
+        sessionStorage.setItem(cooldownKey, String(Date.now()));
+      } catch {
+        // Ignore sessionStorage errors
+      }
+
       const pendingOrders = await fetchAllPendingOrders();
       if (pendingOrders.length === 0) {
         return;
@@ -366,71 +450,13 @@ export const useDashboardData = () => {
     }
   }, [queryClient]);
 
-  // Real-time synchronization for services changes
-  useEffect(() => {
-    // 1. Supabase realtime postgres_changes subscription on services
-    const channel = supabase
-      .channel('services-realtime-dashboard')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'services'
-        },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ['services'] });
-        }
-      )
-      .on(
-        'broadcast',
-        { event: 'services_changed' },
-        () => {
-          queryClient.invalidateQueries({ queryKey: ['services'] });
-        }
-      )
-      .subscribe();
-
-    // 2. BroadcastChannel for cross-tab sync in the browser
-    let bc;
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        bc = new BroadcastChannel('services_sync');
-        bc.onmessage = () => {
-          queryClient.invalidateQueries({ queryKey: ['services'] });
-        };
-      }
-    } catch {
-      // Ignore BroadcastChannel errors
-    }
-
-    return () => {
-      supabase.removeChannel(channel);
-      if (bc) {
-        bc.close();
-      }
-    };
-  }, [queryClient]);
-
-  // Services query with React Query
+  // Services query with React Query (shares singleton Realtime channel)
   const {
     data: services = [],
     isLoading: servicesLoading,
     error: servicesError,
     refetch: refetchServices
-  } = useQuery({
-    queryKey: ['services'],
-    queryFn: fetchServices,
-    staleTime: 5 * 60 * 1000,
-    refetchInterval: false, // Realtime handles live sync
-    refetchOnWindowFocus: false,
-    retry: 1,
-    onError: (error) => {
-      if (!error.message?.includes('500') && !error.message?.includes('Internal Server Error')) {
-        toast.error('Failed to load services');
-      }
-    }
-  });
+  } = useServices();
 
   // Recent orders query with React Query - now also includes total count
   const {
@@ -443,6 +469,7 @@ export const useDashboardData = () => {
     queryFn: fetchRecentOrders,
     staleTime: 2 * 60 * 1000, // 2 minutes - orders change more frequently
     gcTime: 5 * 60 * 1000, // 5 minutes
+    refetchOnWindowFocus: false,
     retry: 1,
     enabled: true, // Let the query run, fetchRecentOrders handles missing user
   });

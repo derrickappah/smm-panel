@@ -1,4 +1,5 @@
 import React, { memo, useMemo, useRef, useEffect, useCallback } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { useAdminStats } from '@/hooks/useAdminStats';
 import AnimatedNumber from '@/components/admin/AnimatedNumber';
 import { Button } from '@/components/ui/button';
@@ -60,16 +61,13 @@ const AdminStats = memo(({
 
   const previousStats = previousStatsRef.current;
 
-  // Profit Risks Catcher logic for Dashboard metric card
-  const [profitRisksCount, setProfitRisksCount] = React.useState(null);
-  const [loadingRisks, setLoadingRisks] = React.useState(false);
-
-  useEffect(() => {
-    const fetchProfitRisks = async () => {
-      setLoadingRisks(true);
+  // Profit Risks Catcher logic for Dashboard metric card (cached via React Query)
+  const { data: profitRisksCount = null, isLoading: loadingRisks } = useQuery({
+    queryKey: ['admin', 'profit-risks'],
+    queryFn: async () => {
       try {
         const { data: { session } } = await supabase.auth.getSession();
-        if (!session) return;
+        if (!session) return 0;
 
         // Fetch config
         const { data: appSettings } = await supabase
@@ -110,17 +108,16 @@ const AdminStats = memo(({
             count++;
           }
         });
-        setProfitRisksCount(count);
+        return count;
       } catch (err) {
         console.error('Failed to fetch profit risks:', err);
-        setProfitRisksCount(0);
-      } finally {
-        setLoadingRisks(false);
+        return 0;
       }
-    };
-
-    fetchProfitRisks();
-  }, []);
+    },
+    staleTime: 10 * 60 * 1000,
+    gcTime: 30 * 60 * 1000,
+    refetchOnWindowFocus: false,
+  });
 
   const activePaymentMethods = useMemo(() => {
     return Object.values(paymentMethodSettings).filter(enabled => enabled === true).length;

@@ -13,6 +13,7 @@ import {
   TrendingUp, Activity, Target
 } from 'lucide-react';
 import { useReferralStats } from '@/hooks/useAdminReferrals';
+import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 
@@ -199,67 +200,20 @@ const AdminDashboard = memo(({ user, onLogout }) => {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
 
-  // Fetch payment method settings
-  const { data: paymentMethodSettings = {
-    paystack_enabled: false,
-    manual_enabled: false,
-    hubtel_enabled: false,
-    korapay_enabled: false,
-    moolre_enabled: false,
-    moolre_web_enabled: false
-  }, isLoading: isLoadingSettings } = useQuery({
-    queryKey: ['admin', 'payment-settings'],
-    queryFn: async () => {
-      const { data, error } = await supabase
-        .from('app_settings')
-        .select('key, value')
-        .in('key', [
-          'payment_method_paystack_enabled',
-          'payment_method_manual_enabled',
-          'payment_method_hubtel_enabled',
-          'payment_method_korapay_enabled',
-          'payment_method_moolre_enabled',
-          'payment_method_moolre_web_enabled'
-        ]);
+  // Reuse shared payment method settings cache (singleton Realtime channel)
+  const { data: sharedPaymentMethods, isLoading: isLoadingSettings } = usePaymentMethods();
+  const paymentMethodSettings = useMemo(() => ({
+    paystack_enabled: sharedPaymentMethods?.paystack_enabled ?? false,
+    manual_enabled: sharedPaymentMethods?.manual_enabled ?? false,
+    hubtel_enabled: sharedPaymentMethods?.hubtel_enabled ?? false,
+    korapay_enabled: sharedPaymentMethods?.korapay_enabled ?? false,
+    moolre_enabled: sharedPaymentMethods?.moolre_enabled ?? false,
+    moolre_web_enabled: sharedPaymentMethods?.moolre_web_enabled ?? false
+  }), [sharedPaymentMethods]);
 
-      if (error && error.code !== '42P01') {
-        console.error('Error fetching payment settings:', error);
-      }
-
-      const settings = {
-        paystack_enabled: false,
-        manual_enabled: false,
-        hubtel_enabled: false,
-        korapay_enabled: false,
-        moolre_enabled: false,
-        moolre_web_enabled: false
-      };
-
-      if (data) {
-        data.forEach(setting => {
-          if (setting.key === 'payment_method_paystack_enabled') {
-            settings.paystack_enabled = setting.value === 'true';
-          } else if (setting.key === 'payment_method_manual_enabled') {
-            settings.manual_enabled = setting.value === 'true';
-          } else if (setting.key === 'payment_method_hubtel_enabled') {
-            settings.hubtel_enabled = setting.value === 'true';
-          } else if (setting.key === 'payment_method_korapay_enabled') {
-            settings.korapay_enabled = setting.value === 'true';
-          } else if (setting.key === 'payment_method_moolre_enabled') {
-            settings.moolre_enabled = setting.value === 'true';
-          } else if (setting.key === 'payment_method_moolre_web_enabled') {
-            settings.moolre_web_enabled = setting.value === 'true';
-          }
-        });
-      }
-
-      return settings;
-    },
-    staleTime: 5 * 60 * 1000,
-    gcTime: 10 * 60 * 1000,
+  const { data: referralStats = { total_referrals: 0, pending_bonuses: 0 } } = useReferralStats({
+    enabled: activeSection === 'dashboard'
   });
-
-  const { data: referralStats = { total_referrals: 0, pending_bonuses: 0 } } = useReferralStats();
 
   // Note: The heavy fetchAll hooks for orders/deposits/transactions have been removed.
   // AdminStats now gets its data directly from the get_admin_dashboard_stats() RPC.

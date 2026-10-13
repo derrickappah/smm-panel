@@ -18,6 +18,7 @@
 
 import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
 import { logUserAction } from './utils/activityLogger.js';
+import { getConfig } from './utils/config.js';
 
 
 // Deposit limits by payment method
@@ -65,7 +66,7 @@ export default async function handler(req, res) {
   }
 
   try {
-    // Authenticate user
+    // Authenticate user (verifyAuth also checks banned_users via 15m Redis cache)
     let user;
     try {
       const authResult = await verifyAuth(req);
@@ -96,34 +97,16 @@ export default async function handler(req, res) {
 
     const supabase = getServiceRoleClient();
 
-    // Check if user is banned
-    const { data: bannedUser } = await supabase
-      .from('banned_users')
-      .select('user_id')
-      .eq('user_id', user.id)
-      .maybeSingle();
+    // Check payment method status and min deposit via cached app_settings (getConfig)
+    const [isEnabled, minDepositStr] = await Promise.all([
+      getConfig(`payment_method_${method}_enabled`),
+      getConfig(`payment_method_${method}_min_deposit`)
+    ]);
+    const settingsMap = {
+      [`payment_method_${method}_enabled`]: isEnabled,
+      [`payment_method_${method}_min_deposit`]: minDepositStr
+    };
 
-    if (bannedUser) {
-      return res.status(403).json({
-        error: 'Account suspended. Deposit initiation is disabled for banned accounts.'
-      });
-    }
-
-    // Check payment method status and min deposit in app_settings
-    const { data: settingsData } = await supabase
-      .from('app_settings')
-      .select('key, value')
-      .in('key', [
-        `payment_method_${method}_enabled`,
-        `payment_method_${method}_min_deposit`
-      ]);
-
-    const settingsMap = {};
-    settingsData?.forEach(item => {
-      settingsMap[item.key] = item.value;
-    });
-
-    const isEnabled = settingsMap[`payment_method_${method}_enabled`];
     if (isEnabled === 'false') {
       return res.status(400).json({
         error: `Payment method '${method}' is currently disabled. Please choose an active payment method.`

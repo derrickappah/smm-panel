@@ -23,7 +23,7 @@
  * - Authorization: Bearer <supabase_jwt_token>
  */
 
-import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
+import { verifyAuth, getServiceRoleClient, getUserRole } from './utils/auth.js';
 import { logUserAction } from './utils/activityLogger.js';
 import { rateLimit } from './middleware/rateLimit.js';
 import { redis } from './utils/redisClient.js';
@@ -170,13 +170,8 @@ export default async function handler(req, res) {
         return res.status(400).json({ error: 'Service not found or disabled' });
       }
 
-      // Enforce seller_only role restrictions
-      const { data: userProfile } = await supabaseService
-        .from('profiles')
-        .select('role')
-        .eq('id', user.id)
-        .single();
-      const userRole = userProfile?.role || 'user';
+      // Enforce seller_only role restrictions (using 15m Redis role cache)
+      const userRole = await getUserRole(user, supabaseService);
 
       if (userRole === 'seller' && !serviceData.seller_only) {
         return res.status(403).json({ error: 'Sellers can only order seller services' });

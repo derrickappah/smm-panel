@@ -45,6 +45,9 @@ export const useAdminReferrals = () => {
     queryKey: ['admin', 'referrals'],
     queryFn: fetchReferrals,
     enabled: !!userRole?.isAdmin,
+    staleTime: 3 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 };
 
@@ -54,6 +57,9 @@ export const useAdminReferralWallets = () => {
     queryKey: ['admin', 'referral-wallets'],
     queryFn: fetchReferralWallets,
     enabled: !!userRole?.isAdmin,
+    staleTime: 3 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 };
 
@@ -63,6 +69,9 @@ export const useAdminReferralTransactions = () => {
     queryKey: ['admin', 'referral-transactions'],
     queryFn: fetchReferralTransactions,
     enabled: !!userRole?.isAdmin,
+    staleTime: 3 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 };
 
@@ -92,24 +101,38 @@ export const useUpdateReferralTxStatus = () => {
   });
 };
 
-// Keep existing hooks if they are still needed for some pages, but marked for deprecation
-export const useReferralStats = () => {
+// Lightweight referral summary stats for AdminStats card using HEAD counts instead of 100k row scans
+export const useReferralStats = (options = {}) => {
+  const { enabled = true } = options;
+  const { data: userRole, isLoading: roleLoading } = useUserRole();
+  const isAdmin = userRole?.isAdmin ?? false;
+
   return useQuery({
     queryKey: ['admin', 'referrals', 'stats'],
     queryFn: async () => {
-      const wallets = await fetchReferralWallets();
-      const txs = await fetchReferralTransactions();
-      
-      const totalEarned = wallets.reduce((sum, w) => sum + (parseFloat(w.total_earned) || 0), 0);
-      const totalWithdrawn = wallets.reduce((sum, w) => sum + (parseFloat(w.total_withdrawn) || 0), 0);
-      const pendingWithdrawals = txs.filter(t => t.type === 'withdrawal' && t.status === 'pending').length;
+      const [referralsCountRes, pendingWithdrawalsRes] = await Promise.all([
+        supabase
+          .from('referrals')
+          .select('id', { count: 'exact', head: true }),
+        supabase
+          .from('referral_transactions')
+          .select('id', { count: 'exact', head: true })
+          .eq('type', 'withdrawal')
+          .eq('status', 'pending')
+      ]);
+
+      const totalReferrals = referralsCountRes.count || 0;
+      const pendingWithdrawals = pendingWithdrawalsRes.count || 0;
 
       return {
-        total_earned: totalEarned,
-        total_withdrawn: totalWithdrawn,
+        total_referrals: totalReferrals,
+        pending_bonuses: pendingWithdrawals,
         pending_withdrawals: pendingWithdrawals,
-        total_wallets: wallets.length
       };
-    }
+    },
+    enabled: enabled && !roleLoading && isAdmin,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 15 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 };

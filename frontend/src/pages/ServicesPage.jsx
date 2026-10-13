@@ -1,10 +1,8 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-import { supabase } from '@/lib/supabase';
-import { getCurrentUser } from '@/lib/currentUser';
 // SMMGen import removed - only using Supabase services
 import Navbar from '@/components/Navbar';
 import { Instagram, Youtube, Facebook, Twitter, ArrowRight, Tag, MessageCircle, Send, Music, Search, X } from 'lucide-react';
@@ -14,16 +12,16 @@ import { generateServiceListSchema } from '@/utils/schema';
 import { generatePlatformMetaTags } from '@/utils/metaTags';
 import { getServiceKeywords, primaryKeywords, longTailKeywords } from '@/data/keywords';
 import { usePromotionPackages } from '@/hooks/useAdminPromotionPackages';
+import { useServices } from '@/hooks/useDashboardData';
 import { trackMetaEvent } from '@/lib/metaPixel';
 
 const ServicesPage = ({ user, onLogout }) => {
   const navigate = useNavigate();
   const location = useLocation();
-  const [services, setServices] = useState([]);
+  const { data: services = [], isLoading: loading } = useServices();
   const { data: promotionPackages = [] } = usePromotionPackages();
   const [selectedPlatform, setSelectedPlatform] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
-  const [loading, setLoading] = useState(true);
 
   // Get platform from URL query if present
   useEffect(() => {
@@ -49,59 +47,11 @@ const ServicesPage = ({ user, onLogout }) => {
   ];
 
   useEffect(() => {
-    fetchServices();
-  }, []);
-
-  useEffect(() => {
     trackMetaEvent('ViewContent', {
       content_name: 'Services Catalog',
       content_category: selectedPlatform
     });
   }, [selectedPlatform]);
-
-  // Real-time synchronization for services on ServicesPage
-  useEffect(() => {
-    const channel = supabase
-      .channel('services-realtime-servicespage')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'services'
-        },
-        () => {
-          fetchServices();
-        }
-      )
-      .on(
-        'broadcast',
-        { event: 'services_changed' },
-        () => {
-          fetchServices();
-        }
-      )
-      .subscribe();
-
-    let bc;
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        bc = new BroadcastChannel('services_sync');
-        bc.onmessage = () => {
-          fetchServices();
-        };
-      }
-    } catch {
-      // Ignore
-    }
-
-    return () => {
-      supabase.removeChannel(channel);
-      if (bc) {
-        bc.close();
-      }
-    };
-  }, []);
 
   useEffect(() => {
     if (searchQuery.trim().length >= 3) {
@@ -113,80 +63,6 @@ const ServicesPage = ({ user, onLogout }) => {
       return () => clearTimeout(timer);
     }
   }, [searchQuery]);
-
-  const fetchServices = async () => {
-    setLoading(true);
-    try {
-      // Fetch the current user's role to determine visibility of seller-only services
-      let userRole = 'user';
-      const authUser = await getCurrentUser();
-      if (authUser) {
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('role')
-          .eq('id', authUser.id)
-          .single();
-        userRole = profile?.role || 'user';
-      }
-
-      // Fetch services from Supabase only
-      // Only fetch enabled services for users
-      // Try with rate_unit and video_url first, fallback to without if columns don't exist
-      let query = supabase.from('services').select('id, name, description, video_url, rate, rate_unit, platform, enabled, min_quantity, max_quantity, service_type, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, display_order, created_at, is_combo, combo_service_ids, combo_smmgen_service_ids, seller_only').eq('enabled', true);
-
-      // Filter services by role:
-      // - seller: ONLY sees seller_only = true services
-      // - user / guest: ONLY sees seller_only = false services
-      // - admin: sees ALL enabled services
-      if (userRole === 'seller') {
-        query = query.eq('seller_only', true);
-      } else if (userRole !== 'admin') {
-        query = query.eq('seller_only', false);
-      }
-
-      if (selectedPlatform !== 'all') {
-        query = query.eq('platform', selectedPlatform);
-      }
-
-      let { data, error } = await query
-        .order('display_order', { ascending: true })
-        .order('created_at', { ascending: false });
-
-      // If rate_unit or video_url column doesn't exist, try fallback
-      if (error && (error.message?.includes('rate_unit') || error.message?.includes('video_url') || error.code === '42703')) {
-        console.warn('Column not found, fetching without missing columns:', error.message);
-        let fallbackQuery = supabase.from('services').select('id, name, description, rate, platform, enabled, min_quantity, max_quantity, service_type, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, display_order, created_at, is_combo, combo_service_ids, combo_smmgen_service_ids, seller_only').eq('enabled', true);
-
-        if (userRole === 'seller') {
-          fallbackQuery = fallbackQuery.eq('seller_only', true);
-        } else if (userRole !== 'admin') {
-          fallbackQuery = fallbackQuery.eq('seller_only', false);
-        }
-
-        if (selectedPlatform !== 'all') {
-          fallbackQuery = fallbackQuery.eq('platform', selectedPlatform);
-        }
-
-        const fallbackResult = await fallbackQuery
-          .order('display_order', { ascending: true })
-          .order('created_at', { ascending: false });
-
-        if (fallbackResult.error) throw fallbackResult.error;
-
-        // Add default rate_unit for backward compatibility
-        setServices((fallbackResult.data || []).map(service => ({ ...service, rate_unit: 1000 })));
-        return;
-      }
-
-      if (error) throw error;
-      setServices(data || []);
-    } catch (error) {
-      console.error('Error fetching services:', error);
-      setServices([]);
-    } finally {
-      setLoading(false);
-    }
-  };
 
   const filteredServices = useMemo(() => {
     let result = selectedPlatform === 'all'
