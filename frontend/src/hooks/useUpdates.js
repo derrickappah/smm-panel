@@ -41,7 +41,8 @@ const fetchAllUpdates = async () => {
 
 // Create update
 const createUpdate = async (updateData) => {
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { session } } = await supabase.auth.getSession();
+  const user = session?.user;
   
   const { data, error } = await supabase
     .from('updates')
@@ -84,8 +85,8 @@ export const useUpdates = () => {
   return useQuery({
     queryKey: ['updates'],
     queryFn: fetchUpdates,
-    staleTime: 0, // 5 minutes
-    gcTime: 0, // 10 minutes
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    gcTime: 10 * 60 * 1000, // 10 minutes
   });
 };
 
@@ -94,7 +95,7 @@ export const useAllUpdates = () => {
   return useQuery({
     queryKey: ['admin', 'updates'],
     queryFn: fetchAllUpdates,
-    staleTime: 0, // 2 minutes
+    staleTime: 2 * 60 * 1000, // 2 minutes
   });
 };
 

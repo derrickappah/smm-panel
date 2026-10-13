@@ -212,53 +212,15 @@ const LandingPage = () => {
   const { data: statsData, isLoading: statsLoading } = useQuery({
     queryKey: ['landing-stats'],
     queryFn: async () => {
-      const BATCH_SIZE = 1000; // Fetch in batches for optimal performance
-
-      // Fetch all completed orders using batched pagination
-      const fetchAllCompletedOrders = async () => {
-        let allOrders = [];
-        let from = 0;
-        let hasMore = true;
-
-        // First, get total count of completed orders
-        const { count, error: countError } = await supabase
-          .from('orders')
-          .select('*', { count: 'exact', head: true })
-          .eq('status', 'completed');
-
-        if (countError) {
-          throw countError;
-        }
-
-        // Fetch all batches - optimized sequential fetching for large datasets
-        while (hasMore) {
-          const to = from + BATCH_SIZE - 1;
-
-          const { data, error } = await supabase
-            .from('orders')
-            .select('quantity, promotion_package_id, services(name, service_type), promotion_packages(name, service_type)')
-            .eq('status', 'completed')
-            .order('created_at', { ascending: false })
-            .range(from, to);
-
-          if (error) {
-            throw error;
-          }
-
-          if (data && data.length > 0) {
-            allOrders = allOrders.concat(data);
-            hasMore = data.length === BATCH_SIZE && allOrders.length < (count || Infinity);
-            from += BATCH_SIZE;
-          } else {
-            hasMore = false;
-          }
-        }
-
-        return allOrders;
-      };
+      const BATCH_SIZE = 1000; // Sample up to 1,000 recent completed orders instead of scanning entire table
 
       const [ordersDataResult, ordersCountResult, usersResult] = await Promise.allSettled([
-        fetchAllCompletedOrders(),
+        supabase
+          .from('orders')
+          .select('quantity, promotion_package_id, services(name, service_type), promotion_packages(name, service_type)')
+          .eq('status', 'completed')
+          .order('created_at', { ascending: false })
+          .limit(BATCH_SIZE),
         supabase
           .from('orders')
           .select('id', { count: 'exact', head: true })
@@ -275,6 +237,14 @@ const LandingPage = () => {
       let ordersCount = 0;
       let usersCount = 0;
 
+      if (ordersCountResult.status === 'fulfilled' && !ordersCountResult.value.error) {
+        ordersCount = ordersCountResult.value.count || 0;
+      }
+
+      if (usersResult.status === 'fulfilled' && !usersResult.value.error) {
+        usersCount = usersResult.value.count || 0;
+      }
+
       // Service type matching functions (aligned with admin stats logic)
       const serviceTypeChecks = {
         like: (type, name) => type.includes('like') || name.includes('like'),
@@ -283,8 +253,8 @@ const LandingPage = () => {
         comment: (type, name) => type.includes('comment') || name.includes('comment'),
       };
 
-      if (ordersDataResult.status === 'fulfilled' && ordersDataResult.value) {
-        const ordersData = Array.isArray(ordersDataResult.value) ? ordersDataResult.value : [];
+      if (ordersDataResult.status === 'fulfilled' && !ordersDataResult.value.error) {
+        const ordersData = Array.isArray(ordersDataResult.value.data) ? ordersDataResult.value.data : [];
 
         ordersData.forEach(order => {
           const quantity = parseInt(order.quantity || 0);
@@ -316,14 +286,15 @@ const LandingPage = () => {
             totalComments += quantity;
           }
         });
-      }
 
-      if (ordersCountResult.status === 'fulfilled' && !ordersCountResult.value.error) {
-        ordersCount = ordersCountResult.value.count || 0;
-      }
-
-      if (usersResult.status === 'fulfilled' && !usersResult.value.error) {
-        usersCount = usersResult.value.count || 0;
+        // Scale sampled totals proportionally if total completed orders exceed the sample size
+        if (ordersData.length > 0 && ordersCount > ordersData.length) {
+          const scaleFactor = ordersCount / ordersData.length;
+          totalLikes = Math.round(totalLikes * scaleFactor);
+          totalFollowers = Math.round(totalFollowers * scaleFactor);
+          totalViews = Math.round(totalViews * scaleFactor);
+          totalComments = Math.round(totalComments * scaleFactor);
+        }
       }
 
       return {
@@ -335,8 +306,9 @@ const LandingPage = () => {
         totalComments
       };
     },
-    staleTime: 5 * 60 * 1000, // 5 minutes cache
-    gcTime: 10 * 60 * 1000, // 10 minutes garbage collection
+    staleTime: 30 * 60 * 1000, // 30 minutes cache
+    gcTime: 60 * 60 * 1000, // 60 minutes garbage collection
+    refetchOnWindowFocus: false,
     retry: 1,
     enabled: statsVisible // Only fetch when section is visible
   });

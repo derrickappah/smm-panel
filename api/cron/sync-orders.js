@@ -368,14 +368,17 @@ export default async function handler(req, res) {
         summary.duration_ms = Date.now() - startTime;
         console.log(`[CronSync] Completed sync in ${summary.duration_ms}ms: Checked ${summary.checked}, Completed ${summary.completed}, Refunded ${summary.refunded}, Partial ${summary.partial}, InProgress ${summary.in_progress}`);
 
-        // Record successful cron job telemetry
-        await supabase.rpc('record_cron_job_run', {
-            p_job_name: 'sync-orders',
-            p_status: 'SUCCESS',
-            p_duration_ms: summary.duration_ms,
-            p_details: summary,
-            p_error_message: null
-        }).catch(err => console.warn('[CronSync] Failed to record cron run telemetry:', err.message));
+        // Record cron job telemetry only when state changed or errors occurred to avoid 288 no-op DB writes/day
+        const hadUpdatesOrErrors = summary.completed > 0 || summary.refunded > 0 || summary.partial > 0 || (summary.errors && summary.errors.length > 0);
+        if (hadUpdatesOrErrors) {
+            await supabase.rpc('record_cron_job_run', {
+                p_job_name: 'sync-orders',
+                p_status: 'SUCCESS',
+                p_duration_ms: summary.duration_ms,
+                p_details: summary,
+                p_error_message: null
+            }).catch(err => console.warn('[CronSync] Failed to record cron run telemetry:', err.message));
+        }
 
         // Detect provider outage/burst failures (> 5 provider errors or failure burst)
         if (summary.errors && summary.errors.length > 5) {

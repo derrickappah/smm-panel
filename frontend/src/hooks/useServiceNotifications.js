@@ -17,7 +17,8 @@ export const useServiceNotifications = (userId) => {
       return data || [];
     },
     enabled: !!userId,
-    staleTime: 0, // Always check on mount
+    staleTime: 5 * 60 * 1000, // Cache for 5 minutes
+    refetchOnWindowFocus: false,
   });
 
   // Acknowledge a notification

@@ -42,7 +42,8 @@ const PlatformLandingPage = ({ user, onLogout }) => {
     setLoading(true);
     try {
       let userRole = 'user';
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session } } = await supabase.auth.getSession();
+      const authUser = session?.user;
       if (authUser) {
         const { data: profile } = await supabase
           .from('profiles')

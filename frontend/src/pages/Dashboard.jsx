@@ -465,14 +465,15 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     });
   }, [verifyPendingPayments]);
 
-  // Restore pending transaction on page load/refresh
-  // This ensures polling continues even after page refresh
+  // Restore pending transaction once on page load/refresh per user session
+  const restoredPendingUserIdRef = useRef(null);
   useEffect(() => {
     const restorePendingTransaction = async () => {
-      // Only restore if user is loaded and no pending transaction is already set
-      if (!user || pendingTransaction) {
+      // Only restore once per user session if user is loaded and no pending transaction is already set
+      if (!user?.id || pendingTransaction || restoredPendingUserIdRef.current === user.id) {
         return;
       }
+      restoredPendingUserIdRef.current = user.id;
 
       try {
         const { data: { session } } = await supabase.auth.getSession();
@@ -509,7 +510,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     };
 
     restorePendingTransaction();
-  }, [user, pendingTransaction]);
+  }, [user?.id, pendingTransaction]);
 
   // Global error handler for unhandled promise rejections
   useEffect(() => {
@@ -546,7 +547,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
   // Periodic status checking for orders and pending payments
   useEffect(() => {
-    if (!user) return;
+    if (!user?.id) return;
 
     const interval = setInterval(() => {
       // Don't poll in background/hidden tabs to save egress & DB queries
@@ -554,21 +555,18 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         return;
       }
 
-      // Only check if user is authenticated
-      if (user) {
-        console.log('Periodic status check...');
-        // fetchRecentOrders now uses optimized batch checking internally
-        fetchRecentOrders().catch((error) => {
-          console.error('Error in periodic order status check:', error);
-        });
-        verifyPendingPayments().catch((error) => {
-          console.error('Error in periodic payment verification:', error);
-        });
-      }
+      console.log('Periodic status check...');
+      // fetchRecentOrders now uses optimized batch checking internally
+      fetchRecentOrders().catch((error) => {
+        console.error('Error in periodic order status check:', error);
+      });
+      verifyPendingPayments().catch((error) => {
+        console.error('Error in periodic payment verification:', error);
+      });
     }, 300000); // Check every 5 minutes (increased from 3 minutes, optimized with last_status_check)
 
     return () => clearInterval(interval);
-  }, [user, fetchRecentOrders, verifyPendingPayments]);
+  }, [user?.id, fetchRecentOrders, verifyPendingPayments]);
 
   // Pre-select service if navigated from Services page
   useEffect(() => {

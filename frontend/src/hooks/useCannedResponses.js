@@ -33,7 +33,8 @@ const fetchCannedResponses = async (searchTerm = '', category = '') => {
 
 // Create canned response
 const createCannedResponse = async (responseData) => {
-  const { data: { user } } = await supabase.auth.getUser();
+  const { data: { session } } = await supabase.auth.getSession();
+  const user = session?.user;
   
   const { data, error } = await supabase
     .from('canned_responses')
@@ -88,8 +89,8 @@ export const useCannedResponses = (searchTerm = '', category = '') => {
     queryKey: ['canned_responses', searchTerm, category],
     queryFn: () => fetchCannedResponses(searchTerm, category),
     enabled: isAdmin,
-    staleTime: 0, // 2 minutes
-    gcTime: 0,
+    staleTime: 2 * 60 * 1000, // 2 minutes
+    gcTime: 5 * 60 * 1000,
   });
 };
 

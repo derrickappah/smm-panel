@@ -132,7 +132,8 @@ const PricingPreview = () => {
   useEffect(() => {
     const checkRole = async () => {
       try {
-        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const { data: { session } } = await supabase.auth.getSession();
+        const authUser = session?.user;
         if (authUser) {
           const { data: profile } = await supabase
             .from('profiles')
@@ -195,8 +196,9 @@ const PricingPreview = () => {
       return data || [];
     },
     enabled: currentUserRole !== null,
-    staleTime: 0, // 5 minutes
-    gcTime: 0, // 10 minutes
+    staleTime: 5 * 60 * 1000, // 5 minutes
+    gcTime: 10 * 60 * 1000, // 10 minutes
+    refetchOnWindowFocus: false,
     retry: 1
   });
 
