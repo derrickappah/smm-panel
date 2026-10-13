@@ -57,17 +57,15 @@ const DevDashboard = ({ user }) => {
             if (!response.ok) throw new Error('Unauthorized or fetch failed');
             return response.json();
         },
-        refetchInterval: 60000 // 60s auto-refresh for metrics (realtime updates handle live changes)
+        refetchInterval: 60000, // 60s auto-refresh for metrics (only when tab is visible)
+        refetchIntervalInBackground: false
     });
 
     useEffect(() => {
-        // SUBSCRIBE TO LIVE UPDATES
+        // SUBSCRIBE TO LIVE SYSTEM EVENTS ONLY (orders are polled every 60s to avoid per-order refetch storms)
         const systemEventsSubscription = supabase
             .channel('system-monitor-live')
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'system_events' }, () => {
-                refetch();
-            })
-            .on('postgres_changes', { event: '*', schema: 'public', table: 'orders' }, () => {
+            .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'system_events' }, () => {
                 refetch();
             })
             .subscribe();

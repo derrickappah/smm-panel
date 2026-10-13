@@ -255,8 +255,8 @@ const AdminDashboard = memo(({ user, onLogout }) => {
 
       return settings;
     },
-    staleTime: 0,
-    gcTime: 0,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
   });
 
   const { data: referralStats = { total_referrals: 0, pending_bonuses: 0 } } = useReferralStats();
@@ -344,53 +344,29 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     }
   }, [queryClient]);
 
-  // Get stats for pending tickets badge and pending deposits
+  // Get stats for pending tickets badge and pending deposits (using lightweight HEAD count queries)
   const { data: stats = {}, isLoading: isLoadingStats } = useQuery({
     queryKey: ['admin', 'stats', 'conversations'],
     queryFn: async () => {
-      // Get current admin user ID first
-      const { data: { user }, error: userError } = await supabase.auth.getUser();
-      if (userError || !user) {
-        // If no user, return 0 for unread conversations but still get deposits
-        const depositsResult = await supabase
-          .from('transactions')
-          .select('status')
-          .eq('type', 'deposit')
-          .eq('status', 'pending');
-
-        const pendingDeposits = depositsResult.error && depositsResult.error.code !== '42P01'
-          ? 0
-          : (depositsResult.data?.length || 0);
-
-        return { open_tickets: 0, pending_deposits: pendingDeposits };
-      }
-
-      // Count pending tickets
       const [pendingTicketsResult, depositsResult] = await Promise.all([
         supabase
           .from('tickets')
-          .select('id')
+          .select('id', { count: 'exact', head: true })
           .eq('status', 'Pending'),
         supabase
           .from('transactions')
-          .select('status')
+          .select('id', { count: 'exact', head: true })
           .eq('type', 'deposit')
           .eq('status', 'pending')
       ]);
 
-      // Count pending tickets
-      const openTickets = pendingTicketsResult.error && pendingTicketsResult.error.code !== '42P01'
-        ? 0
-        : (pendingTicketsResult.data?.length || 0);
-
-      const pendingDeposits = depositsResult.error && depositsResult.error.code !== '42P01'
-        ? 0
-        : (depositsResult.data?.length || 0);
-
-      return { open_tickets: openTickets, pending_deposits: pendingDeposits };
+      return {
+        open_tickets: pendingTicketsResult.count || 0,
+        pending_deposits: depositsResult.count || 0
+      };
     },
-    staleTime: 0,
-    gcTime: 0,
+    staleTime: 2 * 60 * 1000,
+    gcTime: 5 * 60 * 1000,
   });
 
   // Section titles mapping

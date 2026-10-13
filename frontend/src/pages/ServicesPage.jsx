@@ -50,6 +50,9 @@ const ServicesPage = ({ user, onLogout }) => {
 
   useEffect(() => {
     fetchServices();
+  }, []);
+
+  useEffect(() => {
     trackMetaEvent('ViewContent', {
       content_name: 'Services Catalog',
       content_category: selectedPlatform

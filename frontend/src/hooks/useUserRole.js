@@ -9,15 +9,15 @@ const ROLE_QUERY_KEY = ['user', 'role'];
  * Internal function used by both hook and helper
  */
 const fetchUserRole = async () => {
-  const { data: currentUser } = await supabase.auth.getUser();
-  if (!currentUser?.user) {
+  const { data: { session } } = await supabase.auth.getSession();
+  if (!session?.user) {
     throw new Error('Not authenticated');
   }
 
   const { data: userProfile, error } = await supabase
     .from('profiles')
     .select('role')
-    .eq('id', currentUser.user.id)
+    .eq('id', session.user.id)
     .single();
 
   if (error) {
@@ -25,7 +25,7 @@ const fetchUserRole = async () => {
   }
 
   return {
-    userId: currentUser.user.id,
+    userId: session.user.id,
     role: userProfile?.role || 'user',
     isAdmin: userProfile?.role === 'admin',
   };

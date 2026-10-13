@@ -70,7 +70,8 @@ export const useAdminStats = (options = {}) => {
     staleTime: 2 * 60 * 1000,   // 2 minutes stale time
     gcTime: 10 * 60 * 1000,     // 10 minutes cache retention
     placeholderData: (previousData) => previousData,
-    refetchInterval: 120 * 1000, // Auto-refresh every 2 minutes
+    refetchInterval: 180 * 1000, // Auto-refresh every 3 minutes when tab is active
+    refetchIntervalInBackground: false,
   });
 
   // Extract stats and sub-data from the RPC result

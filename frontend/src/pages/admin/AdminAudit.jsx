@@ -79,7 +79,8 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
                 new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
             );
         },
-        refetchInterval: 60000 // 60s fallback (realtime feed updates live)
+        refetchInterval: 120000, // 120s fallback when tab is active (realtime feed updates live)
+        refetchIntervalInBackground: false
     });
 
     // Fetch Balance Audit Discrepancies
