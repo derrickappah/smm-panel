@@ -16,6 +16,14 @@ const CLIENT_DEVICE_SIGNAL_KEY = 'device_id_client';
  */
 export async function initDeviceSession(explicitToken = null) {
   try {
+    // Optimization: Skip calling serverless function if visitor is unauthenticated and already has initialized device signal
+    if (!explicitToken && typeof window !== 'undefined') {
+      const cachedSignal = localStorage.getItem(CLIENT_DEVICE_SIGNAL_KEY);
+      if (cachedSignal) {
+        return { success: true, isBanned: false, clientSignal: cachedSignal };
+      }
+    }
+
     let authHeader = {};
     if (explicitToken) {
       authHeader = { Authorization: `Bearer ${explicitToken}` };

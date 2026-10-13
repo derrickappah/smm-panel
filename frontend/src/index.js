@@ -42,14 +42,41 @@ window.fetch = async function (url, options = {}) {
 if (typeof window !== 'undefined') {
   let lastReportedError = '';
   let lastReportedTime = 0;
+  let sessionErrorCount = 0;
 
   const reportClientError = (payload) => {
-    const errorKey = `${payload.message}:${payload.url}`;
+    const msg = String(payload.message || '');
+
+    // 1. Chunk load errors happen when a new deployment invalidates old bundle hashes
+    if (msg.includes('Loading chunk') || msg.includes('ChunkLoadError')) {
+      const hasReloaded = sessionStorage.getItem('chunk_reload_attempted');
+      if (!hasReloaded) {
+        sessionStorage.setItem('chunk_reload_attempted', 'true');
+        window.location.reload();
+      }
+      return;
+    }
+
+    // 2. Ignore noise from extensions or browser internals
+    if (
+      msg.includes('ResizeObserver') ||
+      msg.includes('extension://') ||
+      msg.includes('safari-extension') ||
+      msg.includes('chrome-extension')
+    ) {
+      return;
+    }
+
+    // 3. Cap max reports per session to prevent infinite function execution storms
+    if (sessionErrorCount >= 5) return;
+
+    const errorKey = `${msg}:${payload.url}`;
     const now = Date.now();
-    // Deduplicate identical errors occurring within 30 seconds
-    if (errorKey === lastReportedError && now - lastReportedTime < 30000) return;
+    // Deduplicate identical errors occurring within 60 seconds
+    if (errorKey === lastReportedError && now - lastReportedTime < 60000) return;
     lastReportedError = errorKey;
     lastReportedTime = now;
+    sessionErrorCount++;
 
     try {
       originalFetch('/api/monitoring/client-errors', {

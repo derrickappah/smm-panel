@@ -4,9 +4,19 @@
   "crons": [
     {
       "path": "/api/cron/sync-orders",
-      "schedule": "*/5 * * * *"
+      "schedule": "*/15 * * * *"
     }
   ],
+  "functions": {
+    "api/cron/sync-orders.js": {
+      "memory": 512,
+      "maxDuration": 60
+    },
+    "api/**/*.js": {
+      "memory": 256,
+      "maxDuration": 15
+    }
+  },
   "rewrites": [
     {
       "source": "/api/(.*)",

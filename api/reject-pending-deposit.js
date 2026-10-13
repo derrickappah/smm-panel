@@ -111,19 +111,23 @@ export default async function handler(req, res) {
     }
 
     // Log the event
-    await serviceClient.rpc('log_system_event', {
-      p_type: 'deposit_timeout_expired',
-      p_severity: 'info',
-      p_source: 'api/reject-pending-deposit',
-      p_description: `Deposit ${transactionId} expired due to timeout. Reason: ${reason || 'Unknown'}`,
-      p_metadata: {
-        transaction_id: transactionId,
-        user_id: user.id,
-        reason: reason || 'timeout'
-      },
-      p_entity_type: 'transaction',
-      p_entity_id: transactionId
-    }).catch(e => console.warn('Failed to log deposit_timeout_expired event', e));
+    try {
+      await serviceClient.rpc('log_system_event', {
+        p_type: 'deposit_timeout_expired',
+        p_severity: 'info',
+        p_source: 'api/reject-pending-deposit',
+        p_description: `Deposit ${transactionId} expired due to timeout. Reason: ${reason || 'Unknown'}`,
+        p_metadata: {
+          transaction_id: transactionId,
+          user_id: user.id,
+          reason: reason || 'timeout'
+        },
+        p_entity_type: 'transaction',
+        p_entity_id: transactionId
+      });
+    } catch (e) {
+      console.warn('Failed to log deposit_timeout_expired event', e);
+    }
 
     return res.status(200).json({
       success: true,

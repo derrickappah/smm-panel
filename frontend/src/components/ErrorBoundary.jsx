@@ -16,7 +16,20 @@ class ErrorBoundary extends React.Component {
     console.error('[ErrorBoundary caught error]:', error, errorInfo);
     this.setState({ errorInfo });
 
-    // Asynchronously report to production monitoring
+    const msg = String(error?.message || '');
+    if (msg.includes('Loading chunk') || msg.includes('ChunkLoadError')) {
+      const hasReloaded = sessionStorage.getItem('chunk_reload_attempted');
+      if (!hasReloaded) {
+        sessionStorage.setItem('chunk_reload_attempted', 'true');
+        window.location.reload();
+      }
+      return;
+    }
+
+    // Deduplicate and cap monitoring reports
+    if (window._errorBoundaryReported) return;
+    window._errorBoundaryReported = true;
+
     try {
       fetch('/api/monitoring/client-errors', {
         method: 'POST',
