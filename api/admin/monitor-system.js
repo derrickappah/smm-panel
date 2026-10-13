@@ -1,5 +1,9 @@
 import crypto from 'crypto';
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
+import { getCached, setCached } from '../utils/redisClient.js';
+
+const MONITOR_CACHE_KEY = 'admin:monitor:system';
+const MONITOR_CACHE_TTL = 60; // 60 seconds
 
 export default async function handler(req, res) {
     if (req.method !== 'GET') return res.status(405).json({ error: 'Method not allowed' });
@@ -34,49 +38,42 @@ export default async function handler(req, res) {
     }
 
     try {
+        const cached = await getCached(MONITOR_CACHE_KEY);
+        if (cached) {
+            return res.status(200).json(cached);
+        }
+
         const supabase = getServiceRoleClient();
 
-        // 1. Get Aggregated Summary
-        const { data: summaryData, error: summaryError } = await supabase
-            .from('dev_monitoring_summary')
-            .select('*')
-            .maybeSingle();
+        // Concurrently run all monitoring queries in parallel
+        const [
+            summaryRes,
+            stuckRes,
+            criticalRes,
+            providerFailuresRes,
+            balanceAnomaliesRes,
+            ghostCountRes,
+            suspiciousCountRes
+        ] = await Promise.all([
+            supabase.from('dev_monitoring_summary').select('*').maybeSingle(),
+            supabase.from('stuck_orders_monitor').select('*').limit(10),
+            supabase.from('system_events').select('*').order('created_at', { ascending: false }).limit(10),
+            supabase.from('system_events').select('*', { count: 'exact', head: true }).eq('event_type', 'provider_submission_failure').gte('created_at', new Date(Date.now() - 30 * 60000).toISOString()),
+            supabase.from('ledger_balance_verification').select('*').neq('discrepancy', 0).order('discrepancy', { ascending: false }).limit(100),
+            supabase.from('security_ghost_orders').select('*', { count: 'exact', head: true }).eq('is_resolved', false),
+            supabase.from('security_suspicious_activity').select('*', { count: 'exact', head: true }).eq('is_resolved', false)
+        ]);
 
-        if (summaryError) throw summaryError;
+        if (summaryRes.error) throw summaryRes.error;
+        const summaryData = summaryRes.data || {};
+        const stuckDetails = stuckRes.data || [];
+        const criticalEvents = criticalRes.data || [];
+        const providerFailures30m = providerFailuresRes.count || 0;
+        const balanceAnomalies = balanceAnomaliesRes.data || [];
+        const ghostCount = ghostCountRes.count || 0;
+        const suspiciousCount = suspiciousCountRes.count || 0;
 
-        // 2. Get Recent Stuck Orders for Details
-        const { data: stuckDetails } = await supabase
-            .from('stuck_orders_monitor')
-            .select('*')
-            .limit(10);
-
-        // 3. Get Recent Critical Events
-        const { data: criticalEvents } = await supabase
-            .from('system_events')
-            .select('*')
-            .order('created_at', { ascending: false })
-            .limit(10);
-
-        // 4. Calculate Provider Failures in last 30m (specific detail)
-        const { count: providerFailures30m } = await supabase
-            .from('system_events')
-            .select('*', { count: 'exact', head: true })
-            .eq('event_type', 'provider_submission_failure')
-            .gte('created_at', new Date(Date.now() - 30 * 60000).toISOString());
-
-        // 5. Get Balance Discrepancy Details
-        const { data: balanceAnomalies } = await supabase
-            .from('ledger_balance_verification')
-            .select('*')
-            .neq('discrepancy', 0)
-            .order('discrepancy', { ascending: false })
-            .limit(1000);
-
-        // 6. Get Security & Ghost Order Stats
-        const { count: ghostCount } = await supabase.from('security_ghost_orders').select('*', { count: 'exact', head: true }).eq('is_resolved', false);
-        const { count: suspiciousCount } = await supabase.from('security_suspicious_activity').select('*', { count: 'exact', head: true }).eq('is_resolved', false);
-
-        return res.status(200).json({
+        const responsePayload = {
             success: true,
             timestamp: new Date().toISOString(),
             metrics: {
@@ -96,7 +93,10 @@ export default async function handler(req, res) {
                 recent_critical_events: criticalEvents || [],
                 balance_anomalies: balanceAnomalies || []
             }
-        });
+        };
+
+        await setCached(MONITOR_CACHE_KEY, responsePayload, MONITOR_CACHE_TTL);
+        return res.status(200).json(responsePayload);
 
     } catch (error) {
         console.error('Monitoring API Error:', error);

@@ -1,6 +1,7 @@
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
 import { getOrCreateRequestId, logStructured } from '../utils/monitoring.js';
+import { getCached, setCached, delCached } from '../utils/redisClient.js';
 
 /**
  * Admin Incident & Production Health Management Endpoint
@@ -34,12 +35,14 @@ export default async function handler(req, res) {
     if (req.method === 'GET') {
         try {
             const statusFilter = req.query?.status || 'ACTIVE'; // 'ACTIVE' | 'ALL' | 'RESOLVED'
+            const cacheKey = `admin:incidents:${statusFilter}`;
 
-            // 1. Fetch Consolidated Health Overview
-            const { data: healthOverview, error: overviewErr } = await supabase.rpc('get_production_health_overview');
-            if (overviewErr) throw overviewErr;
+            const cached = await getCached(cacheKey);
+            if (cached) {
+                return res.status(200).json({ ...cached, request_id: requestId });
+            }
 
-            // 2. Fetch Incidents
+            // 1. Prepare incident query
             let query = supabase
                 .from('production_incidents')
                 .select('*')
@@ -52,22 +55,36 @@ export default async function handler(req, res) {
                 query = query.eq('status', 'RESOLVED');
             }
 
-            const { data: incidents, error: incidentsErr } = await query;
+            // 2. Fetch Consolidated Health Overview, Incidents, and Recent Cron Runs in parallel
+            const [
+                { data: healthOverview, error: overviewErr },
+                { data: incidents, error: incidentsErr },
+                { data: cronRuns }
+            ] = await Promise.all([
+                supabase.rpc('get_production_health_overview'),
+                query,
+                supabase
+                    .from('cron_job_runs')
+                    .select('job_name, status, duration_ms, started_at, error_message')
+                    .order('started_at', { ascending: false })
+                    .limit(10)
+            ]);
+
+            if (overviewErr) throw overviewErr;
             if (incidentsErr) throw incidentsErr;
 
-            // 3. Fetch Recent Cron Runs
-            const { data: cronRuns } = await supabase
-                .from('cron_job_runs')
-                .select('*')
-                .order('started_at', { ascending: false })
-                .limit(10);
-
-            return res.status(200).json({
+            const responsePayload = {
                 success: true,
                 timestamp: new Date().toISOString(),
                 health: healthOverview,
                 incidents: incidents || [],
-                cron_runs: cronRuns || [],
+                cron_runs: cronRuns || []
+            };
+
+            await setCached(cacheKey, responsePayload, 30); // 30 seconds TTL
+
+            return res.status(200).json({
+                ...responsePayload,
                 request_id: requestId
             });
 
@@ -106,6 +123,8 @@ export default async function handler(req, res) {
                     request_id: requestId
                 });
 
+                await Promise.all(['admin:incidents:ACTIVE', 'admin:incidents:ALL', 'admin:incidents:RESOLVED'].map(k => delCached(k).catch(() => {})));
+
                 return res.status(200).json({
                     success: true,
                     result: data,
@@ -120,6 +139,8 @@ export default async function handler(req, res) {
                     .single();
 
                 if (error) throw error;
+
+                await Promise.all(['admin:incidents:ACTIVE', 'admin:incidents:ALL', 'admin:incidents:RESOLVED'].map(k => delCached(k).catch(() => {})));
 
                 return res.status(200).json({
                     success: true,
