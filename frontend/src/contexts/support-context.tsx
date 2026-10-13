@@ -1803,48 +1803,13 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     };
   }, [userRole?.userId, isAdmin, getUnreadCount, markMessagesAsRead]); // Removed currentConversation and other callbacks from deps to prevent recreation
 
-  // Presence heartbeat - updates typing indicator timestamp periodically when user is active
+  // Presence heartbeat - removed 20s typing_indicators upsert to prevent unnecessary DB writes & Realtime broadcast storms.
+  // Typing state is now updated strictly when the user is actively typing via setTyping().
   useEffect(() => {
-    if (!currentConversation || !userRole?.userId) {
-      // Clear heartbeat if no conversation
-      if (presenceHeartbeatRef.current) {
-        clearInterval(presenceHeartbeatRef.current);
-        presenceHeartbeatRef.current = null;
-      }
-      return;
+    if (presenceHeartbeatRef.current) {
+      clearInterval(presenceHeartbeatRef.current);
+      presenceHeartbeatRef.current = null;
     }
-
-    // Update presence immediately
-    const updatePresence = async () => {
-      try {
-        // Upsert with is_typing: false to update the timestamp without showing typing indicator
-        await supabase
-          .from('typing_indicators')
-          .upsert(
-            {
-              conversation_id: currentConversation.id,
-              user_id: userRole.userId,
-              is_typing: false,
-            },
-            { onConflict: 'conversation_id,user_id' }
-          );
-      } catch (error) {
-        console.error('Error updating presence heartbeat:', error);
-      }
-    };
-
-    // Update presence immediately
-    updatePresence();
-
-    // Update presence every 20 seconds (heartbeat)
-    presenceHeartbeatRef.current = setInterval(updatePresence, 20000);
-
-    return () => {
-      if (presenceHeartbeatRef.current) {
-        clearInterval(presenceHeartbeatRef.current);
-        presenceHeartbeatRef.current = null;
-      }
-    };
   }, [currentConversation?.id, userRole?.userId]);
 
   // Auto-select conversation for non-admin users (always select the single conversation)
@@ -1913,14 +1878,15 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     }
   }, []);
 
-  // Check if any admin is online
+  // Check if any admin is online (within last 5 minutes)
   const checkAdminPresence = useCallback(async () => {
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
     try {
       const { data, error } = await supabase
         .from('profiles')
         .select('id')
         .eq('role', 'admin')
-        .gt('last_seen_at', new Date(Date.now() - 2 * 60 * 1000).toISOString())
+        .gt('last_seen_at', new Date(Date.now() - 5 * 60 * 1000).toISOString())
         .limit(1);
 
       if (error) throw error;
@@ -1950,8 +1916,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       }
     })();
 
-    // Set up interval (every 60 seconds)
+    // Set up interval (every 3 minutes, skipped when tab is hidden)
     globalPresenceHeartbeatRef.current = setInterval(async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
       // 1. Update current user's last_seen_at
       try {
         await supabase
@@ -1964,7 +1932,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       // 2. Check if any admin is online
       checkAdminPresence();
-    }, 60000);
+    }, 180000);
 
     return () => {
       if (globalPresenceHeartbeatRef.current) {

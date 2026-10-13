@@ -18,28 +18,23 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ userId, conv
     }
 
     const checkPresence = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
-        const now = new Date();
-        const thirtySecondsAgo = new Date(now.getTime() - 30 * 1000);
-        const twoMinutesAgo = new Date(now.getTime() - 2 * 60 * 1000);
+        const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
 
-        // Check typing indicators for recent activity (within 30 seconds)
-        const { data: typingIndicator } = await supabase
-          .from('typing_indicators')
-          .select('updated_at')
-          .eq('conversation_id', conversationId)
-          .eq('user_id', userId)
-          .single();
+        // Check user's profile last_seen_at timestamp
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('last_seen_at')
+          .eq('id', userId)
+          .maybeSingle();
 
-        if (typingIndicator && typingIndicator.updated_at) {
-          const updatedAt = new Date(typingIndicator.updated_at);
-          if (updatedAt >= thirtySecondsAgo) {
-            setIsOnline(true);
-            return;
-          }
+        if (profile?.last_seen_at && new Date(profile.last_seen_at) >= fiveMinutesAgo) {
+          setIsOnline(true);
+          return;
         }
 
-        // Check last message timestamp (within 2 minutes)
+        // Fallback: check last message timestamp (within 5 minutes)
         const { data: lastMessages } = await supabase
           .from('messages')
           .select('created_at')
@@ -50,13 +45,12 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ userId, conv
 
         if (lastMessages && lastMessages.length > 0 && lastMessages[0].created_at) {
           const messageTime = new Date(lastMessages[0].created_at);
-          if (messageTime >= twoMinutesAgo) {
+          if (messageTime >= fiveMinutesAgo) {
             setIsOnline(true);
             return;
           }
         }
 
-        // If no recent activity, user is offline
         setIsOnline(false);
       } catch (error) {
         console.error('Error checking user presence:', error);
@@ -67,8 +61,8 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ userId, conv
     // Check immediately
     checkPresence();
 
-    // Check every 10 seconds
-    const interval = setInterval(checkPresence, 10000);
+    // Check every 60 seconds (instead of 10s)
+    const interval = setInterval(checkPresence, 60000);
 
     return () => clearInterval(interval);
   }, [userId, conversationId]);

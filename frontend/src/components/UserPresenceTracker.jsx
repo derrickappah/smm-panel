@@ -75,7 +75,10 @@ const getDeviceDetails = () => {
 export default function UserPresenceTracker() {
   const location = useLocation();
   const channelRef = useRef(null);
+  const basePayloadRef = useRef(null);
+  const isSubscribedRef = useRef(false);
 
+  // 1. Establish presence channel once on mount
   useEffect(() => {
     if (!isConfigured) return;
 
@@ -83,13 +86,10 @@ export default function UserPresenceTracker() {
     let channel = null;
 
     const setupPresence = async () => {
-      // 1. Fetch user location and details
       const geo = await getUserLocation();
       if (!active) return;
 
       const device = getDeviceDetails();
-
-      // 2. Fetch auth user
       const { data: { session } } = await supabase.auth.getSession();
       if (!active) return;
 
@@ -97,25 +97,38 @@ export default function UserPresenceTracker() {
       let trackerPayload = {};
 
       if (session?.user) {
-        // Logged in user
         const userId = session.user.id;
-        const email = session.user.email;
-        
-        // Try to fetch profile name
-        const { data: profile } = await supabase
-          .from('profiles')
-          .select('name, role')
-          .eq('id', userId)
-          .single();
+        const email = session.user.email || '';
+
+        // Cache profile name/role in sessionStorage to avoid querying profiles on every reload
+        let cachedProfile = null;
+        try {
+          const raw = sessionStorage.getItem(`boostup_presence_profile_${userId}`);
+          if (raw) cachedProfile = JSON.parse(raw);
+        } catch {}
+
+        if (!cachedProfile) {
+          const { data: profile } = await supabase
+            .from('profiles')
+            .select('name, role')
+            .eq('id', userId)
+            .single();
+          if (profile) {
+            cachedProfile = profile;
+            try {
+              sessionStorage.setItem(`boostup_presence_profile_${userId}`, JSON.stringify(profile));
+            } catch {}
+          }
+        }
 
         trackerKey = userId;
         trackerPayload = {
           user_id: userId,
           email: email,
-          name: profile?.name || email.split('@')[0],
-          role: profile?.role || 'user',
+          name: cachedProfile?.name || email.split('@')[0],
+          role: cachedProfile?.role || 'user',
           is_guest: false,
-          current_page: location.pathname,
+          current_page: window.location.pathname,
           city: geo.city,
           country: geo.country,
           country_code: geo.country_code,
@@ -124,7 +137,6 @@ export default function UserPresenceTracker() {
           last_active: new Date().toISOString()
         };
       } else {
-        // Guest user
         const guestId = getGuestId();
         trackerKey = guestId;
         trackerPayload = {
@@ -133,7 +145,7 @@ export default function UserPresenceTracker() {
           name: 'Guest',
           role: 'guest',
           is_guest: true,
-          current_page: location.pathname,
+          current_page: window.location.pathname,
           city: geo.city,
           country: geo.country,
           country_code: geo.country_code,
@@ -143,11 +155,7 @@ export default function UserPresenceTracker() {
         };
       }
 
-      // 3. Connect to Presence Channel
-      // We clean up any existing subscription first
-      if (channelRef.current) {
-        supabase.removeChannel(channelRef.current);
-      }
+      basePayloadRef.current = trackerPayload;
 
       channel = supabase.channel('online-users', {
         config: {
@@ -160,8 +168,13 @@ export default function UserPresenceTracker() {
       channelRef.current = channel;
 
       channel.subscribe(async (status) => {
-        if (status === 'SUBSCRIBED') {
-          await channel.track(trackerPayload);
+        if (status === 'SUBSCRIBED' && active) {
+          isSubscribedRef.current = true;
+          await channel.track({
+            ...basePayloadRef.current,
+            current_page: window.location.pathname,
+            last_active: new Date().toISOString()
+          });
         }
       });
     };
@@ -170,11 +183,23 @@ export default function UserPresenceTracker() {
 
     return () => {
       active = false;
+      isSubscribedRef.current = false;
       if (channel) {
         supabase.removeChannel(channel);
       }
     };
-  }, [location.pathname]); // Re-track whenever path changes
+  }, []);
 
-  return null; // Pure functional component, does not render anything
+  // 2. Lightweight in-place track update on route change (no DB queries or channel teardown)
+  useEffect(() => {
+    if (isSubscribedRef.current && channelRef.current && basePayloadRef.current) {
+      channelRef.current.track({
+        ...basePayloadRef.current,
+        current_page: location.pathname,
+        last_active: new Date().toISOString()
+      }).catch(() => {});
+    }
+  }, [location.pathname]);
+
+  return null;
 }

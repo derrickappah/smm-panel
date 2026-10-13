@@ -333,10 +333,11 @@ const OrderHistory = ({ user, onLogout }) => {
     }
   }, [checkingStatus, fetchData]);
 
-  // Periodic status checking (every 5 minutes)
+  // Periodic status checking (every 5 minutes, only when tab is visible)
   useEffect(() => {
     if (loading) return;
     const interval = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       fetchData();
     }, 300000);
     return () => clearInterval(interval);

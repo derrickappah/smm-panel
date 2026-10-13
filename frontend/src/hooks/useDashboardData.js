@@ -328,72 +328,23 @@ const fetchAllPendingOrders = async () => {
 export const useDashboardData = () => {
   const queryClient = useQueryClient();
 
-  // Check all pending orders status in the background
-  const checkAllPendingOrdersStatus = useCallback(async (queryClient) => {
-    console.log('checkAllPendingOrdersStatus called', { hasQueryClient: !!queryClient });
+  // Check all pending orders status in the background (single pass, respects 5-min cooldown since server cron runs every 5m)
+  const checkAllPendingOrdersStatus = useCallback(async (qc = queryClient) => {
     try {
-      let maxIterations = 10; // Prevent infinite loops
-      let iteration = 0;
-      let hasUpdates = true;
-
-      console.log('Starting status check loop...');
-
-      // Keep checking until there are no pending orders or no updates
-      while (hasUpdates && iteration < maxIterations) {
-        iteration++;
-        console.log(`Status check iteration ${iteration}`);
-
-        // Fetch all pending orders for the current user
-        console.log('Fetching all pending orders...');
-        const pendingOrders = await fetchAllPendingOrders();
-        console.log('Fetched pending orders:', {
-          count: pendingOrders.length,
-          orders: pendingOrders.map(o => ({
-            id: o.id,
-            status: o.status,
-            jbsmmpanel_order_id: o.jbsmmpanel_order_id,
-            smmgen_order_id: o.smmgen_order_id,
-            smmcost_order_id: o.smmcost_order_id
-          }))
-        });
-
-        if (pendingOrders.length === 0) {
-          console.log('No pending orders to check');
-          break;
-        }
-
-        console.log(`Checking status for ${pendingOrders.length} pending orders in background (iteration ${iteration})`);
-
-        // Check orders status using batch utility
-        // Use minIntervalMinutes: 0 to bypass interval check and check all pending orders
-        console.log('Calling checkOrdersStatusBatch...');
-        const result = await checkOrdersStatusBatch(pendingOrders, {
-          concurrency: 5, // Moderate concurrency for background checks
-          minIntervalMinutes: 0 // Bypass interval check to check all pending orders on dashboard load
-        });
-
-        console.log(`Background status check complete: ${result.checked} checked, ${result.updated} updated, ${result.errors.length} errors`);
-
-        // Invalidate recent orders query to trigger refetch and update UI
-        if (result.updated > 0) {
-          queryClient.invalidateQueries({ queryKey: ['recentOrders'] });
-        }
-
-        // If no orders were updated, stop checking
-        // Also stop if no orders were checked (all were filtered out)
-        if (result.updated === 0 || result.checked === 0) {
-          hasUpdates = false;
-        } else {
-          // Small delay before next iteration to allow database updates to propagate
-          await new Promise(resolve => setTimeout(resolve, 1000));
-        }
+      const pendingOrders = await fetchAllPendingOrders();
+      if (pendingOrders.length === 0) {
+        return;
       }
 
-      if (iteration >= maxIterations) {
-        console.log(`Reached maximum iterations (${maxIterations}) for status checking`);
+      const result = await checkOrdersStatusBatch(pendingOrders, {
+        concurrency: 5,
+        minIntervalMinutes: 5
+      });
+
+      if (result.updated > 0 && qc) {
+        qc.invalidateQueries({ queryKey: ['recentOrders'] });
       }
     } catch (error) {
-      // Silent error handling - only log to console
       console.error('Error checking pending orders status:', error);
     }
   }, [queryClient]);
@@ -455,7 +406,7 @@ export const useDashboardData = () => {
     queryFn: fetchServices,
     staleTime: 60 * 1000,
     refetchInterval: 300 * 1000, // 5m polling fallback (realtime handles live sync)
-    refetchOnWindowFocus: true,
+    refetchOnWindowFocus: false,
     retry: 1,
     onError: (error) => {
       if (!error.message?.includes('500') && !error.message?.includes('Internal Server Error')) {
@@ -482,11 +433,6 @@ export const useDashboardData = () => {
   const recentOrders = dashboardOrdersData?.orders || [];
   const totalOrderCount = dashboardOrdersData?.count || 0;
 
-  // Function to check all pending orders status (wrapped with queryClient)
-  const checkAllPendingOrdersStatusWrapper = () => {
-    return checkAllPendingOrdersStatus(queryClient);
-  };
-
   return {
     services: services || [],
     recentOrders: recentOrders || [],
@@ -497,7 +443,7 @@ export const useDashboardData = () => {
     totalOrderCount: totalOrderCount || 0,
     fetchServices: refetchServices,
     fetchRecentOrders: refetchRecentOrders,
-    checkAllPendingOrdersStatus: checkAllPendingOrdersStatusWrapper,
+    checkAllPendingOrdersStatus,
   };
 };
 

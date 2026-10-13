@@ -18,6 +18,7 @@ const AnnouncementBar = () => {
 
   useEffect(() => {
     const fetchRecentClaims = async () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       try {
         const { data, error } = await supabase
           .from('daily_reward_claims')
@@ -52,7 +53,7 @@ const AnnouncementBar = () => {
     };
 
     fetchRecentClaims();
-    const interval = setInterval(fetchRecentClaims, 2 * 60 * 1000);
+    const interval = setInterval(fetchRecentClaims, 10 * 60 * 1000);
     return () => clearInterval(interval);
   }, []);
 

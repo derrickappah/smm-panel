@@ -303,15 +303,15 @@ export default async function handler(req, res) {
                                         .then(res => { if (res?.success) summary.partial++; })
                                 );
                             } else if (['in progress', 'processing', 'pending'].includes(mappedStatus)) {
-                                inProgressIds.push(order.id);
+                                if (order.status !== mappedStatus) {
+                                    inProgressIds.push(order.id);
+                                }
                                 summary.in_progress++;
                             }
-                        } else {
-                            inProgressIds.push(order.id);
                         }
                     }
 
-                    // Bulk database updates for maximum throughput
+                    // Bulk database updates for maximum throughput (only write when status actually transitions)
                     const dbTasks = [];
 
                     if (completedIds.length > 0) {

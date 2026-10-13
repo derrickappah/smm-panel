@@ -142,46 +142,23 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     setIsPollingDeposit(isPolling);
   }, [isPolling]);
 
-  // Ref to prevent multiple simultaneous status checks
+  // Ref to prevent multiple simultaneous status checks and repeated checks on re-render
   const statusCheckInProgress = useRef(false);
+  const lastCheckedUserIdRef = useRef(null);
 
-  // Auto-check all pending orders status when dashboard loads
+  // Auto-check all pending orders status once when dashboard loads for a user
   useEffect(() => {
-    console.log('Dashboard useEffect - Status check trigger:', {
-      hasUser: !!user,
-      statusCheckInProgress: statusCheckInProgress.current,
-      hasCheckFunction: !!checkAllPendingOrdersStatus,
-      userId: user?.id
-    });
-
-    // Only check if user is authenticated and check is not already in progress
-    if (user && !statusCheckInProgress.current && checkAllPendingOrdersStatus) {
-      console.log('Starting status check from Dashboard...');
+    if (user?.id && lastCheckedUserIdRef.current !== user.id && !statusCheckInProgress.current && checkAllPendingOrdersStatus) {
       statusCheckInProgress.current = true;
+      lastCheckedUserIdRef.current = user.id;
 
       // Run check in background (non-blocking)
       checkAllPendingOrdersStatus()
-        .then(() => {
-          console.log('Status check completed successfully');
-          // Reset flag after check completes (with a small delay to prevent rapid re-checks)
-          setTimeout(() => {
-            statusCheckInProgress.current = false;
-          }, 1000);
-        })
-        .catch((error) => {
-          // Log error but don't interrupt user experience
-          console.error('Error in background order status check:', error);
-          // Reset flag even on error
-          setTimeout(() => {
-            statusCheckInProgress.current = false;
-          }, 1000);
+        .finally(() => {
+          statusCheckInProgress.current = false;
         });
-    } else {
-      console.log('Status check skipped:', {
-        reason: !user ? 'no user' : statusCheckInProgress.current ? 'already in progress' : !checkAllPendingOrdersStatus ? 'no function' : 'unknown'
-      });
     }
-  }, [user, checkAllPendingOrdersStatus]);
+  }, [user?.id, checkAllPendingOrdersStatus]);
 
   // Paystack public key - should be in environment variable
   const paystackPublicKey = process.env.REACT_APP_PAYSTACK_PUBLIC_KEY || 'pk_test_xxxxxxxxxxxxx';
@@ -481,17 +458,12 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
   }, [onUpdateUser]);
 
   useEffect(() => {
-    // Fetch initial data
-    fetchServices().catch((error) => {
-      console.error('Error fetching services:', error);
-    });
-    fetchRecentOrders().catch((error) => {
-      console.error('Error fetching recent orders:', error);
-    });
+    // React Query automatically fetches services and recentOrders on mount.
+    // Only trigger pending payment verification once on mount.
     verifyPendingPayments().catch((error) => {
       console.error('Error verifying pending payments:', error);
     });
-  }, [fetchServices, fetchRecentOrders, verifyPendingPayments]);
+  }, [verifyPendingPayments]);
 
   // Restore pending transaction on page load/refresh
   // This ensures polling continues even after page refresh
