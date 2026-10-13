@@ -212,6 +212,17 @@ const LandingPage = () => {
   const { data: statsData, isLoading: statsLoading } = useQuery({
     queryKey: ['landing-stats'],
     queryFn: async () => {
+      const cacheKey = 'boostup_landing_stats';
+      try {
+        const cached = sessionStorage.getItem(cacheKey);
+        if (cached) {
+          const { time, data } = JSON.parse(cached);
+          if (Date.now() - time < 60 * 60 * 1000 && data) {
+            return data;
+          }
+        }
+      } catch (_) {}
+
       const BATCH_SIZE = 1000; // Sample up to 1,000 recent completed orders instead of scanning entire table
 
       const [ordersDataResult, ordersCountResult, usersResult] = await Promise.allSettled([
@@ -297,7 +308,7 @@ const LandingPage = () => {
         }
       }
 
-      return {
+      const result = {
         totalOrders: ordersCount,
         totalLikes,
         totalFollowers,
@@ -305,6 +316,10 @@ const LandingPage = () => {
         totalUsers: usersCount,
         totalComments
       };
+      try {
+        sessionStorage.setItem(cacheKey, JSON.stringify({ time: Date.now(), data: result }));
+      } catch (_) {}
+      return result;
     },
     staleTime: 30 * 60 * 1000, // 30 minutes cache
     gcTime: 60 * 60 * 1000, // 60 minutes garbage collection

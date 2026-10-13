@@ -7,6 +7,7 @@
 
 import { redis } from './redisClient.js';
 import { getServiceRoleClient } from './auth.js';
+import { getConfig } from './config.js';
 
 // Resend API configuration - set RESEND_API_KEY in Vercel or your environment variables
 const RESEND_API_KEY = process.env.RESEND_API_KEY;
@@ -86,11 +87,19 @@ async function checkAndIncrementDailyQuota() {
   return true;
 }
 
+let cachedAdminEmails = null;
+let lastAdminEmailsFetch = 0;
+const ADMIN_EMAILS_CACHE_TTL = 5 * 60 * 1000; // 5 minutes
+
 /**
  * Fetch all recipient admin emails from app_settings, env, or admin profiles
  * @returns {Promise<string[]>}
  */
 export async function getAdminRecipientEmails() {
+  if (cachedAdminEmails && (Date.now() - lastAdminEmailsFetch < ADMIN_EMAILS_CACHE_TTL)) {
+    return cachedAdminEmails;
+  }
+
   const emails = new Set();
 
   if (process.env.ADMIN_ALERT_EMAIL) {
@@ -100,21 +109,16 @@ export async function getAdminRecipientEmails() {
   }
 
   try {
-    const supabase = getServiceRoleClient();
-    // 1. Check app_settings for custom admin email
-    const { data: setting } = await supabase
-      .from('app_settings')
-      .select('value')
-      .eq('key', 'admin_alert_email')
-      .maybeSingle();
-
-    if (setting?.value) {
-      setting.value.split(',').forEach(e => {
+    // 1. Check cached app_settings for custom admin email
+    const customAdminEmail = await getConfig('admin_alert_email', '');
+    if (customAdminEmail) {
+      customAdminEmail.split(',').forEach(e => {
         if (e.trim().includes('@')) emails.add(e.trim());
       });
     }
 
     // 2. Fetch all active admin profile emails
+    const supabase = getServiceRoleClient();
     const { data: adminProfiles } = await supabase
       .from('profiles')
       .select('email')
@@ -134,7 +138,10 @@ export async function getAdminRecipientEmails() {
     emails.add(DEFAULT_ADMIN_EMAIL);
   }
 
-  return Array.from(emails);
+  const result = Array.from(emails);
+  cachedAdminEmails = result;
+  lastAdminEmailsFetch = Date.now();
+  return result;
 }
 
 /**

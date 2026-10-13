@@ -22,8 +22,7 @@
  * }
  */
 
-import { createClient } from '@supabase/supabase-js';
-import { verifyAuth } from './utils/auth.js';
+import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
 import { setCorsHeaders } from './utils/corsHeaders.js';
 import { rateLimit } from './middleware/rateLimit.js';
 
@@ -85,33 +84,12 @@ export default async function handler(req, res) {
       });
     }
 
-    const SUPABASE_URL = process.env.SUPABASE_URL || process.env.REACT_APP_SUPABASE_URL;
-    const SUPABASE_SERVICE_ROLE_KEY = process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const serviceClient = getServiceRoleClient();
 
-    if (!SUPABASE_URL || !SUPABASE_SERVICE_ROLE_KEY) {
-      return res.status(500).json({
-        error: 'Supabase credentials not configured'
-      });
-    }
-
-    // Initialize Service Role Client for operations that need privileged access
-    // But notice we already have `supabase` from verifyAuth (user context). 
-    // Ideally we should use user context for reading own data to respect RLS.
-    // However, for optimization, a single administrative read is fine if we verify ownership manually.
-    const serviceClient = createClient(SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, {
-      auth: {
-        autoRefreshToken: false,
-        persistSession: false
-      }
-    });
-
-    // OPTIMIZATION: Fetch transaction AND user balance in parallel 
-    // (or better yet, we could use a view, but parallel is good enough improvement over serial)
-
-    // We need to fetch transaction first to check ownership and status
+    // Fetch transaction and balance in a single joined query
     const { data: transaction, error: transactionError } = await serviceClient
       .from('transactions')
-      .select('id, status, amount, user_id, type, deposit_method, moolre_reference, moolre_status, created_at')
+      .select('id, status, amount, user_id, type, deposit_method, moolre_reference, moolre_status, created_at, profiles(balance)')
       .eq('id', transactionId)
       .single();
 
@@ -130,10 +108,6 @@ export default async function handler(req, res) {
       });
     }
 
-    // Moolre automatic verification removed to prevent automatic credits via polling.
-    // Wallet credits are strictly controlled and only occur when the gateway sends a verified webhook
-    // or when an admin manually verifies and approves the transaction.
-
     // Prepare response
     const response = {
       status: transaction.status,
@@ -141,18 +115,9 @@ export default async function handler(req, res) {
       transactionId: transaction.id
     };
 
-    // OPTIMIZATION: Only fetch balance if status is approved (and user would expect a balance update)
-    if (transaction.status === 'approved' && transaction.user_id) {
-      // Use select single to get just the balance field
-      const { data: profile } = await serviceClient
-        .from('profiles')
-        .select('balance')
-        .eq('id', transaction.user_id)
-        .single();
-
-      if (profile) {
-        response.balance = parseFloat(profile.balance || 0);
-      }
+    // Return balance if status is approved (from joined profiles)
+    if (transaction.status === 'approved' && transaction.profiles) {
+      response.balance = parseFloat(transaction.profiles.balance || 0);
     }
 
     return res.status(200).json(response);

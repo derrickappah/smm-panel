@@ -64,8 +64,8 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
 
       return details;
     },
-    staleTime: 2 * 60 * 1000, // 2 minutes
-    gcTime: 5 * 60 * 1000, // 5 minutes
+    staleTime: 30 * 60 * 1000, // 30 minutes
+    gcTime: 60 * 60 * 1000, // 60 minutes
   });
 
   const {

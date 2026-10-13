@@ -19,6 +19,20 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ userId, conv
 
     const checkPresence = async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
+      // 1. Check local Realtime presence state from 'online-users' channel (zero DB queries)
+      try {
+        const channels = supabase.getChannels();
+        const presenceChannel = channels.find(ch => ch.topic === 'realtime:online-users');
+        if (presenceChannel) {
+          const state = presenceChannel.presenceState();
+          if (state[userId] && Array.isArray(state[userId]) && state[userId].length > 0) {
+            setIsOnline(true);
+            return;
+          }
+        }
+      } catch (_) {}
+
       try {
         const fiveMinutesAgo = new Date(Date.now() - 5 * 60 * 1000);
 
@@ -61,8 +75,8 @@ export const ConnectionStatus: React.FC<ConnectionStatusProps> = ({ userId, conv
     // Check immediately
     checkPresence();
 
-    // Check every 60 seconds (instead of 10s)
-    const interval = setInterval(checkPresence, 60000);
+    // Check every 3 minutes (instead of 60s)
+    const interval = setInterval(checkPresence, 180000);
 
     return () => clearInterval(interval);
   }, [userId, conversationId]);

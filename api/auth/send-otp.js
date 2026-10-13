@@ -1,6 +1,7 @@
 import { getServiceRoleClient } from '../utils/auth.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { redis } from '../utils/redisClient.js';
+import { getConfigs } from '../utils/config.js';
 import crypto from 'crypto';
 
 // In-memory fallback tracking for when Redis is unavailable
@@ -281,22 +282,16 @@ export default async function handler(req, res) {
     let dispatchRef = '';
 
     if (phone_number) {
-      // Fetch SMS configurations from app_settings
-      const { data: settings } = await supabase
-        .from('app_settings')
-        .select('key, value')
-        .in('key', [
-          'moolre_vaskey',
-          'moolre_sender_id',
-          'hubtel_client_id',
-          'hubtel_client_secret',
-          'hubtel_sender_id',
-          'primary_sms_provider',
-          'fallback_sms_provider'
-        ]);
-
-      const settingsMap = {};
-      settings?.forEach(item => { settingsMap[item.key] = item.value; });
+      // Fetch SMS configurations using cached config helper
+      const settingsMap = await getConfigs([
+        'moolre_vaskey',
+        'moolre_sender_id',
+        'hubtel_client_id',
+        'hubtel_client_secret',
+        'hubtel_sender_id',
+        'primary_sms_provider',
+        'fallback_sms_provider'
+      ]);
 
       const vasKey = settingsMap.moolre_vaskey || process.env.MOOLRE_VAS_KEY || process.env.MOOLRE_API_PUBKEY;
       const moolreSender = settingsMap.moolre_sender_id || process.env.MOOLRE_SENDER_ID || 'SHM TECH';

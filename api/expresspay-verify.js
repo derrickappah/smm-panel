@@ -25,7 +25,7 @@ export default async function handler(req, res) {
     const supabase = getServiceRoleClient();
 
     // 1. Locate the transaction in the database
-    let query = supabase.from('transactions').select('*');
+    let query = supabase.from('transactions').select('*, profiles(balance)');
     if (token) {
       query = query.eq('expresspay_token', token);
     } else if (order_id) {
@@ -43,19 +43,13 @@ export default async function handler(req, res) {
 
     // 2. Idempotency: If already approved, return success immediately
     if (transaction.status === 'approved' || transaction.status === 'completed') {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('balance')
-        .eq('id', transaction.user_id)
-        .maybeSingle();
-
       return res.status(200).json({
         success: true,
         status: 'approved',
         message: 'Deposit already verified and credited',
         transaction_id: transaction.id,
         amount: transaction.amount,
-        balance: profile?.balance || null
+        balance: transaction.profiles?.balance || null
       });
     }
 
@@ -72,24 +66,18 @@ export default async function handler(req, res) {
 
         const { data: latestTx } = await supabase
           .from('transactions')
-          .select('id, status, amount, user_id')
+          .select('id, status, amount, user_id, profiles(balance)')
           .eq('id', transaction.id)
           .maybeSingle();
 
         if (latestTx && (latestTx.status === 'approved' || latestTx.status === 'completed')) {
-          const { data: profile } = await supabase
-            .from('profiles')
-            .select('balance')
-            .eq('id', latestTx.user_id)
-            .maybeSingle();
-
           return res.status(200).json({
             success: true,
             status: 'approved',
             message: 'Payment approved and balance credited successfully!',
             transaction_id: latestTx.id,
             amount: latestTx.amount,
-            balance: profile?.balance || null
+            balance: latestTx.profiles?.balance || null
           });
         }
 

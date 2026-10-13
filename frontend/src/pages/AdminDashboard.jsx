@@ -319,8 +319,8 @@ const AdminDashboard = memo(({ user, onLogout }) => {
         pending_deposits: depositsResult.count || 0
       };
     },
-    staleTime: 2 * 60 * 1000,
-    gcTime: 5 * 60 * 1000,
+    staleTime: 5 * 60 * 1000,
+    gcTime: 10 * 60 * 1000,
   });
 
   // Section titles mapping

@@ -19,6 +19,19 @@ const AnnouncementBar = () => {
   useEffect(() => {
     const fetchRecentClaims = async () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
+      const cacheKey = 'boostup_recent_claims';
+      try {
+        const cached = sessionStorage.getItem(cacheKey);
+        if (cached) {
+          const { time, msgs } = JSON.parse(cached);
+          if (Date.now() - time < 30 * 60 * 1000 && Array.isArray(msgs) && msgs.length > 0) {
+            setMessages(msgs);
+            return;
+          }
+        }
+      } catch (_) {}
+
       try {
         const { data, error } = await supabase
           .from('daily_reward_claims')
@@ -46,6 +59,9 @@ const AnnouncementBar = () => {
             i++;
           }
           setMessages(combined);
+          try {
+            sessionStorage.setItem(cacheKey, JSON.stringify({ time: Date.now(), msgs: combined }));
+          } catch (_) {}
         }
       } catch (_) {
         // Keep filler messages on error
@@ -53,7 +69,7 @@ const AnnouncementBar = () => {
     };
 
     fetchRecentClaims();
-    const interval = setInterval(fetchRecentClaims, 10 * 60 * 1000);
+    const interval = setInterval(fetchRecentClaims, 30 * 60 * 1000);
     return () => clearInterval(interval);
   }, []);
 

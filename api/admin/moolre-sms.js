@@ -1,4 +1,5 @@
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
+import { getConfigs } from '../utils/config.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 
 /**
@@ -21,14 +22,8 @@ export default async function handler(req, res) {
     const serviceClient = getServiceRoleClient();
     const action = req.body?.action || req.query?.action || 'get_settings';
 
-    // Fetch current Moolre settings from app_settings
-    const { data: settingsData } = await serviceClient
-      .from('app_settings')
-      .select('key, value')
-      .in('key', ['moolre_vaskey', 'moolre_sender_id', 'require_phone_verification']);
-
-    const settings = {};
-    settingsData?.forEach(item => { settings[item.key] = item.value; });
+    // Fetch current Moolre settings using cached config helper
+    const settings = await getConfigs(['moolre_vaskey', 'moolre_sender_id', 'require_phone_verification']);
 
     const vasKey = req.body?.vaskey || settings.moolre_vaskey || process.env.MOOLRE_VAS_KEY || process.env.MOOLRE_API_PUBKEY || '';
 
@@ -71,10 +66,10 @@ export default async function handler(req, res) {
         });
       }
 
-      for (const update of updates) {
+      if (updates.length > 0) {
         const { error: upsertErr } = await serviceClient
           .from('app_settings')
-          .upsert(update, { onConflict: 'key' });
+          .upsert(updates, { onConflict: 'key' });
         if (upsertErr) throw upsertErr;
       }
 

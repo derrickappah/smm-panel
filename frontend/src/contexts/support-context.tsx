@@ -1862,61 +1862,101 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     }
   }, []);
 
-  // Check if any admin is online (within last 5 minutes)
+  // Check if any admin is online (prefers Realtime channel presence, falls back to DB with 10m cache)
   const checkAdminPresence = useCallback(async () => {
     if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+
+    // 1. First check local Realtime presence state from 'online-users' channel (zero DB queries)
+    try {
+      const channels = supabase.getChannels();
+      const presenceChannel = channels.find(ch => ch.topic === 'realtime:online-users');
+      if (presenceChannel) {
+        const state = presenceChannel.presenceState();
+        const hasOnlineAdmin = Object.values(state).some((presences: any) =>
+          Array.isArray(presences) && presences.some((p: any) => p?.role === 'admin')
+        );
+        if (hasOnlineAdmin) {
+          setIsAdminOnline(true);
+          return;
+        }
+      }
+    } catch (_) {
+      // Fall through to cached DB check
+    }
+
+    // 2. Cooldown check: at most once every 10 minutes from DB
+    const cacheKey = 'boostup_admin_presence_check';
+    const valKey = 'boostup_admin_presence_val';
+    const now = Date.now();
+    try {
+      const lastCheck = sessionStorage.getItem(cacheKey);
+      if (lastCheck && now - parseInt(lastCheck, 10) < 10 * 60 * 1000) {
+        const cachedVal = sessionStorage.getItem(valKey);
+        if (cachedVal !== null) {
+          setIsAdminOnline(cachedVal === 'true');
+          return;
+        }
+      }
+    } catch (_) {}
+
     try {
       const { data, error } = await supabase
         .from('profiles')
         .select('id')
         .eq('role', 'admin')
-        .gt('last_seen_at', new Date(Date.now() - 5 * 60 * 1000).toISOString())
+        .gt('last_seen_at', new Date(now - 15 * 60 * 1000).toISOString())
         .limit(1);
 
       if (error) throw error;
-      setIsAdminOnline(data && data.length > 0);
+      const online = Boolean(data && data.length > 0);
+      setIsAdminOnline(online);
+      try {
+        sessionStorage.setItem(cacheKey, String(now));
+        sessionStorage.setItem(valKey, String(online));
+      } catch (_) {}
     } catch (error) {
       console.error('Error checking admin presence:', error);
     }
   }, []);
 
-  // Global heartbeat to update current user's presence and check admin presence
+  // Global presence check and throttled user presence update (once per 2h per session)
   useEffect(() => {
     if (isLoadingUserRole || !userRole?.userId) return;
 
-    // Initial check
+    // Initial admin presence check
     checkAdminPresence();
     
-    // Initial update
-    (async () => {
-      try {
-        const { error } = await supabase
-          .from('profiles')
-          .update({ last_seen_at: new Date().toISOString() })
-          .eq('id', userRole.userId);
-        if (error) console.error('Initial presence update failed:', error);
-      } catch (err) {
-        console.error('Initial presence update error:', err);
+    // Update user's last_seen_at in DB at most once per 2 hours per session
+    const lastSeenKey = `boostup_last_seen_${userRole.userId}`;
+    let shouldUpdateLastSeen = true;
+    try {
+      const lastSeenTime = sessionStorage.getItem(lastSeenKey);
+      if (lastSeenTime && Date.now() - parseInt(lastSeenTime, 10) < 2 * 60 * 60 * 1000) {
+        shouldUpdateLastSeen = false;
       }
-    })();
+    } catch (_) {}
 
-    // Set up interval (every 3 minutes, skipped when tab is hidden)
-    globalPresenceHeartbeatRef.current = setInterval(async () => {
+    if (shouldUpdateLastSeen) {
+      try {
+        sessionStorage.setItem(lastSeenKey, String(Date.now()));
+      } catch (_) {}
+      supabase
+        .from('profiles')
+        .update({ last_seen_at: new Date().toISOString() })
+        .eq('id', userRole.userId)
+        .then(({ error }) => {
+          if (error) console.error('Initial presence update failed:', error);
+        })
+        .catch((err) => {
+          console.error('Initial presence update error:', err);
+        });
+    }
+
+    // Periodic admin presence check (every 10 minutes, skipped when tab is hidden, no DB write)
+    globalPresenceHeartbeatRef.current = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-
-      // 1. Update current user's last_seen_at
-      try {
-        await supabase
-          .from('profiles')
-          .update({ last_seen_at: new Date().toISOString() })
-          .eq('id', userRole.userId);
-      } catch (error) {
-        console.error('Error updating presence heartbeat:', error);
-      }
-
-      // 2. Check if any admin is online
       checkAdminPresence();
-    }, 180000);
+    }, 600000);
 
     return () => {
       if (globalPresenceHeartbeatRef.current) {

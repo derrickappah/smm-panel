@@ -308,21 +308,13 @@ export default async function handler(req, res) {
       }
     }
 
-    // Retrieve USD->GHS exchange rate from app_settings
+    // Retrieve USD->GHS exchange rate from cached configuration
     let exchangeRate = 15.0;
     try {
-      const supabase = getServiceRoleClient();
-      const { data: setting } = await supabase
-        .from('app_settings')
-        .select('value')
-        .eq('key', 'rate_catcher_exchange_rate')
-        .maybeSingle();
-
-      if (setting?.value) {
-        const parsed = parseFloat(setting.value);
-        if (!isNaN(parsed) && parsed > 0) {
-          exchangeRate = parsed;
-        }
+      const rateVal = await getConfig('rate_catcher_exchange_rate', '15.0');
+      const parsed = parseFloat(rateVal);
+      if (!isNaN(parsed) && parsed > 0) {
+        exchangeRate = parsed;
       }
     } catch (e) {
       console.warn('[ProviderBalances] Could not load exchange rate, using default 15.0:', e.message);

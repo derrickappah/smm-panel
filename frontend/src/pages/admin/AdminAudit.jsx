@@ -97,7 +97,7 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
             if (error) return [];
             return data || [];
         },
-        staleTime: 2 * 60 * 1000
+        staleTime: 10 * 60 * 1000
     });
 
     const { data: balanceLogs = [], isLoading: isLoadingBalanceLogs, refetch: refetchBalanceLogs } = useQuery({
@@ -107,7 +107,8 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
             if (error) return [];
             return data || [];
         },
-        staleTime: 2 * 60 * 1000
+        enabled: activeTab === 'balance-history',
+        staleTime: 10 * 60 * 1000
     });
 
     const { data: suspiciousActivities = [], isLoading: isLoadingSuspicious, refetch: refetchSuspicious } = useQuery({
@@ -117,7 +118,7 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
             if (error) return [];
             return data || [];
         },
-        staleTime: 2 * 60 * 1000
+        staleTime: 10 * 60 * 1000
     });
 
     const { data: ghostOrders = [], isLoading: isLoadingGhosts, refetch: refetchGhosts } = useQuery({
@@ -127,7 +128,7 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
             if (error) return [];
             return data || [];
         },
-        staleTime: 2 * 60 * 1000
+        staleTime: 10 * 60 * 1000
     });
 
     useEffect(() => {

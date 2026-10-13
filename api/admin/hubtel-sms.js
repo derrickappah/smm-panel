@@ -1,4 +1,5 @@
-import { getServiceRoleClient } from '../utils/auth.js';
+import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
+import { getConfigs } from '../utils/config.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 
 // Format Ghanaian phone numbers (e.g. 024XXXXXXX or +23324XXXXXXX to 23324XXXXXXX)
@@ -16,49 +17,24 @@ export default async function handler(req, res) {
   if (req.method === 'OPTIONS') return res.status(200).end();
 
   try {
-    const authHeader = req.headers.authorization;
-    if (!authHeader || !authHeader.startsWith('Bearer ')) {
-      return res.status(401).json({ error: 'Unauthorized. Missing access token.' });
-    }
-
-    const token = authHeader.split(' ')[1];
-    const supabase = getServiceRoleClient();
-
-    const { data: { user }, error: authError } = await supabase.auth.getUser(token);
-    if (authError || !user) {
-      return res.status(401).json({ error: 'Unauthorized. Invalid token.' });
-    }
-
-    // Verify admin role
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', user.id)
-      .single();
-
-    if (profile?.role !== 'admin') {
+    const { user, supabase, isAdmin } = await verifyAdmin(req);
+    if (!isAdmin) {
       return res.status(403).json({ error: 'Forbidden. Admin privileges required.' });
     }
 
     const action = req.body?.action || req.query?.action;
 
-    // Fetch Hubtel settings from database
-    const { data: dbSettings } = await supabase
-      .from('app_settings')
-      .select('key, value')
-      .in('key', [
-        'hubtel_client_id',
-        'hubtel_client_secret',
-        'hubtel_sender_id',
-        'primary_sms_provider',
-        'fallback_sms_provider',
-        'moolre_vaskey',
-        'moolre_sender_id',
-        'require_phone_verification'
-      ]);
-
-    const settingsMap = {};
-    dbSettings?.forEach(item => { settingsMap[item.key] = item.value; });
+    // Fetch Hubtel settings from cached configuration helper
+    const settingsMap = await getConfigs([
+      'hubtel_client_id',
+      'hubtel_client_secret',
+      'hubtel_sender_id',
+      'primary_sms_provider',
+      'fallback_sms_provider',
+      'moolre_vaskey',
+      'moolre_sender_id',
+      'require_phone_verification'
+    ]);
 
     const clientId = settingsMap.hubtel_client_id || process.env.HUBTEL_CLIENT_ID || '';
     const clientSecret = settingsMap.hubtel_client_secret || process.env.HUBTEL_CLIENT_SECRET || '';
@@ -114,10 +90,11 @@ export default async function handler(req, res) {
         updates.push({ key: 'require_phone_verification', value: String(require_phone_verification) });
       }
 
-      for (const update of updates) {
-        await supabase
+      if (updates.length > 0) {
+        const { error: upsertErr } = await supabase
           .from('app_settings')
-          .upsert({ key: update.key, value: update.value }, { onConflict: 'key' });
+          .upsert(updates, { onConflict: 'key' });
+        if (upsertErr) throw upsertErr;
       }
 
       return res.status(200).json({

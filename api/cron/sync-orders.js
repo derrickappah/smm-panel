@@ -147,7 +147,8 @@ export default async function handler(req, res) {
             .from('orders')
             .select('id, status, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, smmgen_order_id, dynamic_provider, dynamic_order_id, quantity, total_cost, completed_at, created_at')
             .in('status', ['pending', 'processing', 'in progress'])
-            .order('created_at', { ascending: false });
+            .order('created_at', { ascending: false })
+            .limit(150);
 
         if (fetchError) {
             console.error('[CronSync] Failed to fetch unfinalized orders:', fetchError);

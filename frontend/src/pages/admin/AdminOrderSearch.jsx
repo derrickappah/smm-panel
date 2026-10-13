@@ -104,7 +104,7 @@ const executeInstantOrderSearch = async ({ searchTerm, searchMode = 'all', statu
       services(name, platform, service_type, is_combo), 
       promotion_packages(name, platform, service_type, is_combo), 
       profiles(name, email, phone_number)
-    `, { count: 'exact' })
+    `)
     .order('created_at', { ascending: false })
     .limit(100);
 
@@ -198,7 +198,7 @@ const executeInstantOrderSearch = async ({ searchTerm, searchMode = 'all', statu
           services(name, platform, service_type, is_combo), 
           promotion_packages(name, platform, service_type, is_combo), 
           profiles(name, email, phone_number)
-        `, { count: 'exact' })
+        `)
         .contains('component_provider_order_ids', jsonMatchString)
         .limit(50);
 
