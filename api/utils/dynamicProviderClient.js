@@ -40,7 +40,7 @@ export async function getActiveDynamicProviders(forceRefresh = false) {
     }
 
     const providers = data || [];
-    await setCached(PROVIDERS_CACHE_KEY, providers, 60);
+    await setCached(PROVIDERS_CACHE_KEY, providers, 900);
     return providers;
 }
 
@@ -67,7 +67,7 @@ export async function getDynamicProviderBySlug(slug, forceRefresh = false) {
         return null;
     }
 
-    await setCached(cacheKey, data, 300);
+    await setCached(cacheKey, data, 900);
     return data;
 }
 

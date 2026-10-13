@@ -92,6 +92,7 @@ function App() {
     }
 
     let deviceInitializedForToken = undefined;
+    let loadedProfileUserId = null;
 
     // Listen for auth state changes
     // This listener handles INITIAL_SESSION, SIGNED_IN, SIGNED_OUT, etc.
@@ -112,8 +113,14 @@ function App() {
       }
 
       if (session?.user) {
-        // Load user profile without blocking on device session
-        loadUserProfile(session.user.id);
+        // Load user profile only when user changes or is explicitly updated (skip redundant DB hits on TOKEN_REFRESHED)
+        if (loadedProfileUserId !== session.user.id || event === 'USER_UPDATED') {
+          loadedProfileUserId = session.user.id;
+          loadUserProfile(session.user.id);
+        } else {
+          clearTimeout(fallbackTimeout);
+          setLoading(false);
+        }
 
         // Verify device session only when token changes (avoids duplicate calls on mount/token refresh)
         const tokenKey = session.user.id;
@@ -128,6 +135,7 @@ function App() {
           }).catch(() => {});
         }
       } else {
+        loadedProfileUserId = null;
         setUser(null);
         clearTimeout(fallbackTimeout);
         setLoading(false);
@@ -166,6 +174,14 @@ function App() {
       } else if (profile) {
         console.log(`[PROFILE] Profile loaded successfully for ${profile.email} (Role: ${profile.role})`);
         setUser(profile);
+        try {
+          sessionStorage.setItem(
+            `user_presence_profile_${userId}`,
+            JSON.stringify({ name: profile.name || 'User', role: profile.role || 'user' })
+          );
+        } catch {
+          // Ignore storage errors
+        }
       } else {
         console.warn("[PROFILE] No profile found for user ID");
         setUser(null);

@@ -116,8 +116,9 @@ const PaymentCallback = ({ onUpdateUser }) => {
           return;
         }
 
-        // Get current user
-        const { data: { user: authUser } } = await supabase.auth.getUser();
+        // Get current session and user for API authentication
+        const { data: { session } } = await supabase.auth.getSession();
+        const authUser = session?.user;
         if (!authUser) {
           setStatus('failed');
           setMessage('Please log in to verify your payment.');
@@ -125,8 +126,6 @@ const PaymentCallback = ({ onUpdateUser }) => {
           return;
         }
 
-        // Get JWT token for API authentication
-        const { data: { session } } = await supabase.auth.getSession();
         const authToken = session?.access_token ? `Bearer ${session.access_token}` : '';
 
         // Verify payment based on method

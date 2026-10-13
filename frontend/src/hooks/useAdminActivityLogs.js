@@ -185,8 +185,8 @@ export const useActivityStatistics = (days = 30) => {
     queryKey: ['admin', 'activity-statistics', days],
     queryFn: () => fetchActivityStatistics(days),
     enabled: queryEnabled,
-    staleTime: 0, // 1 minute
-    gcTime: 0,
+    staleTime: 60 * 1000, // 1 minute
+    gcTime: 5 * 60 * 1000,
   });
 };
 
@@ -199,8 +199,8 @@ export const useSecurityEvents = (days = 7) => {
     queryKey: ['admin', 'security-events', days],
     queryFn: () => fetchSecurityEvents(days),
     enabled: queryEnabled,
-    staleTime: 0,
-    gcTime: 0,
+    staleTime: 60 * 1000,
+    gcTime: 5 * 60 * 1000,
   });
 };
 

@@ -19,15 +19,17 @@ const ClaimRewardModal = ({ isOpen, onClose }) => {
     const queryClient = useQueryClient();
     const navigate = useNavigate();
 
-    const { data: eligibilityResponse, isLoading: checkingEligibility, error: eligibilityError } = useRewardEligibility();
+    const { data: eligibilityResponse, isLoading: checkingEligibility, error: eligibilityError } = useRewardEligibility(isOpen);
     const eligibilityData = eligibilityResponse?.data;
     const tiers = eligibilityData?.tiers || [];
     const currentDeposit = eligibilityData?.current || 0;
 
-    // Countdown Logic
+    // Countdown Logic (only tick while modal is open)
     const [timeLeft, setTimeLeft] = useState({ hours: 0, minutes: 0, seconds: 0 });
 
     useEffect(() => {
+        if (!isOpen) return;
+
         const calculateTimeLeft = () => {
             const now = new Date();
             const nextReset = new Date(Date.UTC(
@@ -40,17 +42,18 @@ const ClaimRewardModal = ({ isOpen, onClose }) => {
 
             const hours = Math.floor(diff / (1000 * 60 * 60));
             const minutes = Math.floor((diff / (1000 * 60)) % 60);
-            const seconds = Math.floor((diff / 1000) % 60);
+            const seconds = Math.floor((diff / (1000) % 60));
 
             return { hours, minutes, seconds };
         };
 
+        setTimeLeft(calculateTimeLeft());
         const timer = setInterval(() => {
             setTimeLeft(calculateTimeLeft());
         }, 1000);
 
         return () => clearInterval(timer);
-    }, []);
+    }, [isOpen]);
 
     const formatTime = (val) => val.toString().padStart(2, '0');
 

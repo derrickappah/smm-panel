@@ -5,7 +5,7 @@ import { supabase } from '@/lib/supabase';
  * Custom hook to check reward eligibility
  * @returns {Object} Query result with eligibility status
  */
-export function useRewardEligibility() {
+export function useRewardEligibility(enabled = true) {
     return useQuery({
         queryKey: ['reward-eligibility'],
         queryFn: async () => {
@@ -21,7 +21,9 @@ export function useRewardEligibility() {
 
             return data;
         },
+        enabled: Boolean(enabled),
         staleTime: 5 * 60 * 1000, // 5 minutes
+        refetchOnWindowFocus: false,
         retry: 1
     });
 }

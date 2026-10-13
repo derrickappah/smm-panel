@@ -392,10 +392,11 @@ export const shouldCheckOrder = (order, minIntervalMinutes = 5) => {
     return false;
   }
 
-  // Skip if order is completed or refunded
-  if (order.status === 'completed' || order.status === 'refunded') {
+  // Skip if order is already in a terminal status (completed, refunded, canceled, partial, failed)
+  const terminalStatuses = ['completed', 'refunded', 'canceled', 'cancelled', 'partial', 'submission_failed', 'failed'];
+  if (terminalStatuses.includes(String(order.status || '').toLowerCase())) {
     if (jbsmmpanelId) {
-      console.log('[orderStatusCheck] shouldCheckOrder - Skipping JB SMM Panel order (completed/refunded):', {
+      console.log('[orderStatusCheck] shouldCheckOrder - Skipping JB SMM Panel order (terminal status):', {
         orderId: order.id,
         jbsmmpanelId,
         status: order.status

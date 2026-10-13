@@ -555,8 +555,8 @@ export const useUpdateOrder = () => {
         .single();
 
       // Get current user ID for status history
-      const { data: { user } } = await supabase.auth.getUser();
-      const userId = user?.id || null;
+      const { data: { session } } = await supabase.auth.getSession();
+      const userId = session?.user?.id || null;
 
       // Update the order
       const { data, error } = await supabase

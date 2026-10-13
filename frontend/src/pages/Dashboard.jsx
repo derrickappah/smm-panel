@@ -166,6 +166,9 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
   // Korapay public key - should be in environment variable
   const korapayPublicKey = process.env.REACT_APP_KORAPAY_PUBLIC_KEY || '';
 
+  // Track whether the user has any pending deposits so we don't poll transactions every 5m when none exist
+  const hasPendingDepositsRef = useRef(false);
+
   // Verify pending payments that might have succeeded (complex version with balance updates)
   const verifyPendingPayments = useCallback(async () => {
     try {
@@ -178,7 +181,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
       const { data: pendingTransactions, error } = await supabase
         .from('transactions')
-        .select('id, user_id, type, amount, status, deposit_method, paystack_reference, korapay_reference, created_at')
+        .select('id, user_id, type, amount, status, deposit_method, paystack_reference, korapay_reference, moolre_reference, created_at')
         .eq('user_id', authUser.id)
         .eq('type', 'deposit')
         .eq('status', 'pending')
@@ -192,7 +195,17 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       }
 
       if (!pendingTransactions || pendingTransactions.length === 0) {
+        hasPendingDepositsRef.current = false;
         return;
+      }
+
+      hasPendingDepositsRef.current = true;
+
+      // Also restore most recent pending deposit if within the last 2 hours (avoids a duplicate transactions query on mount)
+      const mostRecentPending = pendingTransactions[0];
+      const twoHoursMs = 2 * 60 * 60 * 1000;
+      if (mostRecentPending && (Date.now() - new Date(mostRecentPending.created_at).getTime()) <= twoHoursMs) {
+        setPendingTransaction(prev => prev || mostRecentPending);
       }
 
       // Verify each pending transaction with Paystack or Korapay
@@ -459,58 +472,11 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
   useEffect(() => {
     // React Query automatically fetches services and recentOrders on mount.
-    // Only trigger pending payment verification once on mount.
+    // verifyPendingPayments also restores any <2h pending deposit transaction in a single query.
     verifyPendingPayments().catch((error) => {
       console.error('Error verifying pending payments:', error);
     });
   }, [verifyPendingPayments]);
-
-  // Restore pending transaction once on page load/refresh per user session
-  const restoredPendingUserIdRef = useRef(null);
-  useEffect(() => {
-    const restorePendingTransaction = async () => {
-      // Only restore once per user session if user is loaded and no pending transaction is already set
-      if (!user?.id || pendingTransaction || restoredPendingUserIdRef.current === user.id) {
-        return;
-      }
-      restoredPendingUserIdRef.current = user.id;
-
-      try {
-        const { data: { session } } = await supabase.auth.getSession();
-        const authUser = session?.user;
-        if (!authUser) return;
-
-        // Find the most recent pending deposit transaction (within last 2 hours)
-        const twoHoursAgo = new Date(Date.now() - 2 * 60 * 60 * 1000).toISOString();
-
-        const { data: pendingTransactions, error } = await supabase
-          .from('transactions')
-          .select('id, user_id, type, amount, status, deposit_method, paystack_reference, korapay_reference, moolre_reference, created_at')
-          .eq('user_id', authUser.id)
-          .eq('type', 'deposit')
-          .eq('status', 'pending')
-          .gte('created_at', twoHoursAgo)
-          .order('created_at', { ascending: false })
-          .limit(1);
-
-        if (error) {
-          console.error('Error fetching pending transaction for restoration:', error);
-          return;
-        }
-
-        if (pendingTransactions && pendingTransactions.length > 0) {
-          const mostRecentPending = pendingTransactions[0];
-          console.log('Restoring pending transaction on page load:', mostRecentPending.id);
-          setPendingTransaction(mostRecentPending);
-          // Polling will automatically start via useDepositPolling hook
-        }
-      } catch (error) {
-        console.error('Error restoring pending transaction:', error);
-      }
-    };
-
-    restorePendingTransaction();
-  }, [user?.id, pendingTransaction]);
 
   // Global error handler for unhandled promise rejections
   useEffect(() => {
@@ -545,7 +511,11 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     };
   }, []);
 
-  // Periodic status checking for orders and pending payments
+  // Periodic status checking for orders and pending payments (only when active orders or pending deposits exist)
+  const hasActiveRecentOrder = (recentOrders || []).some(o =>
+    ['pending', 'processing', 'in progress'].includes(String(o.status || '').toLowerCase())
+  );
+
   useEffect(() => {
     if (!user?.id) return;
 
@@ -555,18 +525,20 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         return;
       }
 
-      console.log('Periodic status check...');
-      // fetchRecentOrders now uses optimized batch checking internally
-      fetchRecentOrders().catch((error) => {
-        console.error('Error in periodic order status check:', error);
-      });
-      verifyPendingPayments().catch((error) => {
-        console.error('Error in periodic payment verification:', error);
-      });
-    }, 300000); // Check every 5 minutes (increased from 3 minutes, optimized with last_status_check)
+      if (hasActiveRecentOrder) {
+        fetchRecentOrders().catch((error) => {
+          console.error('Error in periodic order status check:', error);
+        });
+      }
+      if (hasPendingDepositsRef.current || pendingTransaction) {
+        verifyPendingPayments().catch((error) => {
+          console.error('Error in periodic payment verification:', error);
+        });
+      }
+    }, 300000); // Check every 5 minutes when active
 
     return () => clearInterval(interval);
-  }, [user?.id, fetchRecentOrders, verifyPendingPayments]);
+  }, [user?.id, hasActiveRecentOrder, pendingTransaction, fetchRecentOrders, verifyPendingPayments]);
 
   // Pre-select service if navigated from Services page
   useEffect(() => {
@@ -649,8 +621,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     console.log('Payment success callback received:', { reference, pendingTransactionId: pendingTransaction?.id });
 
     try {
-      const authResult = await supabase.auth.getUser();
-      const authUser = authResult?.data?.user;
+      const authResult = await supabase.auth.getSession();
+      const authUser = authResult?.data?.session?.user;
       if (!authUser) {
         throw new Error('Not authenticated');
       }
@@ -1478,7 +1450,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     console.log('Payment cancelled or failed:', { transactionId });
 
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
       if (!authUser) {
         console.error('Not authenticated when cancelling payment');
         setPendingTransaction(null);
@@ -1627,7 +1600,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
           }
 
           // Get auth user for metadata
-          const { data: { user: authUser } } = await supabase.auth.getUser();
+          const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
           if (!authUser) {
             throw new Error('Not authenticated');
           }
@@ -1875,7 +1849,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     setLoading(true);
     setUploadingProof(true);
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
       if (!authUser) throw new Error('Not authenticated');
 
       // Get user's full name for reference
@@ -1971,7 +1946,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
     setLoading(true);
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
       if (!authUser) {
         toast.error('Session expired or account suspended. Please log in again.');
         if (onLogout) onLogout();
@@ -2046,7 +2022,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
     setLoading(true);
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
       if (!authUser) {
         toast.error('Session expired or account suspended. Please log in again.');
         if (onLogout) onLogout();
@@ -2097,7 +2074,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
   // Helper function to check if a phone number + channel is already verified
   const checkMoolreVerification = useCallback(async (phoneNumber, channel) => {
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
       if (!authUser) {
         console.log('checkMoolreVerification: No auth user');
         return false;
@@ -2170,7 +2148,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
   // Helper function to store verified phone number + channel
   const storeMoolreVerification = useCallback(async (phoneNumber, channel) => {
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
       if (!authUser) {
         console.error('Not authenticated, cannot store verification');
         return false;
@@ -2229,7 +2208,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     setLoading(true);
     let transaction = null;
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
       if (!authUser) throw new Error('Not authenticated');
 
       // Get user email
@@ -2511,7 +2491,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       setLoading(true);
 
       try {
-        const { data: { user: authUser } } = await supabase.auth.getUser();
+        const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
         if (!authUser) throw new Error('Not authenticated');
 
         // Resubmit with OTP code
@@ -2817,7 +2798,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     setLoading(true);
     let transaction = null;
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
       if (!authUser) throw new Error('Not authenticated');
 
       // Phone number already validated above, use it
@@ -3063,7 +3045,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
     setLoading(true);
     try {
-      const { data: { user: authUser } } = await supabase.auth.getUser();
+      const { data: { session: currentSession } } = await supabase.auth.getSession();
+      const authUser = currentSession?.user;
       if (!authUser) throw new Error('Not authenticated');
 
       // First, verify profile exists (required for foreign key)

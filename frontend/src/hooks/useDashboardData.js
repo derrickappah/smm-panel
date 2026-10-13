@@ -12,14 +12,32 @@ const fetchServices = async () => {
   let userRole = 'user';
 
   if (authUser) {
-    const { data: profile } = await supabase
-      .from('profiles')
-      .select('role')
-      .eq('id', authUser.id)
-      .single();
+    const cacheKey = `user_presence_profile_${authUser.id}`;
+    let cachedRole = null;
+    try {
+      const cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
+      if (cached?.role) cachedRole = cached.role;
+    } catch {
+      // Ignore storage errors
+    }
 
-    if (profile) {
-      userRole = profile.role || 'user';
+    if (cachedRole) {
+      userRole = cachedRole;
+    } else {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('role, name')
+        .eq('id', authUser.id)
+        .single();
+
+      if (profile) {
+        userRole = profile.role || 'user';
+        try {
+          sessionStorage.setItem(cacheKey, JSON.stringify({ name: profile.name || 'User', role: userRole }));
+        } catch {
+          // Ignore storage errors
+        }
+      }
     }
   }
 
@@ -94,7 +112,7 @@ const fetchRecentOrders = async () => {
     const [ordersRes, comboRes] = await Promise.all([
       supabase
         .from('orders')
-        .select('id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, component_provider_order_ids, created_at, completed_at, refund_status, total_cost, last_status_check, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, is_combo), order_refunds(amount, type, remains)', { count: 'exact' })
+        .select('id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, component_provider_order_ids, created_at, completed_at, refund_status, total_cost, last_status_check, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, is_combo), order_refunds(amount, type, remains)')
         .eq('user_id', authUser.id)
         .order('created_at', { ascending: false })
         .limit(5),
@@ -225,7 +243,7 @@ const fetchRecentOrders = async () => {
 
 // Removed redundant fetchTotalOrderCount function
 
-// Fetch all pending orders for the current user
+// Fetch all pending/active orders for the current user
 const fetchAllPendingOrders = async () => {
   console.log('fetchAllPendingOrders called');
   const authUser = await getCurrentUser();
@@ -237,10 +255,9 @@ const fetchAllPendingOrders = async () => {
   console.log('Fetching orders from database for user:', authUser.id);
   const { data, error } = await supabase
     .from('orders')
-    .select('id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, created_at, completed_at, refund_status, total_cost, last_status_check, promotion_packages(name, platform, service_type)')
+    .select('id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id, created_at, completed_at, refund_status, total_cost, last_status_check, promotion_packages(name, platform, service_type)')
     .eq('user_id', authUser.id)
-    .neq('status', 'completed')
-    .neq('status', 'refunded')
+    .in('status', ['pending', 'processing', 'in progress'])
     .order('created_at', { ascending: false });
 
   if (error) {

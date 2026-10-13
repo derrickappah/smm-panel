@@ -201,7 +201,7 @@ export function useRewardStats() {
                 averageDeposit: averageDeposit
             };
         },
-        staleTime: 0, // 1 minute
+        staleTime: 60 * 1000, // 1 minute
     });
 }
 
