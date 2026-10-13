@@ -89,7 +89,7 @@ export default async function handler(req, res) {
     // Fetch transaction and balance in a single joined query
     const { data: transaction, error: transactionError } = await serviceClient
       .from('transactions')
-      .select('id, status, amount, user_id, type, deposit_method, moolre_reference, moolre_status, created_at, profiles(balance)')
+      .select('id, status, amount, user_id, type, deposit_method, moolre_reference, moolre_status, created_at, profiles!transactions_user_id_fkey(balance)')
       .eq('id', transactionId)
       .single();
 

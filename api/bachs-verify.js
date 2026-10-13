@@ -25,7 +25,7 @@ export default async function handler(req, res) {
     const supabase = getServiceRoleClient();
 
     // 1. Locate the transaction in the database
-    let query = supabase.from('transactions').select('*, profiles(balance)');
+    let query = supabase.from('transactions').select('*, profiles!transactions_user_id_fkey(balance)');
     if (checkout_id) {
       query = query.eq('bachs_checkout_id', checkout_id);
     } else if (reference) {
@@ -64,7 +64,7 @@ export default async function handler(req, res) {
 
         const { data: latestTx } = await supabase
           .from('transactions')
-          .select('id, status, amount, user_id, profiles(balance)')
+          .select('id, status, amount, user_id, profiles!transactions_user_id_fkey(balance)')
           .eq('id', transaction.id)
           .maybeSingle();
 
