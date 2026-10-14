@@ -19,7 +19,7 @@ const fetchPromotionPackages = async () => {
 const fetchEnabledPromotionPackages = async () => {
   const { data, error } = await supabase
     .from('promotion_packages')
-    .select('id, name, description, platform, service_type, price, quantity, is_combo, combo_packages, display_order, badge, features')
+    .select('id, name, description, platform, service_type, price, quantity, is_combo, combo_package_ids, url_type, video_url, display_order, created_at')
     .eq('enabled', true)
     .order('display_order', { ascending: true })
     .order('created_at', { ascending: false });
@@ -59,6 +59,7 @@ export const usePromotionPackages = (options = {}) => {
     staleTime: 5 * 60 * 1000, // 5 minutes
     gcTime: 15 * 60 * 1000, // 15 minutes
     placeholderData: (previousData) => previousData,
+    retry: 1,
   });
 };
 

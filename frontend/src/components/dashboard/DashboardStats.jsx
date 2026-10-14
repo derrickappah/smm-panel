@@ -10,7 +10,7 @@ const DashboardStats = React.memo(({ user, orderCount }) => {
             <Wallet className="w-5 h-5 sm:w-6 sm:h-6 text-green-600" />
           </div>
           <h3 data-testid="user-balance" className="text-xl sm:text-2xl lg:text-3xl font-bold text-gray-900">
-            ₵{user.balance.toFixed(2)}
+            ₵{(Number(user?.balance) || 0).toFixed(2)}
           </h3>
         </div>
         <p className="text-xs sm:text-sm font-medium text-gray-600">Current Balance</p>

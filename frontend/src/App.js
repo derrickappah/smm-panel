@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense } from "react";
+import { useState, useEffect, lazy, Suspense, useCallback } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
@@ -65,8 +65,21 @@ const ConditionalWhatsAppButton = () => {
 };
 
 function App() {
-  const [user, setUser] = useState(null);
-  const [loading, setLoading] = useState(true);
+  const [user, setUser] = useState(() => {
+    try {
+      const cached = sessionStorage.getItem('boostup_cached_user_profile');
+      return cached ? JSON.parse(cached) : null;
+    } catch {
+      return null;
+    }
+  });
+  const [loading, setLoading] = useState(() => {
+    try {
+      return !sessionStorage.getItem('boostup_cached_user_profile');
+    } catch {
+      return true;
+    }
+  });
 
   useEffect(() => {
     // Pre-fetch payment settings as early as possible
@@ -155,7 +168,7 @@ function App() {
     };
   }, []);
 
-  const loadUserProfile = async (userId) => {
+  const loadUserProfile = useCallback(async (userId) => {
     if (!userId) return;
     
     console.log(`[PROFILE] Loading profile for: ${userId}`);
@@ -168,13 +181,15 @@ function App() {
 
       if (error) {
         console.error("[PROFILE] Error loading profile:", error.message || error);
-        // Important: If profile fails to load, we still need to stop the loading state
-        // and decide what to do. For now we leave user as null.
         setUser(null);
+        try {
+          sessionStorage.removeItem('boostup_cached_user_profile');
+        } catch {}
       } else if (profile) {
         console.log(`[PROFILE] Profile loaded successfully for ${profile.email} (Role: ${profile.role})`);
         setUser(profile);
         try {
+          sessionStorage.setItem('boostup_cached_user_profile', JSON.stringify(profile));
           sessionStorage.setItem(
             `user_presence_profile_${userId}`,
             JSON.stringify({ name: profile.name || 'User', role: profile.role || 'user' })
@@ -185,6 +200,9 @@ function App() {
       } else {
         console.warn("[PROFILE] No profile found for user ID");
         setUser(null);
+        try {
+          sessionStorage.removeItem('boostup_cached_user_profile');
+        } catch {}
       }
     } catch (error) {
       console.error("[PROFILE] Exception in loadUserProfile:", error);
@@ -192,25 +210,28 @@ function App() {
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
 
-  const refreshUser = async () => {
+  const refreshUser = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user) {
       await loadUserProfile(session.user.id);
     }
-  };
+  }, [loadUserProfile]);
 
-  const logout = async (isManualOrEvent) => {
+  const logout = useCallback(async (isManualOrEvent) => {
     const isManual = isManualOrEvent === true || (isManualOrEvent && (isManualOrEvent.target || isManualOrEvent.nativeEvent || isManualOrEvent.preventDefault));
     if (isManual) {
       console.log('User initiated manual logout, performing signOut...');
       await supabase.auth.signOut();
       setUser(null);
+      try {
+        sessionStorage.removeItem('boostup_cached_user_profile');
+      } catch {}
     } else {
       console.warn('Programmatic/automatic logout request blocked to keep session active.');
     }
-  };
+  }, []);
 
   if (loading) {
     return <PageLoader />;

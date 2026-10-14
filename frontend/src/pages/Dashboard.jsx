@@ -40,7 +40,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     fetchRecentOrders, 
     checkAllPendingOrdersStatus 
   } = useDashboardData();
-  const { data: promotionPackages = [] } = usePromotionPackages();
+  const { data: promotionPackages = [], isLoading: isPromoLoading } = usePromotionPackages();
   const {
     depositMethod,
     setDepositMethod,
@@ -463,13 +463,18 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     }
   }, [onUpdateUser]);
 
+  const hasVerifiedPendingPaymentsRef = useRef(false);
+
   useEffect(() => {
     // React Query automatically fetches services and recentOrders on mount.
-    // verifyPendingPayments also restores any <2h pending deposit transaction in a single query.
-    verifyPendingPayments().catch((error) => {
-      console.error('Error verifying pending payments:', error);
-    });
-  }, [verifyPendingPayments]);
+    // verifyPendingPayments also restores any <2h pending deposit transaction in a single query on mount.
+    if (!hasVerifiedPendingPaymentsRef.current && user?.id) {
+      hasVerifiedPendingPaymentsRef.current = true;
+      verifyPendingPayments().catch((error) => {
+        console.error('Error verifying pending payments:', error);
+      });
+    }
+  }, [user?.id, verifyPendingPayments]);
 
   // Global error handler for unhandled promise rejections
   useEffect(() => {
@@ -3248,7 +3253,11 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         </div> */}
 
         {/* Promotion Packages Section */}
-        {promotionPackages.length > 0 && (
+        {isPromoLoading ? (
+          <div className="w-full mb-6 sm:mb-8">
+            <div className="h-44 w-full bg-white border-2 border-purple-100 rounded-2xl animate-pulse" />
+          </div>
+        ) : promotionPackages.length > 0 ? (
           <div className="mb-6 sm:mb-8">
             <PromotionBanner
               packages={promotionPackages}
@@ -3271,7 +3280,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
               user={displayUser}
             />
           </div>
-        )}
+        ) : null}
 
         {/* Stats Cards */}
         <DashboardStats user={displayUser} orderCount={totalOrderCount} />
