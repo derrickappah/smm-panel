@@ -57,9 +57,9 @@ export default async function handler(req, res) {
         ] = await Promise.all([
             supabase.from('dev_monitoring_summary').select('*').maybeSingle(),
             supabase.from('stuck_orders_monitor').select('*').limit(10),
-            supabase.from('system_events').select('*').order('created_at', { ascending: false }).limit(10),
+            supabase.from('system_events').select('id, event_type, severity, description, metadata, created_at').order('created_at', { ascending: false }).limit(10),
             supabase.from('system_events').select('*', { count: 'exact', head: true }).eq('event_type', 'provider_submission_failure').gte('created_at', new Date(Date.now() - 30 * 60000).toISOString()),
-            supabase.from('ledger_balance_verification').select('*').neq('discrepancy', 0).order('discrepancy', { ascending: false }).limit(100),
+            supabase.from('ledger_balance_verification').select('user_id, current_balance, calculated_balance, discrepancy').neq('discrepancy', 0).order('discrepancy', { ascending: false }).limit(50),
             supabase.from('security_ghost_orders').select('*', { count: 'exact', head: true }).eq('is_resolved', false),
             supabase.from('security_suspicious_activity').select('*', { count: 'exact', head: true }).eq('is_resolved', false)
         ]);

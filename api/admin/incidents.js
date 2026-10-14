@@ -45,7 +45,7 @@ export default async function handler(req, res) {
             // 1. Prepare incident query
             let query = supabase
                 .from('production_incidents')
-                .select('*')
+                .select('id, incident_code, type, severity, component, last_detected, first_detected, occurrence_count, last_error, status, resolved_at, resolution_notes')
                 .order('last_detected', { ascending: false })
                 .limit(50);
 

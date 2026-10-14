@@ -15,7 +15,7 @@ import { useDebounce } from '@/hooks/useDebounce';
 const fetchAllKBArticles = async () => {
   const { data, error } = await supabase
     .from('knowledge_base_articles')
-    .select('*')
+    .select('id, title, content, category, tags, views, published, helpful_count, not_helpful_count, created_at, updated_at')
     .order('created_at', { ascending: false });
 
   if (error) throw error;

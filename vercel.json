@@ -9,11 +9,11 @@
   ],
   "functions": {
     "api/cron/sync-orders.js": {
-      "memory": 512,
+      "memory": 256,
       "maxDuration": 60
     },
     "api/admin/provider-balances.js": {
-      "memory": 512,
+      "memory": 256,
       "maxDuration": 25
     },
     "api/auth/*.js": {

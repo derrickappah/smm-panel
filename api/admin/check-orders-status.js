@@ -93,7 +93,7 @@ export default async function handler(req, res) {
         // 2. Fetch orders from database
         const { data: orders, error: fetchError } = await supabase
             .from('orders')
-            .select('*')
+            .select('id, status, last_status_check, quantity, total_cost, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id')
             .in('id', orderIds.slice(0, 50)); // Limit to 50 at a time for safety
 
         if (fetchError) throw fetchError;

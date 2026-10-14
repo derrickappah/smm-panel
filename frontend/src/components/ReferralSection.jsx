@@ -73,19 +73,21 @@ const ReferralSection = ({ user }) => {
               .maybeSingle(),
         supabase
           .from('referral_wallets')
-          .select('*')
+          .select('id, balance, total_earned')
           .eq('user_id', user.id)
           .maybeSingle(),
         supabase
           .from('referrals')
-          .select('*, profiles:referee_id(name, email, created_at)')
+          .select('id, bonus_awarded, created_at, profiles:referee_id(name)')
           .eq('referrer_id', user.id)
-          .order('created_at', { ascending: false }),
+          .order('created_at', { ascending: false })
+          .limit(50),
         supabase
           .from('referral_transactions')
-          .select('*')
+          .select('id, amount, type, status, created_at')
           .eq('user_id', user.id)
           .order('created_at', { ascending: false })
+          .limit(50)
       ]);
 
       if (profileRes.data?.referral_code) {

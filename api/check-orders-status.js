@@ -162,7 +162,7 @@ export default async function handler(req, res) {
         // 2. Fetch orders from database (restricted by client permissions)
         const { data: rawOrders, error: fetchError } = await dbClient
             .from('orders')
-            .select('*')
+            .select('id, user_id, status, last_status_check, quantity, total_cost, component_provider_order_ids, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id')
             .in('id', orderIds.slice(0, 100)); // Increased limit to 100
 
         if (fetchError) throw fetchError;

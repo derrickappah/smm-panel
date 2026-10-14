@@ -25,7 +25,7 @@ const fetchUpdates = async () => {
 const fetchAllUpdates = async () => {
   const { data, error } = await supabase
     .from('updates')
-    .select('*')
+    .select('id, title, content, type, priority, published, created_at, updated_at')
     .order('created_at', { ascending: false });
 
   if (error) {

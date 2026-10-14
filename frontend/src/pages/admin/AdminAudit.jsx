@@ -93,10 +93,10 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
         queryFn: async () => {
             const { data, error } = await supabase
                 .from('ledger_balance_verification')
-                .select('*')
+                .select('user_id, user_email, current_balance, calculated_balance, discrepancy, total_deposits, total_spent')
                 .neq('discrepancy', 0)
                 .order('discrepancy', { ascending: false })
-                .limit(500);
+                .limit(200);
             if (error) return [];
             return data || [];
         },
@@ -106,7 +106,11 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
     const { data: balanceLogs = [], isLoading: isLoadingBalanceLogs, refetch: refetchBalanceLogs } = useQuery({
         queryKey: ['admin', 'audit-balance-logs'],
         queryFn: async () => {
-            const { data, error } = await supabase.from('balance_audit_log').select('*').order('created_at', { ascending: false }).limit(100);
+            const { data, error } = await supabase
+                .from('balance_audit_log')
+                .select('id, created_at, user_id, change_type, previous_balance, new_balance, amount_changed, reason')
+                .order('created_at', { ascending: false })
+                .limit(100);
             if (error) return [];
             return data || [];
         },
@@ -117,7 +121,11 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
     const { data: suspiciousActivities = [], isLoading: isLoadingSuspicious, refetch: refetchSuspicious } = useQuery({
         queryKey: ['admin', 'audit-suspicious-activity'],
         queryFn: async () => {
-            const { data, error } = await supabase.from('security_suspicious_activity').select('*').order('detected_at', { ascending: false }).limit(100);
+            const { data, error } = await supabase
+                .from('security_suspicious_activity')
+                .select('id, activity_type, link, event_count, severity, detected_at, is_resolved')
+                .order('detected_at', { ascending: false })
+                .limit(100);
             if (error) return [];
             return data || [];
         },
@@ -127,7 +135,11 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
     const { data: ghostOrders = [], isLoading: isLoadingGhosts, refetch: refetchGhosts } = useQuery({
         queryKey: ['admin', 'audit-ghost-orders'],
         queryFn: async () => {
-            const { data, error } = await supabase.from('security_ghost_orders').select('*').order('detected_at', { ascending: false }).limit(100);
+            const { data, error } = await supabase
+                .from('security_ghost_orders')
+                .select('id, provider_order_id, provider_name, link, charge, status, detected_at, is_resolved')
+                .order('detected_at', { ascending: false })
+                .limit(100);
             if (error) return [];
             return data || [];
         },

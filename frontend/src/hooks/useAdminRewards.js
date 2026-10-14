@@ -39,7 +39,7 @@ export function useAdminRewardClaims(filters = {}) {
                 query = query.eq('user_id', filters.userId);
             }
 
-            const { data, error } = await query;
+            const { data, error } = await query.limit(filters.limit || 100);
 
             if (error) throw error;
             return data;
@@ -55,7 +55,7 @@ export function useRewardSettings() {
         queryFn: async () => {
             const { data, error } = await supabase
                 .from('reward_settings')
-                .select('*')
+                .select('id, daily_deposit_limit, likes_amount, views_amount, updated_at')
                 .single();
 
             if (error) throw error;
@@ -97,7 +97,7 @@ export function useRewardTiers() {
         queryFn: async () => {
             const { data, error } = await supabase
                 .from('reward_tiers')
-                .select('*')
+                .select('id, name, required_amount, reward_likes, reward_views, position')
                 .order('position', { ascending: true });
 
             if (error) throw error;
@@ -157,10 +157,12 @@ export function useRewardStats() {
         queryFn: async () => {
             const today = new Date().toISOString().split('T')[0];
             const weekAgo = new Date(Date.now() - 7 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
+            const monthAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString().split('T')[0];
 
             const { data: allClaims, error } = await supabase
                 .from('daily_reward_claims')
-                .select('user_id, deposit_total, claim_date');
+                .select('user_id, deposit_total, claim_date')
+                .gte('claim_date', monthAgo);
 
             if (error) throw error;
 
@@ -184,7 +186,7 @@ export function useRewardStats() {
                 averageDeposit: rows.length > 0 ? depositSum / rows.length : 0
             };
         },
-        staleTime: 2 * 60 * 1000, // 2 minutes
+        staleTime: 5 * 60 * 1000, // 5 minutes
     });
 }
 

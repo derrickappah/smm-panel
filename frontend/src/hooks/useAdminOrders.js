@@ -16,8 +16,8 @@ const checkSMMGenStatusesInBackground = async (ordersToCheck) => {
 
   // Use the optimized batch utility
   const result = await checkOrdersStatusBatch(ordersToCheck, {
-    concurrency: 10,
-    minIntervalMinutes: 5,
+    concurrency: 5,
+    minIntervalMinutes: 15,
     onStatusUpdate: (orderId, newStatus, oldStatus) => {
       // Invalidate queries to refresh UI with updated status
       queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] });

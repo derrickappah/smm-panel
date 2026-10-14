@@ -56,7 +56,7 @@ const executeUserSearchServerAction = async ({ searchTerm, roleFilter }) => {
   const pattern = `%${trimmed}%`;
   const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(trimmed);
 
-  let query = supabase.from('profiles').select('*').order('created_at', { ascending: false }).limit(50);
+  let query = supabase.from('profiles').select('id, name, email, role, balance, phone_number, referral_code, is_banned, created_at, updated_at').order('created_at', { ascending: false }).limit(50);
   if (roleFilter && roleFilter !== 'all') {
     query = query.eq('role', roleFilter);
   }

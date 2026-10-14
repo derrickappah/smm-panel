@@ -30,7 +30,7 @@ export default async function handler(req, res) {
     // 1. Process delayed pending child orders that are now due for dispatch
     const { data: pendingChilds } = await supabase
       .from('combo_child_orders')
-      .select('*')
+      .select('id, parent_order_id, provider, provider_service_id, fixed_quantity, scheduled_at, status')
       .eq('status', 'pending')
       .lte('scheduled_at', nowIso)
       .limit(50);
@@ -107,7 +107,7 @@ export default async function handler(req, res) {
     // 2. Sync status for child orders in 'processing' state
     const { data: processingChilds } = await supabase
       .from('combo_child_orders')
-      .select('*')
+      .select('id, parent_order_id, provider, provider_order_id, status')
       .eq('status', 'processing')
       .not('provider_order_id', 'is', null)
       .limit(50);

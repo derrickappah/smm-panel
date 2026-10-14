@@ -43,11 +43,12 @@ export const config = {
   matcher: [
     /*
      * Match all request paths except:
+     * - API routes (/api/...) - handlers run directly as serverless functions, avoiding double-invocation edge middleware overhead
      * - static bundle files (/static/...)
      * - common assets (.js, .css, .ico, .png, .jpg, .svg, .woff2, etc.)
      * - service worker and manifest
      */
-    '/((?!static/|favicon\\.ico|manifest\\.json|sw\\.js|robots\\.txt|sitemap\\.xml|.*\\.(?:jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js)).*)',
+    '/((?!api/|static/|favicon\\.ico|manifest\\.json|sw\\.js|robots\\.txt|sitemap\\.xml|.*\\.(?:jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js)).*)',
   ],
 };
 

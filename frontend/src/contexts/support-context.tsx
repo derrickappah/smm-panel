@@ -109,7 +109,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     try {
       const { data, error } = await supabase
         .from('conversations')
-        .select('*')
+        .select('id, user_id, status, subject, assigned_to, priority, created_at, updated_at, last_message_at')
         .eq('user_id', userRole.userId)
         .maybeSingle(); // Use maybeSingle since there should only be one conversation
 
@@ -312,7 +312,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       // Get the user's single conversation (should only be 0 or 1)
       const { data: existing, error: existingError } = await supabase
         .from('conversations')
-        .select('*')
+        .select('id, user_id, status, subject, assigned_to, priority, created_at, updated_at, last_message_at')
         .eq('user_id', userRole.userId)
         .maybeSingle();
 
@@ -388,7 +388,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
           // Race condition: conversation was created by another request, fetch it
           const { data: raceConv, error: raceError } = await supabase
             .from('conversations')
-            .select('*')
+            .select('id, user_id, status, subject, assigned_to, priority, created_at, updated_at, last_message_at')
             .eq('user_id', userRole.userId)
             .maybeSingle();
 
@@ -466,7 +466,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     try {
       let query = supabase
         .from('messages')
-        .select('*')
+        .select('id, conversation_id, ticket_id, sender_id, sender_role, content, attachment_url, attachment_type, read_at, created_at, is_drop_issue')
         .order('created_at', { ascending: false })
         .limit(51);
 
@@ -509,7 +509,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       let query = supabase
         .from('messages')
-        .select('*')
+        .select('id, conversation_id, ticket_id, sender_id, sender_role, content, attachment_url, attachment_type, read_at, created_at, is_drop_issue')
         .lt('created_at', oldestMessage.created_at)
         .order('created_at', { ascending: false })
         .limit(51);
@@ -685,7 +685,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       // Reload ticket to get updated status
       const { data: updatedTicket } = await supabase
         .from('tickets')
-        .select('*')
+        .select('id, user_id, category, subcategory, order_id, status, created_at, updated_at, last_message_at')
         .eq('id', currentTicket.id)
         .single();
 
@@ -876,7 +876,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     if (!conversation) {
       const { data, error } = await supabase
         .from('conversations')
-        .select('*')
+        .select('id, user_id, status, subject, assigned_to, priority, created_at, updated_at, last_message_at')
         .eq('id', conversationId)
         .maybeSingle();
       if (data && !error) {
@@ -1087,7 +1087,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     try {
       const { data, error } = await supabase
         .from('admin_notes')
-        .select('*')
+        .select('id, conversation_id, admin_id, note, created_at, updated_at')
         .eq('conversation_id', conversationId)
         .order('created_at', { ascending: false });
 
@@ -1128,7 +1128,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     try {
       const { data, error } = await supabase
         .from('tickets')
-        .select('*')
+        .select('id, user_id, category, subcategory, order_id, status, created_at, updated_at, last_message_at')
         .eq('user_id', userRole.userId)
         .order('last_message_at', { ascending: false });
 
@@ -1345,7 +1345,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     try {
       const { data, error } = await supabase
         .from('messages')
-        .select('*')
+        .select('id, conversation_id, ticket_id, sender_id, sender_role, content, attachment_url, attachment_type, read_at, created_at, is_drop_issue')
         .eq('ticket_id', ticketId)
         .order('created_at', { ascending: false })
         .limit(51);

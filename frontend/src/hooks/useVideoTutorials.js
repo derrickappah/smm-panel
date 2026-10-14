@@ -25,7 +25,7 @@ const fetchVideoTutorials = async () => {
 const fetchAllVideoTutorials = async () => {
   const { data, error } = await supabase
     .from('video_tutorials')
-    .select('*')
+    .select('id, title, description, video_url, thumbnail_url, category, duration, "order", views, published, created_at, updated_at')
     .order('order', { ascending: true });
 
   if (error) {
