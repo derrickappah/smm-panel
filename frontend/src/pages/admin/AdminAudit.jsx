@@ -38,12 +38,12 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
             const [{ data: activityLogs, error: actErr }, { data: sysEvents, error: sysErr }] = await Promise.all([
                 supabase
                     .from('activity_logs')
-                    .select('*')
+                    .select('id, created_at, action_type, description, severity, user_id, metadata')
                     .order('created_at', { ascending: false })
                     .limit(300),
                 supabase
                     .from('system_events')
-                    .select('*')
+                    .select('id, created_at, event_type, description, severity, metadata, source')
                     .order('created_at', { ascending: false })
                     .limit(300)
             ]);
@@ -63,17 +63,20 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
                 source: 'activity_logs'
             }));
 
-            const normalizedSys = (sysEvents || []).map(s => ({
-                id: `sys_${s.id}`,
-                created_at: s.created_at,
-                event_name: s.event_type || 'SYSTEM_EVENT',
-                description: s.description || (typeof s.details === 'string' ? s.details : s.details?.description || ''),
-                severity: s.severity || 'info',
-                user_id: s.details?.user_id || s.details?.userId || null,
-                ip_address: s.details?.ip_address || s.details?.ip || null,
-                details: typeof s.details === 'object' ? s.details : { raw: s.details },
-                source: 'system_events'
-            }));
+            const normalizedSys = (sysEvents || []).map(s => {
+                const meta = s.metadata || (typeof s.details === 'object' ? s.details : {});
+                return {
+                    id: `sys_${s.id}`,
+                    created_at: s.created_at,
+                    event_name: s.event_type || 'SYSTEM_EVENT',
+                    description: s.description || (typeof s.details === 'string' ? s.details : meta?.description || ''),
+                    severity: s.severity || 'info',
+                    user_id: meta?.user_id || meta?.userId || null,
+                    ip_address: meta?.ip_address || meta?.ip || null,
+                    details: meta,
+                    source: 'system_events'
+                };
+            });
 
             return [...normalizedAct, ...normalizedSys].sort((a, b) => 
                 new Date(b.created_at).getTime() - new Date(a.created_at).getTime()
@@ -153,15 +156,16 @@ const AdminAudit = memo(({ onRefresh, refreshing = false }) => {
             .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'system_events' }, (payload) => {
                 const s = payload.new;
                 if (!s) return;
+                const meta = s.metadata || (typeof s.details === 'object' ? s.details : {});
                 const item = {
                     id: `sys_${s.id}`,
                     created_at: s.created_at,
                     event_name: s.event_type || 'SYSTEM_EVENT',
-                    description: s.description || (typeof s.details === 'string' ? s.details : s.details?.description || ''),
+                    description: s.description || (typeof s.details === 'string' ? s.details : meta?.description || ''),
                     severity: s.severity || 'info',
-                    user_id: s.details?.user_id || s.details?.userId || null,
-                    ip_address: s.details?.ip_address || s.details?.ip || null,
-                    details: typeof s.details === 'object' ? s.details : { raw: s.details },
+                    user_id: meta?.user_id || meta?.userId || null,
+                    ip_address: meta?.ip_address || meta?.ip || null,
+                    details: meta,
                     source: 'system_events'
                 };
                 queryClient.setQueryData(['admin', 'audit-logged-events'], (old = []) => [item, ...old].slice(0, 600));
