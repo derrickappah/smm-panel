@@ -360,14 +360,37 @@ export default async function handler(req, res) {
     // Validate comments if present
     const commentsString = comments ? String(comments).trim() : null;
 
-    // 1b. Rate Limit Check (Defensive)
-    const { count: recentOrderCount } = await supabase
-      .from('orders')
-      .select('*', { count: 'exact', head: true })
-      .eq('user_id', user.id)
-      .gte('created_at', new Date(Date.now() - 60000).toISOString());
+    // 1b. Rate Limit Check (Defensive) - Redis-first with DB fallback
+    let isRateLimited = false;
+    let recentOrderCount = 0;
+    if (redis) {
+      try {
+        const orderRateKey = `smm:ratelimit:orders:${user.id}`;
+        recentOrderCount = await redis.incr(orderRateKey);
+        if (recentOrderCount === 1) {
+          await redis.expire(orderRateKey, 60);
+        }
+        if (recentOrderCount > 10) {
+          isRateLimited = true;
+        }
+      } catch (redisErr) {
+        // Fall back to database query if Redis operation fails
+      }
+    }
 
-    if (recentOrderCount > 10) {
+    if (!redis || (!isRateLimited && recentOrderCount === 0)) {
+      const { count } = await supabase
+        .from('orders')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', user.id)
+        .gte('created_at', new Date(Date.now() - 60000).toISOString());
+      recentOrderCount = count || 0;
+      if (recentOrderCount > 10) {
+        isRateLimited = true;
+      }
+    }
+
+    if (isRateLimited) {
       await supabase.rpc('log_system_event', {
         p_type: 'rate_limit_exceeded',
         p_severity: 'warning',
