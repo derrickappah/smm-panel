@@ -20,11 +20,11 @@ export const getSupportMetrics = async (
     
     let query = supabase
       .from('conversations')
-      .select('created_at, priority, assigned_to', { count: 'exact' })
+      .select('created_at, priority, assigned_to')
       .order('created_at', { ascending: true });
     let messagesQuery = supabase
       .from('messages')
-      .select('created_at', { count: 'exact' })
+      .select('created_at')
       .order('created_at', { ascending: true });
 
     if (startDate) {

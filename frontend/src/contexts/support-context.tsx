@@ -147,9 +147,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       const limit = CONVERSATIONS_PAGE_SIZE;
 
       // Load conversations with pagination
+      const selectOptions = offset === 0 ? { count: 'exact' } : undefined;
       const { data, error, count } = await supabase
         .from('conversations')
-        .select('*', { count: 'exact' })
+        .select('*', selectOptions)
         .order('last_message_at', { ascending: false })
         .range(offset, offset + limit - 1);
 
@@ -1162,9 +1163,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       const offset = reset ? 0 : ticketsOffsetRef.current;
       const limit = TICKETS_PAGE_SIZE;
 
+      const selectOptions = offset === 0 ? { count: 'exact' } : undefined;
       const { data, error, count } = await supabase
         .from('tickets')
-        .select('*', { count: 'exact' })
+        .select('*', selectOptions)
         .order('last_message_at', { ascending: false })
         .range(offset, offset + limit - 1);
 
