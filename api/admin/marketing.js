@@ -7,6 +7,7 @@
 
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
+import { getCached, setCached } from '../utils/redisClient.js';
 import zlib from 'zlib';
 
 // Canonical Segment Definitions
@@ -137,10 +138,28 @@ export default async function handler(req, res) {
     // ACTION: OVERVIEW STATS
     // -------------------------------------------------------------------------
     if (action === 'overview') {
+      const cacheKey = 'smm:cache:marketing:overview';
+      if (!req.query?.refresh && !req.body?.refresh) {
+        try {
+          const cached = await getCached(cacheKey);
+          if (cached) {
+            return res.status(200).json({
+              success: true,
+              overview: cached,
+              segments: CANONICAL_SEGMENTS,
+              from_cache: true
+            });
+          }
+        } catch (cacheErr) {
+          // Ignore cache read failures
+        }
+      }
+
       // Attempt RPC call
       const { data: rpcData, error: rpcError } = await serviceClient.rpc('tg_get_marketing_overview');
 
       if (!rpcError && rpcData) {
+        await setCached(cacheKey, rpcData, 300).catch(() => {});
         return res.status(200).json({
           success: true,
           overview: rpcData,

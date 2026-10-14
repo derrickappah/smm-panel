@@ -191,7 +191,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
           ? supabase.from('profiles').select('id, name, email').in('id', userIds)
           : Promise.resolve({ data: null }),
         userRole?.userId && conversationIds.length > 0
-          ? supabase.from('messages').select('*').in('conversation_id', conversationIds).order('created_at', { ascending: false })
+          ? supabase.from('messages').select('id, conversation_id, sender_id, sender_role, content, is_drop_issue, read_at, created_at').in('conversation_id', conversationIds).order('created_at', { ascending: false })
           : Promise.resolve({ data: null })
       ]);
 
@@ -1746,9 +1746,18 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
             return;
           }
 
+          // For DELETE events, remove the user from in-memory state directly without querying DB
+          if (payload.eventType === 'DELETE') {
+            const deletedUserId = oldRec?.user_id;
+            if (deletedUserId) {
+              setTypingIndicators((prev) => prev.filter((item) => item.user_id !== deletedUserId));
+              return;
+            }
+          }
+
           const { data } = await supabase
             .from('typing_indicators')
-            .select('*')
+            .select('id, user_id, conversation_id, is_typing, updated_at')
             .eq('conversation_id', currentConv.id)
             .eq('is_typing', true)
             .neq('user_id', userRole.userId);

@@ -42,11 +42,9 @@ export const useAdminDeposits = (options = {}) => {
         },
         (payload) => {
           console.log('[useAdminDeposits] Realtime event received:', payload.eventType);
-          // Invalidate admin deposits, stats, and users to trigger a fresh background fetch
+          // Invalidate only deposits-related queries to avoid cascading refetch storms across the entire admin dashboard
           queryClient.invalidateQueries({ queryKey: ['admin', 'deposits'] });
           queryClient.invalidateQueries({ queryKey: ['admin', 'high-deposits-stats'] });
-          queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
-          queryClient.invalidateQueries({ queryKey: ['admin', 'users'] });
         }
       )
       .subscribe((status) => {
@@ -287,7 +285,9 @@ export const useAdminHighDepositStats = (options = {}) => {
       };
     },
     enabled: queryEnabled,
-    staleTime: 60 * 1000,
+    staleTime: 3 * 60 * 1000, // 3 minutes - realtime invalidates when new deposit arrives
+    gcTime: 10 * 60 * 1000,
+    refetchOnWindowFocus: false,
   });
 };;
 
