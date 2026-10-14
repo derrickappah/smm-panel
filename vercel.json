@@ -12,6 +12,34 @@
       "memory": 512,
       "maxDuration": 60
     },
+    "api/admin/provider-balances.js": {
+      "memory": 512,
+      "maxDuration": 25
+    },
+    "api/auth/*.js": {
+      "memory": 128,
+      "maxDuration": 10
+    },
+    "api/monitoring/*.js": {
+      "memory": 128,
+      "maxDuration": 10
+    },
+    "api/health/*.js": {
+      "memory": 128,
+      "maxDuration": 10
+    },
+    "api/check-transaction-status.js": {
+      "memory": 128,
+      "maxDuration": 10
+    },
+    "api/reject-*.js": {
+      "memory": 128,
+      "maxDuration": 10
+    },
+    "api/generate-sitemap.js": {
+      "memory": 128,
+      "maxDuration": 15
+    },
     "api/*.js": {
       "memory": 256,
       "maxDuration": 15
@@ -90,7 +118,7 @@
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "no-cache, no-store, max-age=0, must-revalidate"
+          "value": "public, max-age=0, s-maxage=60, stale-while-revalidate=86400"
         },
         {
           "key": "Pragma",

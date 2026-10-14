@@ -424,7 +424,7 @@ export const useDashboardData = () => {
       const cooldownKey = `dashboard_pending_check_${authUser.id}`;
       try {
         const lastCheck = Number(sessionStorage.getItem(cooldownKey) || 0);
-        if (lastCheck && Date.now() - lastCheck < 5 * 60 * 1000) {
+        if (lastCheck && Date.now() - lastCheck < 10 * 60 * 1000) {
           return;
         }
         sessionStorage.setItem(cooldownKey, String(Date.now()));
@@ -439,7 +439,7 @@ export const useDashboardData = () => {
 
       const result = await checkOrdersStatusBatch(pendingOrders, {
         concurrency: 5,
-        minIntervalMinutes: 5
+        minIntervalMinutes: 10
       });
 
       if (result.updated > 0 && qc) {
