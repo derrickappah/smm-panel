@@ -77,6 +77,8 @@ export default function UserPresenceTracker() {
   const channelRef = useRef(null);
   const basePayloadRef = useRef(null);
   const isSubscribedRef = useRef(false);
+  const lastTrackedTimeRef = useRef(0);
+  const debounceTimerRef = useRef(null);
 
   // 1. Establish presence channel once on mount
   useEffect(() => {
@@ -170,10 +172,13 @@ export default function UserPresenceTracker() {
       channel.subscribe(async (status) => {
         if (status === 'SUBSCRIBED' && active) {
           isSubscribedRef.current = true;
+          lastTrackedTimeRef.current = Date.now();
           await channel.track({
             ...basePayloadRef.current,
             current_page: window.location.pathname,
             last_active: new Date().toISOString()
+          }).catch((err) => {
+            console.warn('[Presence Tracker] Initial track error:', err?.message);
           });
         }
       });
@@ -184,21 +189,52 @@ export default function UserPresenceTracker() {
     return () => {
       active = false;
       isSubscribedRef.current = false;
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
       if (channel) {
         supabase.removeChannel(channel);
       }
     };
   }, []);
 
-  // 2. Lightweight in-place track update on route change (no DB queries or channel teardown)
+  // 2. Throttled/Debounced track update on route change (protects against ClientPresenceRateLimitReached)
+  // Supabase Realtime limits presence updates to max 5 calls per 30 seconds per channel.
   useEffect(() => {
-    if (isSubscribedRef.current && channelRef.current && basePayloadRef.current) {
+    if (!isSubscribedRef.current || !channelRef.current || !basePayloadRef.current) return;
+
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+    }
+
+    const MIN_INTERVAL_MS = 7000; // 7s cooldown ensures <= 4 calls per 30s
+    const elapsed = Date.now() - lastTrackedTimeRef.current;
+
+    const executeTrack = () => {
+      if (!isSubscribedRef.current || !channelRef.current || !basePayloadRef.current) return;
+      lastTrackedTimeRef.current = Date.now();
       channelRef.current.track({
         ...basePayloadRef.current,
         current_page: location.pathname,
         last_active: new Date().toISOString()
-      }).catch(() => {});
+      }).catch((err) => {
+        console.warn('[Presence Tracker] Route track error:', err?.message);
+      });
+    };
+
+    if (elapsed >= MIN_INTERVAL_MS) {
+      // Allow a short 500ms debounce to batch any rapid consecutive redirects
+      debounceTimerRef.current = setTimeout(executeTrack, 500);
+    } else {
+      // Delay until remaining cooldown expires
+      debounceTimerRef.current = setTimeout(executeTrack, MIN_INTERVAL_MS - elapsed);
     }
+
+    return () => {
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+      }
+    };
   }, [location.pathname]);
 
   return null;
