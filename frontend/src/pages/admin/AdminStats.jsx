@@ -168,6 +168,23 @@ const AdminStats = memo(({
 
       {/* Enhanced Stats Cards */}
       <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 lg:grid-cols-6 xl:grid-cols-8 gap-2 sm:gap-3 md:gap-4">
+        {/* Active Users Today / Selected Date */}
+        <div 
+          className="bg-white border border-gray-200 rounded-lg p-2 sm:p-3 md:p-4 shadow-sm hover:shadow-md active:scale-95 transition-all duration-200 cursor-pointer touch-manipulation min-h-[80px] sm:min-h-[100px]" 
+          onClick={() => handleSectionClick('users')}
+        >
+          <div className="flex items-center justify-between mb-1 sm:mb-2">
+            <div className="w-7 h-7 sm:w-8 sm:h-8 bg-emerald-100 rounded-lg flex items-center justify-center">
+              <Activity className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-600" />
+            </div>
+            <span className="text-sm sm:text-base md:text-lg font-bold text-gray-900">
+              <AnimatedNumber value={statsWithPaymentMethods.active_users_today || 0} previousValue={previousStats?.active_users_today} />
+            </span>
+          </div>
+          <p className="text-[10px] sm:text-xs font-medium text-gray-600">Active Users {isToday ? 'Today' : `(${shortDateLabel})`}</p>
+          <p className="text-[9px] sm:text-[10px] text-gray-500 mt-0.5">Active</p>
+        </div>
+
         {/* Users Today / Selected Date */}
         <div 
           className="bg-white border border-gray-200 rounded-lg p-2 sm:p-3 md:p-4 shadow-sm hover:shadow-md active:scale-95 transition-all duration-200 cursor-pointer touch-manipulation min-h-[80px] sm:min-h-[100px]" 
@@ -181,7 +198,7 @@ const AdminStats = memo(({
               <AnimatedNumber value={statsWithPaymentMethods.users_today || 0} previousValue={previousStats?.users_today} />
             </span>
           </div>
-          <p className="text-[10px] sm:text-xs font-medium text-gray-600">Users {isToday ? 'Today' : `(${shortDateLabel})`}</p>
+          <p className="text-[10px] sm:text-xs font-medium text-gray-600">New Users {isToday ? 'Today' : `(${shortDateLabel})`}</p>
           <p className="text-[9px] sm:text-[10px] text-gray-500 mt-0.5">{statsWithPaymentMethods.all_time_users || statsWithPaymentMethods.total_users || 0} Total</p>
         </div>
 

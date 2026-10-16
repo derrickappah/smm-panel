@@ -10,7 +10,7 @@ import {
   MessageSquare, UserPlus, RefreshCw, BarChart3, Menu, X, LayoutDashboard, Tag,
   ChevronLeft, ChevronRight, FileText, Server, HelpCircle, CreditCard, Scale, Bell, Video,
   Gift, Settings, Layers, Search, Download, ShieldAlert, ShieldCheck, Sliders, Clock,
-  TrendingUp, Activity, Target
+  TrendingUp, Activity, Target, PackageSearch
 } from 'lucide-react';
 import { useReferralStats } from '@/hooks/useAdminReferrals';
 import { usePaymentMethods } from '@/hooks/usePaymentMethods';
@@ -28,6 +28,7 @@ const AdminUserExport = lazy(() => import('@/pages/admin/AdminUserExport'));
 const AdminUserTransactionsSearch = lazy(() => import('@/pages/admin/AdminUserTransactionsSearch'));
 const AdminOrders = lazy(() => import('@/pages/admin/AdminOrders'));
 const AdminOrderSearch = lazy(() => import('@/pages/admin/AdminOrderSearch'));
+const AdminServiceOrders = lazy(() => import('@/pages/admin/AdminServiceOrders'));
 const AdminDeposits = lazy(() => import('@/pages/admin/AdminDeposits'));
 const AdminHighDeposits = lazy(() => import('@/pages/admin/AdminHighDeposits'));
 const AdminTransactions = lazy(() => import('@/pages/admin/AdminTransactions'));
@@ -100,6 +101,8 @@ const AdminDashboard = memo(({ user, onLogout }) => {
         'order-search': 'order-search',
         'orders/search': 'order-search',
         'services': 'services',
+        'service-orders': 'service-orders',
+        'services/orders': 'service-orders',
         'combo-builder': 'combo-builder',
         'promotion-packages': 'promotion-packages',
         'payment-methods': 'payment-methods',
@@ -333,6 +336,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     orders: 'Orders',
     'order-search': 'Search',
     services: 'Services',
+    'service-orders': 'Service Orders',
     'combo-builder': 'Combo Service Builder',
     'promotion-packages': 'Promotion Packages',
     'payment-methods': 'Payment Methods',
@@ -380,6 +384,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     { id: 'orders', label: 'Orders', icon: ShoppingCart },
     { id: 'order-search', label: 'Search', icon: Search },
     { id: 'services', label: 'Services', icon: Package },
+    { id: 'service-orders', label: 'Service Orders', icon: PackageSearch },
     { id: 'combo-builder', label: 'Combo Builder', icon: Layers },
     { id: 'promotion-packages', label: 'Promotion Packages', icon: Tag },
     { id: 'payment-methods', label: 'Payment Methods', icon: Wallet },
@@ -792,6 +797,13 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                 <TabsContent value="services" className="lg:mt-0 w-full max-w-full">
                   <Suspense fallback={<ComponentLoader />}>
                     <AdminServices />
+                  </Suspense>
+                </TabsContent>
+
+                {/* Service Orders Section */}
+                <TabsContent value="service-orders" className="lg:mt-0 w-full max-w-full">
+                  <Suspense fallback={<ComponentLoader />}>
+                    <AdminServiceOrders />
                   </Suspense>
                 </TabsContent>
 
