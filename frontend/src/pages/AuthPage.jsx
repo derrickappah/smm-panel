@@ -720,25 +720,28 @@ const AuthPage = () => {
               </div>
             </div>
 
-            {/* YouTube Embed - autoplays on load, opens on click */}
+            {/* YouTube Preview Link - opens video on click */}
             <a
               href="https://youtu.be/QopnbFUUvdM?si=Y1k_Xlc7OvLrvyqX"
               target="_blank"
               rel="noopener noreferrer"
-              className="relative block rounded-lg overflow-hidden shadow-sm border border-gray-200 group cursor-pointer"
+              className="relative block rounded-lg overflow-hidden shadow-sm border border-gray-200 group cursor-pointer bg-black"
               style={{ width: 70, height: 40 }}
+              title="Watch BoostUp GH Demo"
             >
-              {/* Overlay to catch clicks and show subtle hover effect */}
-              <div className="absolute inset-0 z-10 bg-black/0 group-hover:bg-black/10 transition-colors duration-200" />
-              <iframe
-                src="https://www.youtube.com/embed/QopnbFUUvdM?autoplay=1&mute=1&loop=1&playlist=QopnbFUUvdM&controls=0&modestbranding=1&rel=0"
-                width="70"
-                height="40"
-                allow="autoplay; encrypted-media"
-                allowFullScreen
-                title="BoostUp GH Demo"
-                style={{ display: 'block', border: 'none', pointerEvents: 'none' }}
+              <img
+                src="https://img.youtube.com/vi/QopnbFUUvdM/mqdefault.jpg"
+                alt="BoostUp GH Demo"
+                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                loading="lazy"
               />
+              <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
+                <div className="w-5 h-5 rounded-full bg-red-600/90 flex items-center justify-center shadow-sm">
+                  <svg className="w-2.5 h-2.5 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                    <path d="M8 5v14l11-7z" />
+                  </svg>
+                </div>
+              </div>
             </a>
           </div>
         </div>
