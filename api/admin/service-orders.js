@@ -136,7 +136,7 @@ export default async function handler(req, res) {
       const [servicesRes, packagesRes] = await Promise.all([
         supabase
           .from('services')
-          .select('id, name, platform, service_type, enabled, price_per_k, is_combo')
+          .select('id, name, platform, service_type, enabled, rate, is_combo')
           .ilike('name', searchPattern)
           .order('name', { ascending: true })
           .limit(20),

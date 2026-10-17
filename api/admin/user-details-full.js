@@ -59,7 +59,7 @@ export default async function handler(req, res) {
       supabase.from('profiles').select('*').eq('id', userId).single(),
       supabase.from('orders').select('id, link, quantity, total_cost, status, smmgen_order_id, jbsmmpanel_order_id, created_at, services(name)').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
       supabase.from('transactions').select('id, amount, type, status, description, created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
-      supabase.from('tickets').select('id, subject, status, priority, created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(10),
+      supabase.from('tickets').select('id, category, subcategory, order_id, status, created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(10),
       supabase.from('banned_users').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('referral_wallets').select('*').eq('user_id', userId).maybeSingle(),
       supabase.from('user_devices').select('id, user_id, device_id_hash, first_seen_at, last_seen_at, is_banned, banned_at, ban_reason, user_agent, ip_address, created_at').eq('user_id', userId).order('last_seen_at', { ascending: false }).limit(10)
