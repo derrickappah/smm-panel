@@ -8,7 +8,7 @@ import OrderErrorModal from '@/components/admin/OrderErrorModal';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, RefreshCw, Filter, AlertCircle, RotateCcw, Tag, CheckCircle2, AlertTriangle, Bug, Gift } from 'lucide-react';
+import { Search, RefreshCw, Filter, AlertCircle, RotateCcw, Tag, CheckCircle2, AlertTriangle, Bug, Gift, Copy, Check, ExternalLink } from 'lucide-react';
 import { processManualRefund } from '@/lib/refunds';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
@@ -32,11 +32,20 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
   const [page, setPage] = useState(1);
   const [isCheckingStatus, setIsCheckingStatus] = useState(false);
   const [hasAutoChecked, setHasAutoChecked] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(null);
   const autoCheckTimerRef = useRef(null);
 
   const debouncedSearch = useDebounce(searchTerm, 150);
 
   const queryClient = useQueryClient();
+
+  const handleCopyLink = useCallback((link) => {
+    if (!link) return;
+    navigator.clipboard.writeText(link);
+    setCopiedLink(link);
+    toast.success('Copied link to clipboard');
+    setTimeout(() => setCopiedLink(null), 2000);
+  }, []);
 
   // Reset page to 1 when filters change (but not on initial render)
   useEffect(() => {
@@ -782,10 +791,20 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
         <div className="col-span-1">
           <p className="text-sm font-semibold text-gray-900">₵{order.total_cost?.toFixed(2) || '0.00'}</p>
         </div>
-        <div className="col-span-2">
-          <a href={order.link} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-600 hover:underline break-all">
+        <div className="col-span-2 flex items-center gap-1.5">
+          <a href={order.link} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-600 hover:underline break-all truncate">
             {order.link}
           </a>
+          {order.link && (
+            <button
+              type="button"
+              onClick={() => handleCopyLink(order.link)}
+              className="text-gray-400 hover:text-indigo-600 flex-shrink-0 p-1"
+              title="Copy link"
+            >
+              {copiedLink === order.link ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+            </button>
+          )}
         </div>
         <div className="col-span-1">
           <div className="flex flex-col gap-2 w-full">
@@ -1502,11 +1521,48 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
               )}
             </div>
           </div>
-          <div>
-            <p className="text-xs text-gray-500">Link</p>
-            <a href={order.link} target="_blank" rel="noopener noreferrer" className="text-xs text-indigo-600 hover:underline break-all">
-              {order.link}
-            </a>
+          {/* Link on mobile */}
+          <div className="p-2.5 bg-gray-50 rounded-lg border border-gray-200/80 space-y-1">
+            <div className="flex items-center justify-between">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-gray-500">Link / Target</span>
+              {order.link && (
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => handleCopyLink(order.link)}
+                    className="inline-flex items-center gap-1 text-[11px] font-medium text-indigo-600 hover:text-indigo-800 bg-white px-2 py-0.5 rounded border border-indigo-200 active:scale-95 transition-transform"
+                  >
+                    {copiedLink === order.link ? (
+                      <>
+                        <Check className="w-3 h-3 text-emerald-600" />
+                        <span className="text-emerald-700 font-semibold">Copied!</span>
+                      </>
+                    ) : (
+                      <>
+                        <Copy className="w-3 h-3" />
+                        <span>Copy Link</span>
+                      </>
+                    )}
+                  </button>
+                  <a
+                    href={order.link.startsWith('http') ? order.link : `https://${order.link}`}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-1 text-gray-500 hover:text-indigo-600 rounded bg-white border border-gray-200 active:scale-95"
+                    title="Open link in new tab"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                  </a>
+                </div>
+              )}
+            </div>
+            {order.link ? (
+              <p className="text-xs font-mono text-gray-800 break-all select-all">
+                {order.link}
+              </p>
+            ) : (
+              <p className="text-xs text-gray-400 italic">No link provided</p>
+            )}
           </div>
           <div>
             <p className="text-xs text-gray-500">Created</p>
