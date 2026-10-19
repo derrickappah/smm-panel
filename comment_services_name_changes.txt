@@ -1,0 +1,37 @@
+COMMENT RELATED SERVICES - NAME CHANGE AUDIT REPORT
+===================================================
+
+1. SERVICE ID: 3dd8e37c-2fb4-4306-b2e9-8ca883e5beda
+- Historical Name (in orders): Tiktok comment  - | ENGLISH I Instant Start - comment has no guarantee on drops
+- Changed To (current name):   Tiktok ᴄᴏᴍᴍᴇɴᴛꜱ 🇬🇭 real ghana people  and doesnt drop - comes with free likes and views - tiktok comment
+- Details: Rate was originally GH₵ 35.00, changed to GH₵ 10.00. Rebranded to Ghana comment bundle.
+
+2. SERVICE ID: a3883478-cc6f-4058-a88d-4118ddda09db
+- Historical Name (in orders): Tiktok Comment  - Custom - Real Custom Comment  🇬🇭
+- Changed To (current name):   Tiktok ᴄᴏᴍᴍᴇɴᴛꜱ - permanent real people from Ghana 🇬🇭 it comes with likes, views and some saves and 10 Ghana 🇬🇭 tiktok comment
+- Details: Renamed from custom comments to the 10 Ghana comments + likes + saves package.
+
+3. SERVICE ID: 4fea625c-6284-49f6-a809-20fb23217957
+- Historical Name (in orders): Tiktok comment - HQ - instant ❤️
+- Changed To (current name):   Tiktok ᴄᴏᴍᴍᴇɴᴛꜱ - permanent real people from Ghana 🇬🇭 it comes with likes, views and some saves and 10 Ghana 🇬🇭 comments
+- Details: Renamed to Ghana comments bundle; internal service_type in DB remained 'likes'.
+
+4. SERVICE ID: 6a08f792-5668-4548-a1f5-04b48a517e64 (Multi-stage rename)
+- Historical Names:
+  * Sept 18 - Sept 27, 2026: Tiktok Likes Permanent ❤️ - (Current Drop: 0%) - very slow...
+  * Oct 3 - Oct 4, 2026:     TikTok Likes + Views - only likes working now so buy this...
+  * Oct 10 - Oct 11, 2026:   TikTok Likes  - only likes working now so buy this...
+- Changed To on Oct 15, 2026: Tiktok Ghana 🇬🇭 permanet ᴄᴏᴍᴍᴇɴᴛꜱ + ʟɪᴋᴇꜱ + ꜱᴀᴠᴇꜱ - ɴᴏᴛᴇ ᴛʜᴀᴛ ᴛʜᴇꜱᴇ ᴀᴄᴄᴏᴜɴᴛꜱ ᴀʀᴇ ʀᴇᴀʟ ɢʜᴀɴᴀɪᴀɴ ᴘᴇᴏᴘʟᴇ 🇬🇭 tiktok comment
+- Details: Reused for multiple promotions before being repurposed into Ghanaian comments + likes + saves on Oct 15, 2026.
+
+5. SERVICE ID: 29e8a7fe-297b-4073-b031-3452180ca42c (Renamed from Comments to Followers)
+- Original Purpose:          TikTok Comments (Description still reads: "Tiktok comments use your vidoe link")
+- Changed To (current name): Tiktok followers drop cheap 🤯 fast new (service_type: followers)
+- Details: Converted from comment service to cheap followers without updating the original video comment description.
+
+6. OTHER COMMENT SERVICES KEPT UNCHANGED:
+- 9f29ed0b-02ff-40d1-8095-9408bd2660d5: Tiktok Comments~ Emoji ~HQ Profiles~ Max 10k/Day~  Working now 🚀 (Day 1 service, inactive)
+- 2e99b7d9-701c-470f-a23a-7a4a7f486075: Tiktok Comment | Custom | Real | Custom Comment | comment has no guarantee on drops (Custom comments, inactive)
+- be8808b1-7f82-43a0-b449-9b804da695f2: Facebook Custom Comment
+- fd059c7f-1a7a-457e-9c22-407eca4bc0cf: Facebook comment random - fast - drop unkown
+- b7ccf3ba-30fc-46e0-b5a2-a56f5c1eabb9: Instagram comment

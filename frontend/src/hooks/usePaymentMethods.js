@@ -14,7 +14,6 @@ export const DEFAULT_PAYMENT_ORDER = [
   'manual',
   'korapay_ghs',
   'korapay_ngn',
-  'korapay',
   'moolre'
 ];
 
@@ -65,9 +64,9 @@ export const isPaymentMethodEnabled = (method, paymentMethodSettings) => {
   if (method === 'paystack') return !!paymentMethodSettings.paystack_enabled;
   if (method === 'manual') return !!paymentMethodSettings.manual_enabled;
   if (method === 'hubtel') return !!paymentMethodSettings.hubtel_enabled;
-  if (method === 'korapay') return !!paymentMethodSettings.korapay_enabled || !!paymentMethodSettings.korapay_ghs_enabled || !!paymentMethodSettings.korapay_ngn_enabled;
-  if (method === 'korapay_ghs') return paymentMethodSettings.korapay_ghs_enabled !== undefined ? !!paymentMethodSettings.korapay_ghs_enabled : !!paymentMethodSettings.korapay_enabled;
-  if (method === 'korapay_ngn') return paymentMethodSettings.korapay_ngn_enabled !== undefined ? !!paymentMethodSettings.korapay_ngn_enabled : !!paymentMethodSettings.korapay_enabled;
+  if (method === 'korapay_ghs') return !!paymentMethodSettings.korapay_ghs_enabled;
+  if (method === 'korapay_ngn') return !!paymentMethodSettings.korapay_ngn_enabled;
+  if (method === 'korapay') return false; // deprecated in favor of korapay_ghs / korapay_ngn
   if (method === 'moolre') return !!paymentMethodSettings.moolre_enabled;
   if (method === 'moolre_web') return !!paymentMethodSettings.moolre_web_enabled;
   if (method === 'expresspay') return !!paymentMethodSettings.expresspay_enabled;

@@ -349,13 +349,13 @@ const DashboardDeposit = React.memo(({
                 </button>
               );
             }
-            if (method === 'korapay_ngn' || method === 'korapay') {
+            if (method === 'korapay_ngn') {
               return (
                 <button
-                  key={method}
+                  key="korapay_ngn"
                   type="button"
-                  onClick={() => setDepositMethod(method === 'korapay' ? 'korapay' : 'korapay_ngn')}
-                  className={getMethodTabClass(method)}
+                  onClick={() => setDepositMethod('korapay_ngn')}
+                  className={getMethodTabClass('korapay_ngn')}
                 >
                   <span>Korapay</span>
                   <span>🇳🇬 (Nigeria - NGN)</span>
