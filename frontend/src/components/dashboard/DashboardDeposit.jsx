@@ -60,7 +60,9 @@ const DashboardDeposit = React.memo(({
         case 'paystack': return !!paymentMethodSettings.paystack_enabled;
         case 'manual': return !!paymentMethodSettings.manual_enabled;
         case 'hubtel': return !!paymentMethodSettings.hubtel_enabled;
-        case 'korapay': return !!paymentMethodSettings.korapay_enabled;
+        case 'korapay': return !!paymentMethodSettings.korapay_enabled || !!paymentMethodSettings.korapay_ghs_enabled || !!paymentMethodSettings.korapay_ngn_enabled;
+        case 'korapay_ghs': return paymentMethodSettings.korapay_ghs_enabled !== undefined ? !!paymentMethodSettings.korapay_ghs_enabled : !!paymentMethodSettings.korapay_enabled;
+        case 'korapay_ngn': return paymentMethodSettings.korapay_ngn_enabled !== undefined ? !!paymentMethodSettings.korapay_ngn_enabled : !!paymentMethodSettings.korapay_enabled;
         case 'moolre': return !!paymentMethodSettings.moolre_enabled;
         default: return false;
       }
@@ -89,6 +91,8 @@ const DashboardDeposit = React.memo(({
     !paymentMethodSettings.manual_enabled &&
     !paymentMethodSettings.hubtel_enabled &&
     !paymentMethodSettings.korapay_enabled &&
+    !paymentMethodSettings.korapay_ghs_enabled &&
+    !paymentMethodSettings.korapay_ngn_enabled &&
     !paymentMethodSettings.moolre_enabled &&
     !paymentMethodSettings.moolre_web_enabled,
     [paymentMethodSettings]
@@ -114,6 +118,32 @@ const DashboardDeposit = React.memo(({
 
   // Countdown timer for payment confirmation (60 seconds)
   const [countdown, setCountdown] = useState(60);
+
+  // Live FX rate state for Korapay Nigeria
+  const [fxRate, setFxRate] = useState(115.0);
+  const [fxLoading, setFxLoading] = useState(false);
+
+  useEffect(() => {
+    let isMounted = true;
+    const fetchRate = async () => {
+      try {
+        setFxLoading(true);
+        const res = await fetch('/api/fx-rate');
+        if (res.ok) {
+          const json = await res.json();
+          if (json.success && json.data?.rateWithBuffer && isMounted) {
+            setFxRate(json.data.rateWithBuffer);
+          }
+        }
+      } catch (err) {
+        console.warn('Failed to fetch live FX rate:', err);
+      } finally {
+        if (isMounted) setFxLoading(false);
+      }
+    };
+    fetchRate();
+    return () => { isMounted = false; };
+  }, []);
 
   // Reset and start countdown when polling starts
   useEffect(() => {
@@ -306,16 +336,29 @@ const DashboardDeposit = React.memo(({
                 </button>
               );
             }
-            if (method === 'korapay') {
+            if (method === 'korapay_ghs') {
               return (
                 <button
-                  key="korapay"
+                  key="korapay_ghs"
                   type="button"
-                  onClick={() => setDepositMethod('korapay')}
-                  className={getMethodTabClass('korapay')}
+                  onClick={() => setDepositMethod('korapay_ghs')}
+                  className={getMethodTabClass('korapay_ghs')}
                 >
                   <span>Korapay</span>
-                  <span>(Nigeria)</span>
+                  <span>🇬🇭 (Ghana - GHS)</span>
+                </button>
+              );
+            }
+            if (method === 'korapay_ngn' || method === 'korapay') {
+              return (
+                <button
+                  key={method}
+                  type="button"
+                  onClick={() => setDepositMethod(method === 'korapay' ? 'korapay' : 'korapay_ngn')}
+                  className={getMethodTabClass(method)}
+                >
+                  <span>Korapay</span>
+                  <span>🇳🇬 (Nigeria - NGN)</span>
                 </button>
               );
             }
@@ -532,32 +575,95 @@ const DashboardDeposit = React.memo(({
             </p>
           </div>
         </form>
-      ) : depositMethod === 'korapay' && paymentMethodSettings.korapay_enabled ? (
+      ) : (depositMethod === 'korapay_ghs') ? (
         <form onSubmit={handleKorapayDeposit} className="space-y-4">
           <div>
-            <Label htmlFor="korapay-amount" className="text-sm font-medium text-gray-700 mb-2 block">Amount (NGN)</Label>
+            <Label htmlFor="korapay-ghs-amount" className="text-sm font-medium text-gray-700 mb-2 block">Amount (GH₵)</Label>
             <Input
-              id="korapay-amount"
+              id="korapay-ghs-amount"
               type="number"
               step="0.01"
               min="1"
-              placeholder="Enter the amount you sent"
+              placeholder="Enter amount in GH₵"
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
-            {renderChargedNotice('NGN')}
+            {renderChargedNotice('GH₵')}
           </div>
           <Button
             type="submit"
             disabled={loading || !depositAmount}
             className="w-full h-11 bg-indigo-600 hover:bg-indigo-700 text-white font-medium rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
           >
-            {loading ? 'Processing...' : 'Pay with Korapay (Nigeria)'}
+            {loading ? 'Processing...' : 'Pay with Korapay 🇬🇭 (Ghana - GHS)'}
           </Button>
           <p className="text-xs sm:text-sm text-gray-600 text-center">
-            Secure payment via Korapay. Funds are added instantly after successful payment.
+            Secure payment in GHS via Korapay (Cards & Mobile Money). Funds are credited instantly.
+          </p>
+          <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
+            <p className="text-xs sm:text-sm text-blue-800 text-center">
+              <span className="font-semibold">Having issues with deposits?</span>
+              <br />
+              <span className="mt-1 block">Text us on WhatsApp: </span>
+              <a
+                href={whatsappLink}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="font-semibold text-blue-600 hover:text-blue-800 underline focus:outline-none focus:ring-2 focus:blue-500 rounded"
+              >
+                {displayWhatsappNumber}
+              </a>
+            </p>
+          </div>
+        </form>
+      ) : (depositMethod === 'korapay_ngn' || depositMethod === 'korapay') ? (
+        <form onSubmit={handleKorapayDeposit} className="space-y-4">
+          <div>
+            <Label htmlFor="korapay-ngn-amount" className="text-sm font-medium text-gray-700 mb-2 block">Amount to deposit into Wallet (GH₵)</Label>
+            <Input
+              id="korapay-ngn-amount"
+              type="number"
+              step="0.01"
+              min="1"
+              placeholder="Enter desired wallet balance in GH₵"
+              value={depositAmount}
+              onChange={(e) => setDepositAmount(e.target.value)}
+              className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
+              required
+            />
+
+            {isValidAmount && (
+              <div className="mt-2 p-3 bg-emerald-50 border border-emerald-200 rounded-lg space-y-1">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs sm:text-sm font-medium text-emerald-900">Exchange Rate:</span>
+                  <span className="text-xs sm:text-sm font-semibold text-emerald-700">
+                    1 GH₵ = ₦{fxRate}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between border-t border-emerald-200 pt-1">
+                  <span className="text-xs sm:text-sm font-medium text-emerald-900">You will pay in Naira:</span>
+                  <span className="text-sm sm:text-base font-bold text-emerald-700">
+                    ₦ {Math.round(parsedAmount * fxRate).toLocaleString()}
+                  </span>
+                </div>
+                <div className="flex items-center justify-between text-xs text-emerald-600 pt-0.5">
+                  <span>Credited to wallet:</span>
+                  <span className="font-semibold">GH₵ {parsedAmount.toFixed(2)}</span>
+                </div>
+              </div>
+            )}
+          </div>
+          <Button
+            type="submit"
+            disabled={loading || !depositAmount}
+            className="w-full h-11 bg-emerald-600 hover:bg-emerald-700 text-white font-medium rounded-lg transition-colors duration-200 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:ring-offset-2 disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {loading ? 'Processing...' : `Pay with Korapay 🇳🇬 (${isValidAmount ? '₦' + Math.round(parsedAmount * fxRate).toLocaleString() : 'Nigeria - NGN'})`}
+          </Button>
+          <p className="text-xs sm:text-sm text-gray-600 text-center">
+            Pay with Nigerian Bank Transfer, USSD, or Card. Converted at real-time rate and credited to your GH₵ wallet.
           </p>
           <div className="mt-4 p-3 bg-blue-50 border border-blue-200 rounded-lg">
             <p className="text-xs sm:text-sm text-blue-800 text-center">

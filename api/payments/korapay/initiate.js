@@ -2,16 +2,15 @@ import { verifyAuth, getServiceRoleClient } from '../../utils/auth.js';
 import { logUserAction } from '../../utils/activityLogger.js';
 import { rateLimit } from '../../middleware/rateLimit.js';
 import { getConfig } from '../../utils/config.js';
+import { getGhsToNgnRate } from '../../utils/fxRates.js';
 
 import crypto from 'crypto';
 
 /**
  * KoraPay Checkout Redirect - Initiate Payment
- *
- * This endpoint initializes a KoraPay Checkout Redirect transaction.
- * The customer is redirected to a KoraPay-hosted payment page.
- *
- * Documentation: https://developers.korapay.com/docs/checkout-redirect
+ * Supports dual currency:
+ * 1. GHS (Ghana) - direct GHS charge
+ * 2. NGN (Nigeria) - converted dynamically from GHS to NGN with live rate + buffer
  */
 export default async function handler(req, res) {
     // Enable CORS
@@ -57,28 +56,40 @@ export default async function handler(req, res) {
                 message: authError.message
             });
         }
-        const { amount, description } = req.body;
+        const { amount, description, currency = 'GHS' } = req.body;
 
-        const totalAmount = parseFloat(amount);
-        if (isNaN(totalAmount) || totalAmount <= 0) {
+        const ghsAmount = parseFloat(amount);
+        if (isNaN(ghsAmount) || ghsAmount <= 0) {
             return res.status(400).json({ error: 'Invalid amount: must be a positive number' });
         }
 
         const supabase = getServiceRoleClient();
+        const isNgnPayment = currency.toUpperCase() === 'NGN';
 
-        // Check if Korapay is enabled in cached app_settings (verifyAuth already checked banned_users)
-        const [korapayEnabled, korapayMinDeposit] = await Promise.all([
+        // Check if Korapay is enabled in cached app_settings
+        const configKeyEnabled = isNgnPayment ? 'payment_method_korapay_ngn_enabled' : 'payment_method_korapay_ghs_enabled';
+        const configKeyMin = isNgnPayment ? 'payment_method_korapay_ngn_min_deposit' : 'payment_method_korapay_ghs_min_deposit';
+
+        const [specificEnabled, generalEnabled, specificMin, generalMin] = await Promise.all([
+            getConfig(configKeyEnabled),
             getConfig('payment_method_korapay_enabled'),
+            getConfig(configKeyMin),
             getConfig('payment_method_korapay_min_deposit')
         ]);
 
-        if (korapayEnabled === 'false') {
-            return res.status(400).json({ error: "Payment method 'korapay' is currently disabled. Please choose another payment method." });
+        const isEnabled = specificEnabled !== null && specificEnabled !== undefined
+            ? specificEnabled !== 'false'
+            : (generalEnabled !== 'false');
+
+        if (!isEnabled) {
+            return res.status(400).json({
+                error: `Korapay (${isNgnPayment ? 'Nigeria' : 'Ghana'}) is currently disabled. Please choose another payment method.`
+            });
         }
 
-        const minDeposit = parseFloat(korapayMinDeposit) || 1;
-        if (totalAmount < minDeposit) {
-            return res.status(400).json({ error: `Minimum deposit amount for Korapay is ₵${minDeposit}` });
+        const minDeposit = parseFloat(specificMin || generalMin) || 1;
+        if (ghsAmount < minDeposit) {
+            return res.status(400).json({ error: `Minimum deposit amount is ₵${minDeposit}` });
         }
 
         // 2. Check KoraPay credentials
@@ -91,16 +102,38 @@ export default async function handler(req, res) {
         // Generate unique reference — must fit varchar(32): "KORA_" (5) + 27 hex chars = 32
         const reference = `KORA_${crypto.randomUUID().replace(/-/g, '').substring(0, 27)}`;
 
+        // Calculate charge amount and FX conversion if NGN
+        let chargeCurrency = 'GHS';
+        let chargeAmount = ghsAmount;
+        let fxMetadata = null;
+
+        if (isNgnPayment) {
+            chargeCurrency = 'NGN';
+            const fxInfo = await getGhsToNgnRate();
+            const rate = fxInfo.rateWithBuffer;
+            // Round to nearest whole Naira
+            chargeAmount = Math.round(ghsAmount * rate);
+            fxMetadata = {
+                rate,
+                raw_rate: fxInfo.rawRate,
+                buffer: fxInfo.bufferPercent,
+                charged_amount: chargeAmount,
+                charged_currency: 'NGN'
+            };
+        }
+
         // 4. Insert transaction into database as 'pending'
+        // Always store 'amount' as ghsAmount so user balance is credited in GHS!
         const { data: transaction, error: insertError } = await supabase
             .from('transactions')
             .insert({
                 user_id: user.id,
-                amount: totalAmount,
+                amount: ghsAmount,
                 type: 'deposit',
                 status: 'pending',
-                deposit_method: 'korapay',
+                deposit_method: isNgnPayment ? 'korapay_ngn' : 'korapay_ghs',
                 client_reference: reference,
+                raw_status_check: fxMetadata ? { fx: fxMetadata } : null,
                 updated_at: new Date().toISOString()
             })
             .select()
@@ -124,17 +157,14 @@ export default async function handler(req, res) {
         const customerEmail = profile?.email || user.email || '';
         const customerName = profile?.name || '';
 
-        const currency = req.body.currency || 'NGN';
-
         const korapayPayload = {
-            amount: totalAmount,
-            currency: currency,
+            amount: chargeAmount,
+            currency: chargeCurrency,
             reference: reference,
-            narration: description || 'Wallet Deposit',
+            narration: description || `Wallet Deposit (${isNgnPayment ? 'Nigeria' : 'Ghana'})`,
             notification_url: `${baseUrl}/api/payments/korapay/webhook`,
             redirect_url: `${baseUrl}/payment/success?provider=korapay`,
             merchant_bears_cost: true,
-            channels: ['bank_transfer', 'card', 'pay_with_bank', 'mobile_money', 'nqr'],
             customer: {
                 email: customerEmail,
                 name: customerName || 'Customer'

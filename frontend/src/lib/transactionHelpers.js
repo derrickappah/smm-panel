@@ -127,7 +127,9 @@ export const autoClassifyTransaction = async (context) => {
   if (paymentMethod || paymentReference) {
     const methodMap = {
       'paystack': 'Paystack',
-      'korapay': 'Korapay (Nigeria)',
+      'korapay': 'Korapay',
+      'korapay_ghs': 'Korapay (Ghana)',
+      'korapay_ngn': 'Korapay (Nigeria)',
       'moolre': 'Moolre',
       'moolre_web': 'Moolre Web',
       'hubtel': 'Hubtel/MoMo',

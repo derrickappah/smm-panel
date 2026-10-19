@@ -141,7 +141,10 @@ export default async function handler(req, res) {
 
         // 6. Update transaction and atomic balance crediting if successful
         if (isSuccessful) {
-            const creditAmount = gatewayAmount > 0 ? gatewayAmount : parseFloat(transaction.amount);
+            // For NGN deposits, gatewayAmount is in NGN, but user balance MUST be credited in GHS (transaction.amount)
+            const isNgn = transaction.deposit_method === 'korapay_ngn' || chargeData.currency === 'NGN';
+            const creditAmount = isNgn ? parseFloat(transaction.amount) : (gatewayAmount > 0 ? gatewayAmount : parseFloat(transaction.amount));
+
             const { data: result, error: rpcError } = await supabase.rpc('approve_deposit_transaction_universal_v2', {
                 p_transaction_id: transaction.id,
                 p_payment_method: 'korapay',

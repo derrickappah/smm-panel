@@ -539,6 +539,16 @@ const AdminSettings = memo(() => {
         description = 'Enable/disable Korapay payment method';
         stateKey = 'korapay_enabled';
         displayName = 'Korapay';
+      } else if (method === 'korapay_ghs') {
+        settingKey = 'payment_method_korapay_ghs_enabled';
+        description = 'Enable/disable Korapay Ghana (GHS) payment method';
+        stateKey = 'korapay_ghs_enabled';
+        displayName = 'Korapay Ghana (GHS)';
+      } else if (method === 'korapay_ngn') {
+        settingKey = 'payment_method_korapay_ngn_enabled';
+        description = 'Enable/disable Korapay Nigeria (NGN) payment method';
+        stateKey = 'korapay_ngn_enabled';
+        displayName = 'Korapay Nigeria (NGN)';
       } else if (method === 'moolre') {
         settingKey = 'payment_method_moolre_enabled';
         description = 'Enable/disable Moolre payment method';
@@ -654,6 +664,16 @@ const AdminSettings = memo(() => {
         description = 'Minimum deposit amount for Korapay payment method';
         stateKey = 'korapay_min';
         displayName = 'Korapay';
+      } else if (method === 'korapay_ghs') {
+        settingKey = 'payment_method_korapay_ghs_min_deposit';
+        description = 'Minimum deposit amount for Korapay Ghana payment method';
+        stateKey = 'korapay_ghs_min';
+        displayName = 'Korapay Ghana (GHS)';
+      } else if (method === 'korapay_ngn') {
+        settingKey = 'payment_method_korapay_ngn_min_deposit';
+        description = 'Minimum deposit amount for Korapay Nigeria payment method';
+        stateKey = 'korapay_ngn_min';
+        displayName = 'Korapay Nigeria (NGN)';
       } else if (method === 'moolre') {
         settingKey = 'payment_method_moolre_min_deposit';
         description = 'Minimum deposit amount for Moolre payment method';
@@ -1104,13 +1124,22 @@ const AdminSettings = memo(() => {
       min: minDepositSettings.manual_min
     },
     {
-      id: 'korapay',
-      name: 'Korapay (Nigeria)',
-      description: 'Korapay payment gateway (Nigeria / NGN)',
+      id: 'korapay_ghs',
+      name: 'Korapay 🇬🇭 (Ghana - GHS)',
+      description: 'Korapay payment gateway for Ghana (Cards & Mobile Money / GHS)',
+      icon: Globe,
+      color: 'bg-indigo-100 text-indigo-600',
+      enabled: paymentMethodSettings.korapay_ghs_enabled !== undefined ? paymentMethodSettings.korapay_ghs_enabled : paymentMethodSettings.korapay_enabled,
+      min: minDepositSettings.korapay_ghs_min || minDepositSettings.korapay_min
+    },
+    {
+      id: 'korapay_ngn',
+      name: 'Korapay 🇳🇬 (Nigeria - NGN)',
+      description: 'Korapay payment gateway for Nigeria (Bank Transfer & Cards / NGN)',
       icon: Globe,
       color: 'bg-green-100 text-green-600',
-      enabled: paymentMethodSettings.korapay_enabled,
-      min: minDepositSettings.korapay_min
+      enabled: paymentMethodSettings.korapay_ngn_enabled !== undefined ? paymentMethodSettings.korapay_ngn_enabled : paymentMethodSettings.korapay_enabled,
+      min: minDepositSettings.korapay_ngn_min || minDepositSettings.korapay_min
     },
     {
       id: 'moolre',

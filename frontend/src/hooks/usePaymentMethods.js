@@ -12,6 +12,8 @@ export const DEFAULT_PAYMENT_ORDER = [
   'hubtel',
   'paystack',
   'manual',
+  'korapay_ghs',
+  'korapay_ngn',
   'korapay',
   'moolre'
 ];
@@ -23,6 +25,8 @@ export const DEFAULT_PAYMENT_SETTINGS = {
     manual_enabled: false,
     hubtel_enabled: false,
     korapay_enabled: false,
+    korapay_ghs_enabled: false,
+    korapay_ngn_enabled: false,
     moolre_enabled: false,
     moolre_web_enabled: true, // Enable by default for immediate UI
     expresspay_enabled: true,
@@ -34,6 +38,8 @@ export const DEFAULT_PAYMENT_SETTINGS = {
     manual_min: 10,
     hubtel_min: 1,
     korapay_min: 1,
+    korapay_ghs_min: 1,
+    korapay_ngn_min: 1,
     moolre_min: 1,
     moolre_web_min: 1,
     expresspay_min: 1,
@@ -59,7 +65,9 @@ export const isPaymentMethodEnabled = (method, paymentMethodSettings) => {
   if (method === 'paystack') return !!paymentMethodSettings.paystack_enabled;
   if (method === 'manual') return !!paymentMethodSettings.manual_enabled;
   if (method === 'hubtel') return !!paymentMethodSettings.hubtel_enabled;
-  if (method === 'korapay') return !!paymentMethodSettings.korapay_enabled;
+  if (method === 'korapay') return !!paymentMethodSettings.korapay_enabled || !!paymentMethodSettings.korapay_ghs_enabled || !!paymentMethodSettings.korapay_ngn_enabled;
+  if (method === 'korapay_ghs') return paymentMethodSettings.korapay_ghs_enabled !== undefined ? !!paymentMethodSettings.korapay_ghs_enabled : !!paymentMethodSettings.korapay_enabled;
+  if (method === 'korapay_ngn') return paymentMethodSettings.korapay_ngn_enabled !== undefined ? !!paymentMethodSettings.korapay_ngn_enabled : !!paymentMethodSettings.korapay_enabled;
   if (method === 'moolre') return !!paymentMethodSettings.moolre_enabled;
   if (method === 'moolre_web') return !!paymentMethodSettings.moolre_web_enabled;
   if (method === 'expresspay') return !!paymentMethodSettings.expresspay_enabled;
@@ -90,6 +98,8 @@ export const fetchPaymentSettingsFn = async () => {
       'payment_method_manual_enabled',
       'payment_method_hubtel_enabled',
       'payment_method_korapay_enabled',
+      'payment_method_korapay_ghs_enabled',
+      'payment_method_korapay_ngn_enabled',
       'payment_method_moolre_enabled',
       'payment_method_moolre_web_enabled',
       'payment_method_expresspay_enabled',
@@ -99,6 +109,8 @@ export const fetchPaymentSettingsFn = async () => {
       'payment_method_manual_min_deposit',
       'payment_method_hubtel_min_deposit',
       'payment_method_korapay_min_deposit',
+      'payment_method_korapay_ghs_min_deposit',
+      'payment_method_korapay_ngn_min_deposit',
       'payment_method_moolre_min_deposit',
       'payment_method_moolre_web_min_deposit',
       'payment_method_expresspay_min_deposit',
@@ -149,11 +161,18 @@ export const fetchPaymentSettingsFn = async () => {
   };
 
   // Parse Enabled Status
+  const generalKorapayEnabled = getEnabled('payment_method_korapay_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.korapay_enabled);
   settings.paymentMethodSettings = {
     paystack_enabled: getEnabled('payment_method_paystack_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.paystack_enabled),
     manual_enabled: getEnabled('payment_method_manual_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.manual_enabled),
     hubtel_enabled: getEnabled('payment_method_hubtel_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.hubtel_enabled),
-    korapay_enabled: getEnabled('payment_method_korapay_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.korapay_enabled),
+    korapay_enabled: generalKorapayEnabled,
+    korapay_ghs_enabled: rawSettings['payment_method_korapay_ghs_enabled'] !== undefined
+      ? getEnabled('payment_method_korapay_ghs_enabled', false)
+      : generalKorapayEnabled,
+    korapay_ngn_enabled: rawSettings['payment_method_korapay_ngn_enabled'] !== undefined
+      ? getEnabled('payment_method_korapay_ngn_enabled', false)
+      : generalKorapayEnabled,
     moolre_enabled: getEnabled('payment_method_moolre_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.moolre_enabled),
     moolre_web_enabled: getEnabled('payment_method_moolre_web_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.moolre_web_enabled),
     expresspay_enabled: getEnabled('payment_method_expresspay_enabled', DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings.expresspay_enabled),
@@ -177,11 +196,14 @@ export const fetchPaymentSettingsFn = async () => {
   settings.paymentMethodsOrder = parsedOrder;
 
   // Parse Min Deposits
+  const generalKorapayMin = getMin('payment_method_korapay_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.korapay_min);
   settings.minDepositSettings = {
     paystack_min: getMin('payment_method_paystack_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.paystack_min),
     manual_min: getMin('payment_method_manual_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.manual_min),
     hubtel_min: getMin('payment_method_hubtel_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.hubtel_min),
-    korapay_min: getMin('payment_method_korapay_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.korapay_min),
+    korapay_min: generalKorapayMin,
+    korapay_ghs_min: getMin('payment_method_korapay_ghs_min_deposit', generalKorapayMin),
+    korapay_ngn_min: getMin('payment_method_korapay_ngn_min_deposit', generalKorapayMin),
     moolre_min: getMin('payment_method_moolre_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.moolre_min),
     moolre_web_min: getMin('payment_method_moolre_web_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.moolre_web_min),
     expresspay_min: getMin('payment_method_expresspay_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.expresspay_min),

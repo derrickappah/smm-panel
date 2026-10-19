@@ -1896,16 +1896,21 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       return;
     }
 
+    const isNgn = depositMethod === 'korapay_ngn' || depositMethod === 'korapay';
+    const minRequired = isNgn
+      ? (minDepositSettings.korapay_ngn_min || minDepositSettings.korapay_min || 1)
+      : (minDepositSettings.korapay_ghs_min || minDepositSettings.korapay_min || 1);
+
     const amount = parseFloat(depositAmount);
-    if (amount < minDepositSettings.korapay_min) {
-      toast.error(`Minimum deposit amount is ₵${minDepositSettings.korapay_min}`);
+    if (amount < minRequired) {
+      toast.error(`Minimum deposit amount is ₵${minRequired}`);
       return;
     }
 
     trackMetaEvent('InitiateCheckout', {
       value: amount,
       currency: 'GHS',
-      content_name: 'Korapay Deposit'
+      content_name: `Korapay Deposit (${isNgn ? 'Nigeria' : 'Ghana'})`
     });
 
     setLoading(true);
@@ -1918,7 +1923,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         return;
       }
 
-      // Use KoraPay Checkout Redirect initiation
+      // Use KoraPay Checkout Redirect initiation with selected currency
       const response = await fetch('/api/payments/korapay/initiate', {
         method: 'POST',
         headers: {
@@ -1927,7 +1932,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         },
         body: JSON.stringify({
           amount: amount,
-          description: 'Wallet Deposit'
+          currency: isNgn ? 'NGN' : 'GHS',
+          description: `Wallet Deposit (${isNgn ? 'Nigeria' : 'Ghana'})`
         })
       });
 
@@ -1957,7 +1963,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     } finally {
       setLoading(false);
     }
-  }, [depositAmount, minDepositSettings.korapay_min, onLogout]);
+  }, [depositAmount, depositMethod, minDepositSettings, onLogout]);
 
   // Helper function to check if a phone number + channel is already verified
   const checkMoolreVerification = useCallback(async (phoneNumber, channel) => {

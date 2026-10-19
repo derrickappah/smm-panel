@@ -107,15 +107,19 @@ export default async function handler(req, res) {
         }
 
         // 4. Security — validate amount
-        const expectedAmount = parseFloat(transaction.amount);
-        if (amount < expectedAmount * 0.995) {
-            console.error(`Potential underpayment for KoraPay transaction ${reference}: expected ${expectedAmount}, got ${amount}`);
+        const isNgn = transaction.deposit_method === 'korapay_ngn' || data.currency === 'NGN';
+        const expectedChargedAmount = isNgn && transaction.raw_status_check?.fx?.charged_amount
+            ? parseFloat(transaction.raw_status_check.fx.charged_amount)
+            : parseFloat(transaction.amount);
+
+        if (amount < expectedChargedAmount * 0.995) {
+            console.error(`Potential underpayment for KoraPay transaction ${reference}: expected ${expectedChargedAmount}, got ${amount}`);
             await logUserAction({
                 user_id: transaction.user_id,
                 action_type: 'suspicious_callback',
                 entity_type: 'transaction',
                 entity_id: transaction.id,
-                description: `KoraPay underpayment detected. Expected: ${expectedAmount}, Received: ${amount}`,
+                description: `KoraPay underpayment detected. Expected: ${expectedChargedAmount}, Received: ${amount}`,
                 metadata: { payload }
             });
             return res.status(400).json({ error: 'Amount mismatch (underpayment)' });
@@ -145,8 +149,8 @@ export default async function handler(req, res) {
             })
             .eq('id', transaction.id);
 
-        // 6. Atomic balance crediting via database stored procedure (credit exact paid amount)
-        const creditAmount = amount > 0 ? amount : expectedAmount;
+        // 6. Atomic balance crediting via database stored procedure (credit exact GHS amount to wallet)
+        const creditAmount = isNgn ? parseFloat(transaction.amount) : (amount > 0 ? amount : parseFloat(transaction.amount));
         const { data: result, error: rpcError } = await supabase.rpc('approve_deposit_transaction_universal_v2', {
             p_transaction_id: transaction.id,
             p_payment_method: 'korapay',
