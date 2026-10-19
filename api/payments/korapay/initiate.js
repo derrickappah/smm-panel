@@ -124,6 +124,13 @@ export default async function handler(req, res) {
 
         // 4. Insert transaction into database as 'pending'
         // Always store 'amount' as ghsAmount so user balance is credited in GHS!
+        // Keep deposit_method as 'korapay' to satisfy DB check constraint transactions_deposit_method_check
+        const txMetadata = {
+            currency: chargeCurrency,
+            channel_type: isNgnPayment ? 'nigeria_ngn' : 'ghana_ghs',
+            ...(fxMetadata ? { fx: fxMetadata } : {})
+        };
+
         const { data: transaction, error: insertError } = await supabase
             .from('transactions')
             .insert({
@@ -131,9 +138,9 @@ export default async function handler(req, res) {
                 amount: ghsAmount,
                 type: 'deposit',
                 status: 'pending',
-                deposit_method: isNgnPayment ? 'korapay_ngn' : 'korapay_ghs',
+                deposit_method: 'korapay',
                 client_reference: reference,
-                raw_status_check: fxMetadata ? { fx: fxMetadata } : null,
+                raw_status_check: txMetadata,
                 updated_at: new Date().toISOString()
             })
             .select()
