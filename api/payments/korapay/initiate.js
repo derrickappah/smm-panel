@@ -181,8 +181,8 @@ export default async function handler(req, res) {
         console.log('Sending KoraPay Initiation Request:', {
             url: 'https://api.korapay.com/merchant/api/v1/charges/initialize',
             reference,
-            amount: totalAmount,
-            currency: currency
+            amount: chargeAmount,
+            currency: chargeCurrency
         });
 
         // 6. Call KoraPay API
@@ -227,7 +227,7 @@ export default async function handler(req, res) {
                 action_type: 'deposit_initiated',
                 entity_type: 'transaction',
                 entity_id: transaction.id,
-                description: `KoraPay deposit initiated: ₵${totalAmount}`,
+                description: `KoraPay deposit initiated: ₵${ghsAmount} (${chargeCurrency} ${chargeAmount})`,
                 metadata: { reference, checkout_url: korapayData.data.checkout_url },
                 req
             });
