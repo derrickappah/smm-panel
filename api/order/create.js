@@ -462,7 +462,7 @@ export default async function handler(req, res) {
 
             if (allFailed) {
                 updateData.status = 'failed';
-                updateData.provider_error = lastError;
+                updateData.last_provider_error = lastError;
                 updateData.provider_error_details = lastErrorDetails;
             } else if (someSuccess && componentResults.some(r => r.status === 'failed')) {
                 updateData.status = 'partial';
@@ -548,8 +548,8 @@ export default async function handler(req, res) {
 
                 // Update order with classification
                 await supabase.from('orders').update({
-                    provider_error_type: errorType,
-                    metadata: {
+                    last_provider_error: lastError || errorType,
+                    provider_error_details: {
                         error_classification: errorType,
                         error: lastError,
                         details: lastErrorDetails,

@@ -177,7 +177,7 @@ function App() {
         .from("profiles")
         .select("*")
         .eq("id", userId)
-        .single();
+        .maybeSingle();
 
       if (error) {
         console.error("[PROFILE] Error loading profile:", error.message || error);

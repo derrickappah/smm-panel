@@ -18,7 +18,7 @@ const fetchUserRole = async () => {
     .from('profiles')
     .select('role')
     .eq('id', session.user.id)
-    .single();
+    .maybeSingle();
 
   if (error) {
     throw error;

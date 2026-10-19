@@ -103,13 +103,11 @@ export default async function handler(req, res) {
     // 4. Log in balance_audit_log if table exists
     try {
       await supabase.from('balance_audit_log').insert({
-        admin_id: authResult.user.id,
         user_id: userId,
-        action,
-        previous_balance: currentBalance,
+        old_balance: currentBalance,
         new_balance: newBalance,
-        amount_changed: parsedAmount,
-        reason: reason || `Admin balance update (${action})`
+        change_amount: action === 'subtract' ? -parsedAmount : parsedAmount,
+        change_reason: `[Admin: ${authResult.user.id}] ${reason || `Admin balance update (${action})`}`
       });
     } catch (auditErr) {
       // Non-fatal if audit table does not exist

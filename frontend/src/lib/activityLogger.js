@@ -75,8 +75,8 @@ export async function logUserActivity({
       ...clientMetadata
     };
 
-    // If user is not authenticated, send to server-side logging endpoint
-    if (!user) {
+    // If user or token is not authenticated, send to server-side logging endpoint
+    if (!user || !session?.access_token) {
       try {
         const res = await fetch('/api/auth/log-event', {
           method: 'POST',
@@ -86,7 +86,7 @@ export async function logUserActivity({
             description,
             metadata: enrichedMetadata,
             severity,
-            email: metadata?.email || null
+            email: metadata?.email || user?.email || null
           })
         });
         return { success: res.ok };
@@ -111,8 +111,20 @@ export async function logUserActivity({
       });
 
     if (error) {
-      console.error('Failed to log activity:', error);
-      // Don't throw - logging failures shouldn't break user experience
+      // Fallback to server endpoint if client-side insert hits 401/403/RLS failure
+      try {
+        await fetch('/api/auth/log-event', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            action_type,
+            description,
+            metadata: enrichedMetadata,
+            severity,
+            email: metadata?.email || user?.email || null
+          })
+        });
+      } catch {}
       return { success: false, error: error.message };
     }
 

@@ -106,7 +106,7 @@ export default async function handler(req, res) {
           status: newStatus,
           previous_status: order.status,
           source: 'manual_admin_service_orders',
-          changed_by: authResult.user?.id || null,
+          created_by: authResult.user?.id || null,
           created_at: new Date().toISOString()
         }));
 
