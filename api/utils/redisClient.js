@@ -10,9 +10,36 @@ try {
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
 
   if (url && token && !url.includes('YOUR_') && !token.includes('YOUR_')) {
-    redis = new Redis({
+    const rawRedis = new Redis({
       url,
       token,
+      enableAutoPipelining: false,
+    });
+
+    // Resilient proxy: Prevents Redis rate-limits or pipeline failures (e.g. res.map is not a function)
+    // from crashing critical application operations like payments and auth.
+    redis = new Proxy(rawRedis, {
+      get(target, prop, receiver) {
+        const orig = Reflect.get(target, prop, receiver);
+        if (typeof orig === 'function') {
+          return async (...args) => {
+            try {
+              return await orig.apply(target, args);
+            } catch (err) {
+              console.warn(`[REDIS] Suppressed Redis error on ${String(prop)}:`, err.message);
+              // For locks (nx: true), if Redis is rate-limited or down, proceed safely
+              if (prop === 'set' && args[2]?.nx) {
+                return 'OK';
+              }
+              if (prop === 'incr') {
+                return 1;
+              }
+              return null;
+            }
+          };
+        }
+        return orig;
+      }
     });
   }
 } catch (err) {

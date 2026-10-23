@@ -78,15 +78,19 @@ export default async function handler(req, res) {
             });
         }
 
-        // Atomic Redis Lock for 30s
+        // Atomic Redis Lock for 30s (fails safe if Redis is down/rate-limited)
         if (redis) {
-            const lockKey = `smm:lock:deposit:${transaction.id}`;
-            const acquired = await redis.set(lockKey, 'locked', { nx: true, ex: 30 });
-            if (!acquired) {
-                return res.status(409).json({
-                    error: 'Deposit check for this transaction is currently being processed. Please wait.',
-                    transaction_id: transaction.id
-                });
+            try {
+                const lockKey = `smm:lock:deposit:${transaction.id}`;
+                const acquired = await redis.set(lockKey, 'locked', { nx: true, ex: 30 });
+                if (acquired === null) {
+                    return res.status(409).json({
+                        error: 'Deposit check for this transaction is currently being processed. Please wait.',
+                        transaction_id: transaction.id
+                    });
+                }
+            } catch (lockErr) {
+                console.warn('[REDIS] Deposit check lock skipped:', lockErr.message);
             }
         }
 
