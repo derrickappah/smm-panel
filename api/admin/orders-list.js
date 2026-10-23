@@ -85,7 +85,7 @@ export default async function handler(req, res) {
           profiles (
             name, email, phone_number
           )
-        `, pageNum === 0 ? { count: 'exact' } : undefined);
+        `, pageNum === 0 ? (searchTerm?.trim() ? { count: 'estimated' } : { count: 'exact' }) : undefined);
 
       // Apply status filter
       if (statusFilter && statusFilter !== 'all') {

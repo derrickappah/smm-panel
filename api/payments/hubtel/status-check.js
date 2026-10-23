@@ -125,6 +125,11 @@ export default async function handler(req, res) {
             } else {
                 const errText = await statusResponse.text();
                 console.warn(`Hubtel Status API returned status ${statusResponse.status}: ${errText}`);
+                try {
+                    hubtelData = JSON.parse(errText);
+                } catch {
+                    hubtelData = null;
+                }
             }
         } catch (apiErr) {
             console.error('Error calling Hubtel Status API for status check:', apiErr);
@@ -177,6 +182,11 @@ export default async function handler(req, res) {
 
             const approvalResult = result && result.length > 0 ? result[0] : null;
 
+            if (!approvalResult || !approvalResult.success) {
+                console.error('[HUBTEL STATUS CHECK] Approval failed:', approvalResult?.message);
+                return res.status(400).json({ error: approvalResult?.message || 'Transaction approval failed' });
+            }
+
             await supabase
                 .from('transactions')
                 .update({
@@ -202,7 +212,7 @@ export default async function handler(req, res) {
                 new_balance: approvalResult?.new_balance,
                 hubtelResponse: hubtelData
             });
-        } else if (transactionStatus === 'Failed' || transactionStatus === 'Unpaid') {
+        } else if (transactionStatus === 'Failed' || transactionStatus === 'Rejected') {
             await supabase
                 .from('transactions')
                 .update({
@@ -219,9 +229,22 @@ export default async function handler(req, res) {
             });
         }
 
+        // For 'Unpaid', 'Pending', or intermediate status, keep transaction as 'pending'
+        if (hubtelData) {
+            await supabase
+                .from('transactions')
+                .update({
+                    raw_status_check: hubtelData,
+                    updated_at: new Date().toISOString()
+                })
+                .eq('id', transaction.id);
+        }
+
         return res.status(200).json({
             success: true,
             status: transaction.status,
+            hubtelStatus: transactionStatus || 'Unpaid / Pending',
+            message: 'Payment is pending or awaiting authorization on your phone',
             hubtelResponse: hubtelData
         });
 

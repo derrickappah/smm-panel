@@ -141,6 +141,11 @@ export default async function handler(req, res) {
       } else {
         const errText = await statusResponse.text();
         console.warn(`Hubtel Status API returned HTTP ${statusResponse.status}: ${errText}`);
+        try {
+          hubtelData = JSON.parse(errText);
+        } catch {
+          hubtelData = null;
+        }
       }
     } catch (apiErr) {
       console.error('Error calling Hubtel Status API:', apiErr);
@@ -151,6 +156,15 @@ export default async function handler(req, res) {
       return res.status(502).json({
         error: 'No response or error received from Hubtel Status API',
         clientReference: targetRef
+      });
+    }
+
+    // Handle 4720 / unmatched reference from Hubtel
+    if (hubtelData.ResponseCode === '4720' || hubtelData.responseCode === '4720') {
+      return res.status(404).json({
+        error: `Hubtel has no record of payment for this reference (customer may have closed checkout without paying or the reference is invalid). Details: ${hubtelData.Message || 'No matching record'}`,
+        clientReference: targetRef,
+        hubtelResponse: hubtelData
       });
     }
 
@@ -183,7 +197,8 @@ export default async function handler(req, res) {
         p_payment_status: 'Paid',
         p_payment_reference: targetRef,
         p_actual_amount: creditAmount,
-        p_provider_event_id: eventId ? String(eventId) : null
+        p_provider_event_id: eventId ? String(eventId) : null,
+        p_admin_id: adminUser.id
       });
 
       if (rpcError) {
@@ -192,6 +207,14 @@ export default async function handler(req, res) {
       }
 
       const approvalResult = result && result.length > 0 ? result[0] : null;
+
+      if (!approvalResult || !approvalResult.success) {
+        console.error('[MANUAL-VERIFY HUBTEL] Database approval rejected:', approvalResult?.message);
+        return res.status(400).json({
+          error: approvalResult?.message || 'Deposit approval rejected by database',
+          details: approvalResult
+        });
+      }
 
       await supabase
         .from('transactions')
