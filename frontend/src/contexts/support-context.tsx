@@ -79,6 +79,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   const typingChannelRef = useRef<any>(null);
   const notificationsChannelRef = useRef<any>(null);
   const typingTimeoutsRef = useRef<Map<string, NodeJS.Timeout>>(new Map());
+  const lastTypingWriteRef = useRef<Map<string, number>>(new Map());
   const currentConversationRef = useRef<Conversation | null>(null);
   const presenceHeartbeatRef = useRef<NodeJS.Timeout | null>(null);
   const globalPresenceHeartbeatRef = useRef<NodeJS.Timeout | null>(null);
@@ -907,26 +908,43 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         typingTimeoutsRef.current.delete(conversationId);
       }
 
-      // Upsert typing indicator
-      const { error } = await supabase
-        .from('typing_indicators')
-        .upsert(
-          {
-            conversation_id: conversationId,
-            user_id: userRole.userId,
-            is_typing: isTyping,
-          },
-          { onConflict: 'conversation_id,user_id' }
-        );
-
-      if (error) throw error;
-
-      // Set timeout to clear typing after 3 seconds
       if (isTyping) {
+        const now = Date.now();
+        const lastWrite = lastTypingWriteRef.current.get(conversationId) || 0;
+        // Only write to DB if 4 seconds have passed since last write to avoid keystroke storms
+        if (now - lastWrite >= 4000) {
+          lastTypingWriteRef.current.set(conversationId, now);
+          const { error } = await supabase
+            .from('typing_indicators')
+            .upsert(
+              {
+                conversation_id: conversationId,
+                user_id: userRole.userId,
+                is_typing: true,
+              },
+              { onConflict: 'conversation_id,user_id' }
+            );
+          if (error) throw error;
+        }
+
+        // Set timeout to clear typing after 3.5 seconds of inactivity
         const timeout = setTimeout(async () => {
           await setTyping(conversationId, false);
-        }, 3000);
+        }, 3500);
         typingTimeoutsRef.current.set(conversationId, timeout);
+      } else {
+        lastTypingWriteRef.current.delete(conversationId);
+        const { error } = await supabase
+          .from('typing_indicators')
+          .upsert(
+            {
+              conversation_id: conversationId,
+              user_id: userRole.userId,
+              is_typing: false,
+            },
+            { onConflict: 'conversation_id,user_id' }
+          );
+        if (error) throw error;
       }
     } catch (error: any) {
       console.error('Error setting typing indicator:', error);

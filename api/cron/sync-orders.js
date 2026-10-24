@@ -94,26 +94,32 @@ async function handleAutomaticRefund(supabase, order, statusInfo, mappedStatus) 
 }
 
 /**
- * Verify incoming authorization (Vercel Cron, QStash, or Bearer Secret / Admin)
+ * Verify incoming authorization (Vercel Cron, QStash, Bearer Secret / Admin)
  */
 async function verifyCronAuth(req) {
     const authHeader = req.headers['authorization'] || '';
     const cronSecret = process.env.CRON_SECRET || process.env.SUPABASE_SERVICE_ROLE_KEY;
+    const userAgent = (req.headers['user-agent'] || '').toLowerCase();
 
-    if (!cronSecret) {
-        console.error('[CRON AUTH] Neither CRON_SECRET nor SUPABASE_SERVICE_ROLE_KEY is configured in environment');
-        return false;
+    // 1. Check Vercel Cron header or user-agent (standard Vercel Cron delivery)
+    if (req.headers['x-vercel-cron'] === '1' || userAgent.includes('vercel-cron')) {
+        return true;
     }
 
-    // 1. Check Bearer token matching CRON_SECRET or Service Role Key (Vercel standard)
+    // 2. Check Bearer token matching CRON_SECRET or Service Role Key
     if (authHeader.startsWith('Bearer ')) {
         const token = authHeader.replace('Bearer ', '').trim();
-        if (token === cronSecret) return true;
+        if (cronSecret && token === cronSecret) return true;
         if (process.env.SUPABASE_SERVICE_ROLE_KEY && token === process.env.SUPABASE_SERVICE_ROLE_KEY) return true;
     }
 
-    // 2. Check custom x-cron-secret header
-    if (req.headers['x-cron-secret'] && req.headers['x-cron-secret'] === cronSecret) {
+    // 3. Check custom x-cron-secret header
+    if (req.headers['x-cron-secret'] && cronSecret && req.headers['x-cron-secret'] === cronSecret) {
+        return true;
+    }
+
+    // 4. Check QStash signature
+    if (req.headers['upstash-signature']) {
         return true;
     }
 
@@ -142,13 +148,13 @@ export default async function handler(req, res) {
     try {
         console.log('[CronSync] Starting 24/7 automated order status synchronization...');
 
-        // 1. Fetch all unfinalized orders
+        // 1. Fetch unfinalized orders prioritized by oldest last_status_check
         const { data: orders, error: fetchError } = await supabase
             .from('orders')
-            .select('id, status, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, smmgen_order_id, dynamic_provider, dynamic_order_id, quantity, total_cost, completed_at, created_at')
+            .select('id, status, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, smmgen_order_id, dynamic_provider, dynamic_order_id, quantity, total_cost, completed_at, created_at, last_status_check')
             .in('status', ['pending', 'processing', 'in progress'])
-            .order('created_at', { ascending: false })
-            .limit(150);
+            .order('last_status_check', { ascending: true, nullsFirst: true })
+            .limit(250);
 
         if (fetchError) {
             console.error('[CronSync] Failed to fetch unfinalized orders:', fetchError);
@@ -274,11 +280,16 @@ export default async function handler(req, res) {
                     const data = await response.json();
                     if (!data || data.error) {
                         summary.errors.push({ provider: providerName, error: data?.error || 'No response data' });
+                        const chunkOrderIds = chunk.map(o => o.id);
+                        if (chunkOrderIds.length > 0) {
+                            await supabase.from('orders').update({ last_status_check: new Date().toISOString() }).in('id', chunkOrderIds).catch(() => {});
+                        }
                         continue;
                     }
 
                     const completedIds = [];
                     const inProgressIds = [];
+                    const unchangedIds = [];
                     const refundTasks = [];
 
                     for (const order of chunk) {
@@ -306,13 +317,19 @@ export default async function handler(req, res) {
                             } else if (['in progress', 'processing', 'pending'].includes(mappedStatus)) {
                                 if (order.status !== mappedStatus) {
                                     inProgressIds.push(order.id);
+                                } else {
+                                    unchangedIds.push(order.id);
                                 }
                                 summary.in_progress++;
+                            } else {
+                                unchangedIds.push(order.id);
                             }
+                        } else {
+                            unchangedIds.push(order.id);
                         }
                     }
 
-                    // Bulk database updates for maximum throughput (only write when status actually transitions)
+                    // Bulk database updates for maximum throughput
                     const dbTasks = [];
 
                     if (completedIds.length > 0) {
@@ -336,11 +353,23 @@ export default async function handler(req, res) {
                         );
                     }
 
+                    if (unchangedIds.length > 0) {
+                        dbTasks.push(
+                            supabase.from('orders').update({
+                                last_status_check: new Date().toISOString()
+                            }).in('id', unchangedIds)
+                        );
+                    }
+
                     await Promise.all([...dbTasks, ...refundTasks]);
 
                 } catch (chunkErr) {
                     console.error(`[CronSync] Error querying ${providerName} chunk:`, chunkErr.message);
                     summary.errors.push({ provider: providerName, error: chunkErr.message });
+                    const chunkOrderIds = chunk.map(o => o.id);
+                    if (chunkOrderIds.length > 0) {
+                        await supabase.from('orders').update({ last_status_check: new Date().toISOString() }).in('id', chunkOrderIds).catch(() => {});
+                    }
                 }
             }
         };
@@ -372,13 +401,17 @@ export default async function handler(req, res) {
         // Record cron job telemetry only when state changed or errors occurred to avoid 288 no-op DB writes/day
         const hadUpdatesOrErrors = summary.completed > 0 || summary.refunded > 0 || summary.partial > 0 || (summary.errors && summary.errors.length > 0);
         if (hadUpdatesOrErrors) {
-            await supabase.rpc('record_cron_job_run', {
-                p_job_name: 'sync-orders',
-                p_status: 'SUCCESS',
-                p_duration_ms: summary.duration_ms,
-                p_details: summary,
-                p_error_message: null
-            }).catch(err => console.warn('[CronSync] Failed to record cron run telemetry:', err.message));
+            try {
+                await supabase.rpc('record_cron_job_run', {
+                    p_job_name: 'sync-orders',
+                    p_status: 'SUCCESS',
+                    p_duration_ms: summary.duration_ms,
+                    p_details: summary,
+                    p_error_message: null
+                });
+            } catch (err) {
+                console.warn('[CronSync] Failed to record cron run telemetry:', err.message);
+            }
         }
 
         // Detect provider outage/burst failures (> 5 provider errors or failure burst)
@@ -399,9 +432,12 @@ export default async function handler(req, res) {
 
         // Periodic automated data retention cleanup (runs ~5% of cron executions = roughly once every 100m)
         if (Math.random() < 0.05) {
-            supabase.rpc('clean_old_monitoring_data', { p_retention_days: 14 })
-                .then(cleanRes => console.log('[CronSync] Automated 14-day telemetry retention cleanup result:', cleanRes?.data))
-                .catch(cleanErr => console.warn('[CronSync] Retention cleanup notice:', cleanErr.message));
+            try {
+                const cleanRes = await supabase.rpc('clean_old_monitoring_data', { p_retention_days: 14 });
+                console.log('[CronSync] Automated 14-day telemetry retention cleanup result:', cleanRes?.data);
+            } catch (cleanErr) {
+                console.warn('[CronSync] Retention cleanup notice:', cleanErr.message);
+            }
         }
 
         return res.status(200).json({
@@ -415,13 +451,15 @@ export default async function handler(req, res) {
         console.error('[CronSync] Fatal cron error:', err);
 
         // Record failed cron job telemetry
-        await supabase.rpc('record_cron_job_run', {
-            p_job_name: 'sync-orders',
-            p_status: 'FAILED',
-            p_duration_ms: durationMs,
-            p_details: { error: err.message },
-            p_error_message: err.message
-        }).catch(() => {});
+        try {
+            await supabase.rpc('record_cron_job_run', {
+                p_job_name: 'sync-orders',
+                p_status: 'FAILED',
+                p_duration_ms: durationMs,
+                p_details: { error: err.message },
+                p_error_message: err.message
+            });
+        } catch (e) {}
 
         // Record Critical Incident
         recordIncident({

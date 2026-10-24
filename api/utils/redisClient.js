@@ -5,6 +5,48 @@ import { Redis } from '@upstash/redis';
 
 let redis = null;
 
+// In-memory fallback cache for serverless execution contexts
+// Ensures database is not overwhelmed by query storms when Redis is down, suspended, or rate-limited
+const memoryCache = new Map();
+const MAX_MEMORY_CACHE_ITEMS = 500;
+
+function pruneMemoryCache() {
+  const now = Date.now();
+  for (const [k, v] of memoryCache.entries()) {
+    if (v.expiresAt <= now) {
+      memoryCache.delete(k);
+    }
+  }
+  if (memoryCache.size > MAX_MEMORY_CACHE_ITEMS) {
+    const keys = Array.from(memoryCache.keys());
+    for (let i = 0; i < keys.length - MAX_MEMORY_CACHE_ITEMS; i++) {
+      memoryCache.delete(keys[i]);
+    }
+  }
+}
+
+function getMemoryCached(key) {
+  const entry = memoryCache.get(key);
+  if (!entry) return null;
+  if (Date.now() > entry.expiresAt) {
+    memoryCache.delete(key);
+    return null;
+  }
+  return entry.value;
+}
+
+function setMemoryCached(key, value, ttlSeconds = 300) {
+  pruneMemoryCache();
+  memoryCache.set(key, {
+    value,
+    expiresAt: Date.now() + ttlSeconds * 1000
+  });
+}
+
+function deleteMemoryCached(key) {
+  memoryCache.delete(key);
+}
+
 try {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
@@ -48,23 +90,34 @@ try {
 }
 
 /**
- * Get cached item from Redis
+ * Get cached item from Redis (with fast in-memory fallback)
  * @param {string} key
  * @returns {Promise<any|null>}
  */
 export async function getCached(key) {
+  // 1. Check in-memory serverless cache first (instant RAM hit, 0 network overhead)
+  const memVal = getMemoryCached(key);
+  if (memVal !== null && memVal !== undefined) {
+    return memVal;
+  }
+
   if (!redis) return null;
   try {
     const data = await redis.get(key);
     if (data === null || data === undefined) return null;
+
+    let parsed = data;
     if (typeof data === 'string') {
       try {
-        return JSON.parse(data);
+        parsed = JSON.parse(data);
       } catch {
-        return data; // Return plain string as-is if not valid JSON
+        parsed = data;
       }
     }
-    return data;
+
+    // Populate in-memory cache for subsequent requests in this container
+    setMemoryCached(key, parsed, 60);
+    return parsed;
   } catch (err) {
     console.error(`[REDIS ERROR] getCached(${key}):`, err.message);
     return null;
@@ -72,12 +125,15 @@ export async function getCached(key) {
 }
 
 /**
- * Set item in Redis with TTL
+ * Set item in Redis with TTL (and sync to in-memory fallback)
  * @param {string} key
  * @param {any} value
  * @param {number} ttlSeconds
  */
 export async function setCached(key, value, ttlSeconds = 300) {
+  // Always update in-memory cache so warm instances benefit immediately
+  setMemoryCached(key, value, Math.min(ttlSeconds, 300));
+
   if (!redis) return;
   try {
     const stringified = typeof value === 'object' ? JSON.stringify(value) : value;
@@ -88,10 +144,11 @@ export async function setCached(key, value, ttlSeconds = 300) {
 }
 
 /**
- * Delete cached item from Redis
+ * Delete cached item from Redis and in-memory cache
  * @param {string} key
  */
 export async function deleteCached(key) {
+  deleteMemoryCached(key);
   if (!redis) return;
   try {
     await redis.del(key);

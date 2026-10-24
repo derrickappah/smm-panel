@@ -328,19 +328,64 @@ const OrderHistory = ({ user, onLogout }) => {
     }
   }, [checkingStatus, fetchData]);
 
-  // Periodic status checking (every 5 minutes, only when tab is visible and user has active orders)
+  // Periodic status checking (every 2 minutes, only when tab is visible and user has active orders)
   const hasActiveOrders = useMemo(() => {
     return orders.some(o => ['pending', 'processing', 'in progress'].includes(String(o.status || '').toLowerCase()));
   }, [orders]);
+
+  // Auto-sync unfinalized orders in background when viewing Order History (2-minute cooldown)
+  useEffect(() => {
+    if (loading || !hasActiveOrders) return;
+
+    const unfinalized = orders.filter(o => 
+      ['pending', 'processing', 'in progress'].includes(String(o.status || '').toLowerCase()) &&
+      !o.is_legacy_combo
+    );
+
+    if (unfinalized.length === 0) return;
+
+    const lastCheckKey = 'order_history_last_auto_check';
+    const lastCheck = Number(sessionStorage.getItem(lastCheckKey) || 0);
+    if (Date.now() - lastCheck < 2 * 60 * 1000) {
+      return;
+    }
+    sessionStorage.setItem(lastCheckKey, String(Date.now()));
+
+    checkOrdersStatusBatch(unfinalized.slice(0, 25), {
+      minIntervalMinutes: 2,
+      onStatusUpdate: () => fetchData()
+    }).then(res => {
+      if (res && res.updated > 0) {
+        fetchData();
+      }
+    }).catch(err => {
+      console.warn('[OrderHistory] Auto-sync notice:', err.message);
+    });
+  }, [loading, hasActiveOrders, orders, fetchData]);
 
   useEffect(() => {
     if (loading || !hasActiveOrders) return;
     const interval = setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      fetchData();
-    }, 300000);
+      
+      const unfinalized = orders.filter(o => 
+        ['pending', 'processing', 'in progress'].includes(String(o.status || '').toLowerCase()) &&
+        !o.is_legacy_combo
+      );
+
+      if (unfinalized.length > 0) {
+        checkOrdersStatusBatch(unfinalized.slice(0, 25), {
+          minIntervalMinutes: 2,
+          onStatusUpdate: () => fetchData()
+        }).then(res => {
+          if (res?.updated > 0) fetchData();
+        }).catch(() => fetchData());
+      } else {
+        fetchData();
+      }
+    }, 120000);
     return () => clearInterval(interval);
-  }, [loading, hasActiveOrders, fetchData]);
+  }, [loading, hasActiveOrders, orders, fetchData]);
 
   // Filter orders based on search and status
   const filteredOrders = useMemo(() => {

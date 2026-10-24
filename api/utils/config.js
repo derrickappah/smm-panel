@@ -90,23 +90,62 @@ async function refreshAllSettingsCache() {
   isFetchingFull = (async () => {
     try {
       const serviceClient = getServiceRoleClient();
-      const { data, error } = await serviceClient
-        .from('app_settings')
-        .select('key, value, description');
+      const [{ data: appSettings, error: appError }, { data: dbProviders, error: provError }] = await Promise.all([
+        serviceClient.from('app_settings').select('key, value, description'),
+        serviceClient.from('smm_providers').select('id, name, slug, api_url, api_key, status, balance').eq('status', 'active').order('balance', { ascending: false })
+      ]);
 
-      if (!error && Array.isArray(data)) {
-        const newMap = new Map();
-        data.forEach(item => {
-          if (item && item.key) {
-            newMap.set(item.key, {
-              value: item.value,
-              description: item.description || ''
-            });
+      const newMap = new Map();
+
+      // 1. Populate from active database providers in smm_providers
+      if (!provError && Array.isArray(dbProviders)) {
+        for (const prov of dbProviders) {
+          const rawSlug = String(prov.slug || '').toLowerCase().trim();
+          const rawName = String(prov.name || '').toLowerCase().trim();
+          const rawUrl = String(prov.api_url || '').toLowerCase().trim();
+
+          const setProvKeys = (prefix) => {
+            if (prov.api_key && !newMap.has(`${prefix}_API_KEY`)) {
+              newMap.set(`${prefix}_API_KEY`, { value: prov.api_key, description: `From smm_providers table (${prov.name})` });
+              newMap.set(`${prefix.toLowerCase()}_api_key`, { value: prov.api_key, description: `From smm_providers table (${prov.name})` });
+            }
+            if (prov.api_url && !newMap.has(`${prefix}_API_URL`)) {
+              newMap.set(`${prefix}_API_URL`, { value: prov.api_url, description: `From smm_providers table (${prov.name})` });
+              newMap.set(`${prefix.toLowerCase()}_api_url`, { value: prov.api_url, description: `From smm_providers table (${prov.name})` });
+            }
+          };
+
+          if (rawSlug === 'g1618' || rawName.includes('g1') || rawUrl.includes('g1618')) setProvKeys('G1618');
+          else if (rawSlug === 'apiowner' || rawName.includes('apiowner') || rawName.includes('api owner') || rawUrl.includes('apiowner')) setProvKeys('APIOWNER');
+          else if (rawSlug === 'oldsmm' || rawName.includes('oldsmm') || rawName.includes('old') || rawUrl.includes('oldsmm')) setProvKeys('OLDSMM');
+          else if (rawSlug === 'smmcost' || rawName.includes('smmcost') || rawName.includes('cost') || rawUrl.includes('smmcost')) setProvKeys('SMMCOST');
+          else if (rawSlug === 'smmgen' || rawName.includes('smmgen') || rawName.includes('gen') || rawUrl.includes('smmgen')) setProvKeys('SMMGEN');
+          else if (rawSlug === 'quickmedia' || rawName.includes('quickmedia') || rawUrl.includes('thequickmediasoft') || rawUrl.includes('quickmedia')) setProvKeys('QUICKMEDIA');
+          else if (rawSlug === 'tiksta' || rawName.includes('tiksta') || rawUrl.includes('tiksta')) setProvKeys('TIKSTA');
+          else if (rawSlug === 'smmraja' || rawName.includes('smmraja') || rawUrl.includes('smmraja')) setProvKeys('SMMRAJA');
+          else if (rawSlug === 'smmtake' || rawName.includes('smmtake') || rawUrl.includes('smmtake')) setProvKeys('SMMTAKE');
+          else if (rawSlug === 'jbsmmpanel' || rawName.includes('jbsmm') || rawUrl.includes('jbsmmpanel')) setProvKeys('JBSMMPANEL');
+          else if (rawSlug === 'worldofsmm' || rawName.includes('worldofsmm') || rawUrl.includes('worldofsmm')) setProvKeys('WORLDOFSMM');
+        }
+      }
+
+      // 2. Populate from app_settings (takes precedence over public.providers ONLY if not empty and not placeholder)
+      if (!appError && Array.isArray(appSettings)) {
+        appSettings.forEach(item => {
+          if (item && item.key && item.value !== undefined && item.value !== null && item.value !== '') {
+            const strVal = String(item.value).trim();
+            if (!strVal.includes('PLACEHOLDER')) {
+              newMap.set(item.key, {
+                value: item.value,
+                description: item.description || ''
+              });
+            }
           }
         });
-        cacheMap = newMap;
-        lastFullFetchTime = Date.now();
       }
+
+      cacheMap = newMap;
+      lastFullFetchTime = Date.now();
     } catch (err) {
       console.warn('[CONFIG] Failed to refresh settings from database:', err.message);
     } finally {
