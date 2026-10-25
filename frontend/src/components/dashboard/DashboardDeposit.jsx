@@ -110,15 +110,15 @@ const DashboardDeposit = React.memo(({
       <div className="mt-2 p-3 bg-indigo-50 border border-indigo-200 rounded-lg">
         <div className="flex items-center justify-between">
           <span className="text-xs sm:text-sm font-medium text-indigo-900">You will be charged:</span>
-          <span className="text-sm sm:text-base font-bold text-indigo-700">
-            {currencySymbol} {totalCharged}
+          <span className="text-sm sm:text-base font-bold text-indigo-700 whitespace-nowrap">
+            {currencySymbol}{totalCharged}
           </span>
         </div>
       </div>
     );
   };
 
-  const renderQuickAmounts = (currency = 'GH₵') => (
+  const renderQuickAmounts = (currency = '₵') => (
     <div className="flex items-center gap-2 mt-2.5 flex-wrap">
       {QUICK_DEPOSIT_AMOUNTS.map((amt) => {
         const isSelected = String(depositAmount) === String(amt);
@@ -127,13 +127,13 @@ const DashboardDeposit = React.memo(({
             key={amt}
             type="button"
             onClick={() => setDepositAmount(String(amt))}
-            className={`flex-1 min-w-[70px] py-1.5 px-3 text-xs sm:text-sm font-medium rounded-lg border transition-all duration-150 text-center ${
+            className={`flex-1 min-w-[70px] py-1.5 px-3 text-xs sm:text-sm font-medium rounded-lg border transition-all duration-150 text-center whitespace-nowrap ${
               isSelected
                 ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm font-semibold'
                 : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-300 hover:border-gray-400'
             }`}
           >
-            {currency} {amt}
+            {currency}{amt}
           </button>
         );
       })}
@@ -428,7 +428,7 @@ const DashboardDeposit = React.memo(({
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
             />
-            {renderQuickAmounts('GH₵')}
+            {renderQuickAmounts('₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -572,7 +572,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
-            {renderQuickAmounts('GH₵')}
+            {renderQuickAmounts('₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -616,7 +616,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
-            {renderQuickAmounts('GH₵')}
+            {renderQuickAmounts('₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -660,7 +660,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
-            {renderQuickAmounts('GH₵')}
+            {renderQuickAmounts('₵')}
 
             {isValidAmount && (
               <div className="mt-2 p-3 bg-emerald-50 border border-emerald-200 rounded-lg space-y-1">
@@ -678,7 +678,7 @@ const DashboardDeposit = React.memo(({
                 </div>
                 <div className="flex items-center justify-between text-xs text-emerald-600 pt-0.5">
                   <span>Credited to wallet:</span>
-                  <span className="font-semibold">GH₵ {parsedAmount.toFixed(2)}</span>
+                  <span className="font-semibold whitespace-nowrap">GH₵{parsedAmount.toFixed(2)}</span>
                 </div>
               </div>
             )}
@@ -888,7 +888,7 @@ const DashboardDeposit = React.memo(({
                   className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                   required
                 />
-                {renderQuickAmounts('GH₵')}
+                {renderQuickAmounts('₵')}
                 {renderChargedNotice('GH₵')}
               </div>
               <div>
@@ -993,7 +993,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
-            {renderQuickAmounts('GH₵')}
+            {renderQuickAmounts('₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -1065,7 +1065,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
-            {renderQuickAmounts('GH₵')}
+            {renderQuickAmounts('₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -1116,7 +1116,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
-            {renderQuickAmounts('GH₵')}
+            {renderQuickAmounts('₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
