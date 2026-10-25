@@ -271,13 +271,15 @@ function App() {
               <ReferralTracker />
               <UserPresenceTracker />
               {!isConfigured && <SupabaseSetup />}
-              <button
-                type="button"
-                onClick={() => posthog.captureException(new Error("PostHog source maps test"))}
-                className="fixed bottom-4 left-4 z-[100] rounded bg-red-600 px-4 py-2 font-semibold text-white shadow-lg hover:bg-red-700"
-              >
-                Test PostHog Error Tracking
-              </button>
+              {process.env.NODE_ENV === 'development' && (
+                <button
+                  type="button"
+                  onClick={() => posthog.captureException(new Error("PostHog source maps test"))}
+                  className="fixed bottom-4 left-4 z-[100] rounded bg-red-600 px-4 py-2 font-semibold text-white shadow-lg hover:bg-red-700"
+                >
+                  Test PostHog Error Tracking
+                </button>
+              )}
 
               <Suspense fallback={<PageLoader />}>
                 <Routes>
