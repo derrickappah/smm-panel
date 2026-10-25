@@ -17,6 +17,7 @@ import DashboardOrderForm from '@/components/dashboard/DashboardOrderForm';
 import DashboardOrders from '@/components/dashboard/DashboardOrders';
 import PromotionBanner from '@/components/dashboard/PromotionBanner';
 import ClaimRewardModal from '@/components/dashboard/ClaimRewardModal';
+import PhoneCollectionModal from '@/components/dashboard/PhoneCollectionModal';
 import PremiumNotificationPopup from '@/components/notifications/PremiumNotificationPopup';
 import DashboardSkeleton from '@/components/dashboard/DashboardSkeleton';
 
@@ -3390,6 +3391,19 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
           <ReferralPromoCard onAction={() => navigate('/referrals')} />
         </div> */}
       </div>
+
+      {/* Phone collection prompt for OAuth/Google users missing a phone number */}
+      {displayUser && (!displayUser.phone_number || String(displayUser.phone_number).trim().length < 10) && (
+        <PhoneCollectionModal
+          user={displayUser}
+          onLogout={onLogout}
+          onComplete={async () => {
+            if (onUpdateUser) {
+              await onUpdateUser();
+            }
+          }}
+        />
+      )}
 
       {/* Claim Reward Modal */}
       <ClaimRewardModal
