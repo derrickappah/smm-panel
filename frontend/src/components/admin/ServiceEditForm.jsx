@@ -194,6 +194,7 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
       smmraja_service_id: formData.smmraja_service_id || null,
       smmtake_service_id: formData.smmtake_service_id || null,
       quickmedia_service_id: formData.quickmedia_service_id || null,
+      custom_provider_service_ids: formData.custom_provider_service_ids || {},
       url_type: formData.url_type || null,    // null = skip URL type validation
       is_combo: Boolean(formData.is_combo),
       combo_service_ids: formData.is_combo && formData.combo_service_ids.length > 0

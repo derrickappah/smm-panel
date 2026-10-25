@@ -1,6 +1,10 @@
 import React from 'react';
+import { setupReactErrorHandler } from 'posthog-js/react';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
 import { Button } from '@/components/ui/button';
+import posthog from '@/lib/posthog';
+
+const captureReactError = setupReactErrorHandler(posthog);
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
@@ -26,23 +30,7 @@ class ErrorBoundary extends React.Component {
       return;
     }
 
-    // Deduplicate and cap monitoring reports
-    if (window._errorBoundaryReported) return;
-    window._errorBoundaryReported = true;
-
-    try {
-      fetch('/api/monitoring/client-errors', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          message: error?.message || 'React render error',
-          stack: error?.stack || null,
-          componentStack: errorInfo?.componentStack || null,
-          url: typeof window !== 'undefined' ? window.location.href : '',
-          type: 'react_error_boundary'
-        })
-      }).catch(() => {});
-    } catch { }
+    captureReactError(error, errorInfo);
   }
 
   handleReset = () => {

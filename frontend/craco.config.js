@@ -1,5 +1,6 @@
 // craco.config.js
 const path = require("path");
+const { PosthogWebpackPlugin } = require('@posthog/webpack-plugin');
 require("dotenv").config();
 
 // Conditionally require bundle analyzer
@@ -46,6 +47,9 @@ const webpackConfig = {
     },
     configure: (webpackConfig) => {
       const isProduction = process.env.NODE_ENV === 'production';
+      const posthogSourcemapsEnabled = Boolean(
+        process.env.POSTHOG_API_KEY && process.env.POSTHOG_PROJECT_ID
+      );
 
       // Ensure .tsx and .ts are in resolve extensions (CRA includes them by default, but ensure they're present)
       if (webpackConfig.resolve) {
@@ -150,8 +154,17 @@ const webpackConfig = {
           },
         };
 
-        // Optimize source maps for production
-        webpackConfig.devtool = 'source-map'; // Use source-map for better debugging with acceptable size
+        // The PostHog plugin emits its own maps when uploading; otherwise preserve the existing maps.
+        webpackConfig.devtool = posthogSourcemapsEnabled ? false : 'source-map';
+        webpackConfig.plugins.push(new PosthogWebpackPlugin({
+          personalApiKey: process.env.POSTHOG_API_KEY || '',
+          projectId: process.env.POSTHOG_PROJECT_ID,
+          host: process.env.POSTHOG_HOST,
+          sourcemaps: {
+            enabled: posthogSourcemapsEnabled,
+            deleteAfterUpload: true,
+          },
+        }));
 
         // Performance hints - disabled in CI to prevent build failures
         // Bundle size is acceptable for this application

@@ -237,6 +237,14 @@
                 api_host: apiHost,
                 defaults: '2026-05-30',
                 person_profiles: 'identified_only',
+                disable_session_recording: true,
+                autocapture: {
+                    dom_event_allowlist: ['click', 'change', 'submit']
+                },
+                session_recording: {
+                    maskAllInputs: true,
+                    maskTextSelector: '.ph-mask, .mask-text'
+                },
                 logs: {
                     serviceName: 'boostup-gh-web',
                     environment: window.location.hostname === 'localhost' ? 'development' : 'production'

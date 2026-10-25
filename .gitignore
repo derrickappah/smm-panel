@@ -61,6 +61,8 @@ chainlit.md
 .chainlit
 .ipynb_checkpoints/
 .ac
+.claude/
+.posthog-wizard-cache/
 
 # Deployment
 .vercel
