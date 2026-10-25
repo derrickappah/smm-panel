@@ -399,7 +399,7 @@ const DashboardDeposit = React.memo(({
               type="number"
               step="0.01"
               min="1"
-              placeholder="Enter amount"
+              placeholder="type the amount you want to deposit"
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
@@ -541,7 +541,7 @@ const DashboardDeposit = React.memo(({
               type="number"
               step="0.01"
               min="1"
-              placeholder="Enter the amount you sent"
+              placeholder="type the amount you want to deposit"
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
@@ -584,7 +584,7 @@ const DashboardDeposit = React.memo(({
               type="number"
               step="0.01"
               min="1"
-              placeholder="Enter amount in GH₵"
+              placeholder="type the amount you want to deposit"
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
@@ -627,7 +627,7 @@ const DashboardDeposit = React.memo(({
               type="number"
               step="0.01"
               min="1"
-              placeholder="Enter desired wallet balance in GH₵"
+              placeholder="type the amount you want to deposit"
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
@@ -854,7 +854,7 @@ const DashboardDeposit = React.memo(({
                   type="number"
                   step="0.01"
                   min="1"
-                  placeholder="Enter amount"
+                  placeholder="type the amount you want to deposit"
                   value={depositAmount}
                   onChange={(e) => setDepositAmount(e.target.value)}
                   className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
@@ -958,7 +958,7 @@ const DashboardDeposit = React.memo(({
               type="number"
               step="0.01"
               min="1"
-              placeholder="Enter amount"
+              placeholder="type the amount you want to deposit"
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
@@ -1029,7 +1029,7 @@ const DashboardDeposit = React.memo(({
               type="number"
               step="0.01"
               min="1"
-              placeholder="Enter amount"
+              placeholder="type the amount you want to deposit"
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
@@ -1079,7 +1079,7 @@ const DashboardDeposit = React.memo(({
               type="number"
               step="0.01"
               min="1"
-              placeholder="Enter amount"
+              placeholder="type the amount you want to deposit"
               value={depositAmount}
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
