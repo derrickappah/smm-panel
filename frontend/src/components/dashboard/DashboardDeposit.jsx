@@ -7,6 +7,8 @@ import { Accordion, AccordionContent, AccordionItem, AccordionTrigger } from '@/
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { toast } from 'sonner';
 
+const QUICK_DEPOSIT_AMOUNTS = [15, 25, 50, 100];
+
 const DashboardDeposit = React.memo(({
   depositMethod,
   setDepositMethod,
@@ -115,6 +117,28 @@ const DashboardDeposit = React.memo(({
       </div>
     );
   };
+
+  const renderQuickAmounts = (currency = 'GH₵') => (
+    <div className="flex items-center gap-2 mt-2.5 flex-wrap">
+      {QUICK_DEPOSIT_AMOUNTS.map((amt) => {
+        const isSelected = String(depositAmount) === String(amt);
+        return (
+          <button
+            key={amt}
+            type="button"
+            onClick={() => setDepositAmount(String(amt))}
+            className={`flex-1 min-w-[70px] py-1.5 px-3 text-xs sm:text-sm font-medium rounded-lg border transition-all duration-150 text-center ${
+              isSelected
+                ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm font-semibold'
+                : 'bg-white hover:bg-gray-50 text-gray-700 border-gray-300 hover:border-gray-400'
+            }`}
+          >
+            {currency} {amt}
+          </button>
+        );
+      })}
+    </div>
+  );
 
   // Countdown timer for payment confirmation (60 seconds)
   const [countdown, setCountdown] = useState(60);
@@ -404,6 +428,7 @@ const DashboardDeposit = React.memo(({
               onChange={(e) => setDepositAmount(e.target.value)}
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
             />
+            {renderQuickAmounts('GH₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -547,6 +572,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
+            {renderQuickAmounts('GH₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -590,6 +616,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
+            {renderQuickAmounts('GH₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -633,6 +660,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
+            {renderQuickAmounts('GH₵')}
 
             {isValidAmount && (
               <div className="mt-2 p-3 bg-emerald-50 border border-emerald-200 rounded-lg space-y-1">
@@ -860,6 +888,7 @@ const DashboardDeposit = React.memo(({
                   className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
                   required
                 />
+                {renderQuickAmounts('GH₵')}
                 {renderChargedNotice('GH₵')}
               </div>
               <div>
@@ -964,6 +993,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
+            {renderQuickAmounts('GH₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -1035,6 +1065,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
+            {renderQuickAmounts('GH₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
@@ -1085,6 +1116,7 @@ const DashboardDeposit = React.memo(({
               className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
               required
             />
+            {renderQuickAmounts('GH₵')}
             {renderChargedNotice('GH₵')}
           </div>
           <Button
