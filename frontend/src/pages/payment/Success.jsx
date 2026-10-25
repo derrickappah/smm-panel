@@ -5,6 +5,7 @@ import { Button } from '@/components/ui/button';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { trackMetaEvent } from '@/lib/metaPixel';
+import posthog from '@/lib/posthog';
 
 const SuccessPage = ({ onUpdateUser }) => {
     const navigate = useNavigate();
@@ -58,6 +59,10 @@ const SuccessPage = ({ onUpdateUser }) => {
                         if (onUpdateUser) await onUpdateUser();
                         setIsAwaitingBalance(false);
                         toast.success('Payment verified and balance updated!');
+                        posthog?.capture?.('deposit_completed', {
+                            payment_method: 'korapay',
+                            amount: data.amount ? parseFloat(data.amount) : undefined
+                        });
                         trackMetaEvent('Purchase', {
                             currency: 'GHS',
                             content_name: 'Wallet Deposit (KoraPay)',
@@ -97,6 +102,10 @@ const SuccessPage = ({ onUpdateUser }) => {
                         if (onUpdateUser) await onUpdateUser();
                         setIsAwaitingBalance(false);
                         toast.success('Payment verified and balance updated!');
+                        posthog?.capture?.('deposit_completed', {
+                            payment_method: 'hubtel',
+                            amount: data.amount ? parseFloat(data.amount) : undefined
+                        });
                         trackMetaEvent('Purchase', {
                             currency: 'GHS',
                             content_name: 'Wallet Deposit (Hubtel)',

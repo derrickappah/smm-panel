@@ -14,6 +14,7 @@ import { useSupport } from '@/contexts/support-context';
 import { toast } from 'sonner';
 import type { TicketCategory } from '@/types/support';
 import { ticketSubcategories, getSubcategoriesForCategory } from '@/data/ticketSubcategories';
+import posthog from '@/lib/posthog';
 
 export const TicketForm: React.FC = () => {
   const { createTicket } = useSupport();
@@ -73,6 +74,10 @@ export const TicketForm: React.FC = () => {
       );
 
       if (ticket) {
+        posthog?.capture?.('support_ticket_created', {
+          category,
+          subcategory: subcategory === 'none' ? undefined : subcategory
+        });
         toast.success('Ticket created successfully');
         // Reset form
         setCategory('');

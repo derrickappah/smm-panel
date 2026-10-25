@@ -35,6 +35,7 @@ import {
   TableRow,
 } from "@/components/ui/table";
 import { Badge } from "@/components/ui/badge";
+import posthog from '@/lib/posthog';
 
 const ReferralSection = ({ user }) => {
   const [referralCode, setReferralCode] = useState('');
@@ -131,6 +132,7 @@ const ReferralSection = ({ user }) => {
       if (error) throw error;
 
       if (data.success) {
+        posthog?.capture?.('referral_balance_transferred', { amount });
         toast.success(data.message);
         setIsTransferModalOpen(false);
         setTransferAmount('');
@@ -168,6 +170,7 @@ const ReferralSection = ({ user }) => {
       if (error) throw error;
 
       if (data.success) {
+        posthog?.capture?.('referral_withdrawal_requested', { amount });
         toast.success(data.message);
         setIsWithdrawModalOpen(false);
         setWithdrawalAmount('');

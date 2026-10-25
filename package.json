@@ -8,9 +8,15 @@
     "pages:build": "cd frontend && npm install --legacy-peer-deps && npm run build"
   },
   "dependencies": {
+    "@opentelemetry/api-logs": "^0.223.0",
+    "@opentelemetry/exporter-logs-otlp-http": "^0.300.0",
+    "@opentelemetry/resources": "^3.0.0",
+    "@opentelemetry/sdk-logs": "^3.0.0",
+    "@opentelemetry/sdk-node": "^0.300.0",
     "@supabase/supabase-js": "^2.84.0",
     "@upstash/redis": "^1.38.0",
     "exceljs": "^4.4.0",
-    "jsonwebtoken": "^9.0.3"
+    "jsonwebtoken": "^9.0.3",
+    "posthog-js": "^1.438.21"
   }
 }

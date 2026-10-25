@@ -1,4 +1,4 @@
-import { useState, useEffect, lazy, Suspense, useCallback } from "react";
+import { useState, useEffect, lazy, Suspense, useCallback, useRef } from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
@@ -14,6 +14,7 @@ import { supabase, isConfigured } from "@/lib/supabase";
 import { queryClient } from "@/lib/queryClient";
 import { prefetchPaymentSettings } from "@/hooks/usePaymentMethods";
 import { initDeviceSession } from "@/lib/deviceSession";
+import posthog from "@/lib/posthog";
 import * as serviceWorkerRegistration from "./serviceWorkerRegistration";
 import ReferralTracker from "@/components/ReferralTracker";
 import UserPresenceTracker from "@/components/UserPresenceTracker";
@@ -65,6 +66,7 @@ const ConditionalWhatsAppButton = () => {
 };
 
 function App() {
+  const identifiedUserId = useRef(null);
   const [user, setUser] = useState(() => {
     try {
       const cached = sessionStorage.getItem('boostup_cached_user_profile');
@@ -126,6 +128,20 @@ function App() {
       }
 
       if (session?.user) {
+        if (identifiedUserId.current && identifiedUserId.current !== session.user.id) {
+          posthog?.reset?.();
+          identifiedUserId.current = null;
+        }
+
+        if (identifiedUserId.current !== session.user.id) {
+          const personProperties = {};
+          if (session.user.email) personProperties.email = session.user.email;
+          if (session.user.user_metadata?.name) personProperties.name = session.user.user_metadata.name;
+
+          posthog?.identify?.(session.user.id, personProperties);
+          identifiedUserId.current = session.user.id;
+        }
+
         // Load user profile only when user changes or is explicitly updated (skip redundant DB hits on TOKEN_REFRESHED)
         if (loadedProfileUserId !== session.user.id || event === 'USER_UPDATED') {
           loadedProfileUserId = session.user.id;
@@ -148,6 +164,11 @@ function App() {
           }).catch(() => {});
         }
       } else {
+        if (identifiedUserId.current) {
+          posthog?.reset?.();
+          identifiedUserId.current = null;
+        }
+
         loadedProfileUserId = null;
         setUser(null);
         clearTimeout(fallbackTimeout);

@@ -11,6 +11,7 @@ import { Progress } from '@/components/ui/progress';
 import { Gift, Loader2, CheckCircle, XCircle, AlertCircle, Heart, Eye, ArrowRight, Clock, ShieldCheck, Zap, Lock, Unlock, Trophy } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { useNavigate } from 'react-router-dom';
+import posthog from '@/lib/posthog';
 
 const ClaimRewardModal = ({ isOpen, onClose }) => {
     const [link, setLink] = useState('');
@@ -71,7 +72,10 @@ const ClaimRewardModal = ({ isOpen, onClose }) => {
             if (error) throw new Error(error.message || 'Failed to claim reward');
             return data;
         },
-        onSuccess: (data) => {
+        onSuccess: (data, variables) => {
+            posthog?.capture?.('reward_claimed', {
+                reward_type: variables.type
+            });
             toast.success(data.message || 'Claim successful! 🚀');
             queryClient.invalidateQueries({ queryKey: ['reward-eligibility'] });
             setLink('');

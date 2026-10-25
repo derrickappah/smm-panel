@@ -18,6 +18,8 @@ import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp
 import { ShieldCheck, Mail, RefreshCw, Eye, EyeOff } from 'lucide-react';
 import { trackMetaEvent } from '@/lib/metaPixel';
 import { initDeviceSession, checkDeviceAllowed, checkLoginAllowed } from '@/lib/deviceSession';
+import posthog from '@/lib/posthog';
+import posthogLogger from '@/lib/posthogLogger';
 
 // Email validation function with TLD validation
 const isValidEmail = (email) => {
@@ -476,6 +478,14 @@ const AuthPage = () => {
         }
 
         if (authUser) {
+          posthogLogger.info('authentication completed', {
+            authentication_flow: 'login',
+            login_method: isPhone ? 'phone' : 'email'
+          });
+          posthog?.capture?.('login_completed', {
+            login_method: isPhone ? 'phone' : 'email'
+          });
+
           // Log successful login (non-blocking)
           logLoginAttempt({
             success: true,
@@ -603,6 +613,16 @@ const AuthPage = () => {
           }
 
           if (data.user) {
+            posthogLogger.info('authentication completed', {
+              authentication_flow: 'signup',
+              requires_email_confirmation: !data.session,
+              referral_applied: Boolean(getActiveReferralCode())
+            });
+            posthog?.capture?.('signup_completed', {
+              requires_email_confirmation: !data.session,
+              referral_applied: Boolean(getActiveReferralCode())
+            });
+
             // Track Meta Pixel CompleteRegistration event
             trackMetaEvent('CompleteRegistration', {
               content_name: 'Sign Up',

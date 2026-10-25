@@ -1,6 +1,7 @@
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { getServiceRoleClient } from '../utils/auth.js';
 import { getOrCreateRequestId, verifyMonitoringAccess, recordIncident } from '../utils/monitoring.js';
+import posthogLogger from '../utils/posthogLogger.js';
 
 /**
  * Unified Production Health Check Endpoint
@@ -186,6 +187,17 @@ export default async function handler(req, res) {
 
         const httpStatus = overallStatus === 'critical' ? 503 : 200;
 
+        posthogLogger.info('health check completed', {
+            overall_status: overallStatus,
+            http_status: httpStatus,
+            database_status: checks.database,
+            authentication_status: checks.authentication,
+            payments_status: checks.payments,
+            order_processing_status: checks.order_processing,
+            cron_jobs_status: checks.cron_jobs,
+            duration_ms: Date.now() - startTime
+        });
+
         return res.status(httpStatus).json({
             status: overallStatus,
             timestamp: new Date().toISOString(),
@@ -202,6 +214,10 @@ export default async function handler(req, res) {
         });
 
     } catch (fatalErr) {
+        posthogLogger.error('health check failed', {
+            http_status: 503,
+            duration_ms: Date.now() - startTime
+        });
         return res.status(503).json({
             status: 'critical',
             timestamp: new Date().toISOString(),

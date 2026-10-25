@@ -138,6 +138,8 @@ frontend/node_modules/.cache/default-development/1.pack
 *results*.json
 active_users*.json
 affected_users*.json
+*visitors*.json
+users_with_phone*.json
 sync_and_refund_results.json
 discrepancies.json
 

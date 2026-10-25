@@ -25,6 +25,8 @@ import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { usePromotionPackages } from '@/hooks/useAdminPromotionPackages';
 import { useDepositPolling } from '@/hooks/useDepositPolling';
 import { trackMetaEvent } from '@/lib/metaPixel';
+import posthog from '@/lib/posthog';
+import posthogLogger from '@/lib/posthogLogger';
 // Paystack will be loaded via react-paystack package
 
 const Dashboard = ({ user, onLogout, onUpdateUser }) => {
@@ -1802,6 +1804,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         throw error;
       }
 
+      posthog?.capture?.('manual_deposit_submitted');
       toast.success('Manual deposit submitted! Your funds will be added within 5 minutes after verification.');
       setManualDepositForm({ amount: '', momo_number: '', payment_proof_file: null });
     } catch (error) {
@@ -1868,6 +1871,10 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       }
 
       if (data.success && data.checkoutUrl) {
+        posthog?.capture?.('deposit_checkout_started', {
+          payment_method: 'hubtel',
+          amount
+        });
         console.log('Hubtel payment initiated, redirecting to:', data.checkoutUrl);
         // Save transaction ID if available for potential recovery
         if (data.transactionId) {
@@ -1950,6 +1957,10 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       }
 
       if (data.success && data.checkoutUrl) {
+        posthog?.capture?.('deposit_checkout_started', {
+          payment_method: isNgn ? 'korapay_ngn' : 'korapay_ghs',
+          amount
+        });
         console.log('KoraPay payment initiated, redirecting to:', data.checkoutUrl);
         // Redirect to KoraPay hosted checkout page
         window.location.href = data.checkoutUrl;
@@ -3059,6 +3070,10 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
       // Initialize Paystack popup
       if (window.PaystackPop) {
+        posthog?.capture?.('deposit_checkout_started', {
+          payment_method: 'paystack',
+          amount
+        });
         const handler = window.PaystackPop.setup({
           key: paystackPublicKey,
           email: authUser.email,
@@ -3186,6 +3201,22 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
       // Success
       toast.success('Order placed successfully!');
+
+      const selectedService = services.find(service => service.id === orderForm.service_id);
+      posthogLogger.info('order placement completed', {
+        order_type: orderForm.package_id ? 'promotion_package' : 'service',
+        platform: selectedService?.platform,
+        service_type: selectedService?.service_type,
+        quantity: parseInt(orderForm.quantity) || 1,
+        total_cost: calculatedCost
+      });
+      posthog?.capture?.('order_placed', {
+        order_type: orderForm.package_id ? 'promotion_package' : 'service',
+        platform: selectedService?.platform,
+        service_type: selectedService?.service_type,
+        quantity: parseInt(orderForm.quantity) || 1,
+        total_cost: calculatedCost
+      });
 
       // Track Meta Pixel Purchase event for order placed
       trackMetaEvent('Purchase', {
