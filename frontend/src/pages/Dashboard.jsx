@@ -25,7 +25,7 @@ import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { usePromotionPackages } from '@/hooks/useAdminPromotionPackages';
 import { useDepositPolling } from '@/hooks/useDepositPolling';
 import { trackMetaEvent } from '@/lib/metaPixel';
-import posthog from '@/lib/posthog';
+import posthog, { triggerHighValueRecording } from '@/lib/posthog';
 import posthogLogger from '@/lib/posthogLogger';
 // Paystack will be loaded via react-paystack package
 
@@ -1875,6 +1875,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
           payment_method: 'hubtel',
           amount
         });
+        triggerHighValueRecording('deposit_checkout_started_hubtel');
         console.log('Hubtel payment initiated, redirecting to:', data.checkoutUrl);
         // Save transaction ID if available for potential recovery
         if (data.transactionId) {
@@ -1961,6 +1962,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
           payment_method: isNgn ? 'korapay_ngn' : 'korapay_ghs',
           amount
         });
+        triggerHighValueRecording('deposit_checkout_started_korapay');
         console.log('KoraPay payment initiated, redirecting to:', data.checkoutUrl);
         // Redirect to KoraPay hosted checkout page
         window.location.href = data.checkoutUrl;
@@ -3074,6 +3076,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
           payment_method: 'paystack',
           amount
         });
+        triggerHighValueRecording('deposit_checkout_started_paystack');
         const handler = window.PaystackPop.setup({
           key: paystackPublicKey,
           email: authUser.email,
@@ -3217,6 +3220,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         quantity: parseInt(orderForm.quantity) || 1,
         total_cost: calculatedCost
       });
+      triggerHighValueRecording('order_placed');
 
       // Track Meta Pixel Purchase event for order placed
       trackMetaEvent('Purchase', {
