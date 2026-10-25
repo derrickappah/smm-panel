@@ -50,6 +50,12 @@ const webpackConfig = {
       const posthogSourcemapsEnabled = Boolean(
         process.env.POSTHOG_API_KEY && process.env.POSTHOG_PROJECT_ID
       );
+      const posthogVercelRelease = process.env.VERCEL_GIT_REPO_SLUG && process.env.VERCEL_GIT_COMMIT_SHA
+        ? {
+            releaseName: process.env.VERCEL_GIT_REPO_SLUG,
+            releaseVersion: process.env.VERCEL_GIT_COMMIT_SHA,
+          }
+        : {};
 
       // Ensure .tsx and .ts are in resolve extensions (CRA includes them by default, but ensure they're present)
       if (webpackConfig.resolve) {
@@ -163,6 +169,7 @@ const webpackConfig = {
           sourcemaps: {
             enabled: posthogSourcemapsEnabled,
             deleteAfterUpload: true,
+            ...posthogVercelRelease,
           },
         }));
 

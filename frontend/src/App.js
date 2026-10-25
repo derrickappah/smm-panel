@@ -172,6 +172,9 @@ function App() {
 
         loadedProfileUserId = null;
         setUser(null);
+        try {
+          sessionStorage.removeItem('boostup_cached_user_profile');
+        } catch {}
         clearTimeout(fallbackTimeout);
         setLoading(false);
         if (deviceInitializedForToken !== null) {
@@ -279,17 +282,16 @@ function App() {
   }, [loadUserProfile]);
 
   const logout = useCallback(async (isManualOrEvent) => {
-    const isManual = isManualOrEvent === true || (isManualOrEvent && (isManualOrEvent.target || isManualOrEvent.nativeEvent || isManualOrEvent.preventDefault));
-    if (isManual) {
-      console.log('User initiated manual logout, performing signOut...');
+    console.log('[Auth] Logging out user and clearing cached state...');
+    try {
       await supabase.auth.signOut();
-      setUser(null);
-      try {
-        sessionStorage.removeItem('boostup_cached_user_profile');
-      } catch {}
-    } else {
-      console.warn('Programmatic/automatic logout request blocked to keep session active.');
+    } catch (err) {
+      console.warn('[Auth] SignOut error (ignored):', err);
     }
+    setUser(null);
+    try {
+      sessionStorage.removeItem('boostup_cached_user_profile');
+    } catch {}
   }, []);
 
   if (loading) {

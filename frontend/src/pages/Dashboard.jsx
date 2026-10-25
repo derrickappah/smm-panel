@@ -479,6 +479,45 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     }
   }, [user?.id, verifyPendingPayments]);
 
+  // Verify active auth session validity on /dashboard mount
+  useEffect(() => {
+    let isMounted = true;
+    const verifySessionOnMount = async () => {
+      try {
+        const { data: { session }, error } = await supabase.auth.getSession();
+        if (!isMounted) return;
+
+        if (error || !session?.access_token) {
+          console.warn('[Dashboard] No valid Supabase session on load, redirecting to login');
+          sessionStorage.removeItem('boostup_cached_user_profile');
+          if (onLogout) onLogout();
+          navigate('/auth?reason=session_expired', { replace: true });
+          return;
+        }
+
+        // If session is expired or expiring in under 60 seconds, attempt explicit refresh
+        const nowSec = Date.now() / 1000;
+        if (session.expires_at && nowSec >= session.expires_at - 60) {
+          const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession();
+          if (refreshError || !refreshData?.session?.access_token) {
+            console.warn('[Dashboard] Session expired and refresh failed on load, redirecting to login');
+            sessionStorage.removeItem('boostup_cached_user_profile');
+            if (onLogout) onLogout();
+            navigate('/auth?reason=session_expired', { replace: true });
+            return;
+          }
+        }
+      } catch (err) {
+        console.error('[Dashboard] Error verifying session validity:', err);
+      }
+    };
+
+    verifySessionOnMount();
+    return () => {
+      isMounted = false;
+    };
+  }, [navigate, onLogout]);
+
   // Global error handler for unhandled promise rejections
   useEffect(() => {
     const handleUnhandledRejection = (event) => {
@@ -3145,10 +3184,49 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     setLoading(true);
 
     try {
-      // Get JWT token for API authentication
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!session?.access_token) {
-        throw new Error('Not authenticated - please log in again.');
+      // 1. Clean & validate quantity
+      const cleanQtyString = String(orderForm.quantity || '').replace(/,/g, '').trim();
+      const parsedQty = parseInt(cleanQtyString, 10) || 0;
+
+      // Validate service min/max bounds on frontend
+      if (orderForm.service_id && !orderForm.package_id) {
+        const s = services.find(srv => srv.id === orderForm.service_id);
+        if (s) {
+          const minQ = Number(s.min_quantity || 0);
+          const maxQ = Number(s.max_quantity || 0);
+          if (minQ > 0 && parsedQty < minQ) {
+            toast.error(`Quantity must be at least ${minQ.toLocaleString()}`);
+            setIsSubmitting(false);
+            setLoading(false);
+            return;
+          }
+          if (maxQ > 0 && parsedQty > maxQ) {
+            toast.error(`Quantity cannot exceed ${maxQ.toLocaleString()}`);
+            setIsSubmitting(false);
+            setLoading(false);
+            return;
+          }
+        }
+      }
+
+      // 2. Get JWT token for API authentication and verify session lifecycle
+      let { data: { session }, error: sessionErr } = await supabase.auth.getSession();
+      const nowSec = Date.now() / 1000;
+      if (session && session.expires_at && nowSec >= session.expires_at - 60) {
+        console.log('[Dashboard] Order placement token expiring soon, explicitly refreshing session...');
+        const { data: refreshData, error: refreshErr } = await supabase.auth.refreshSession();
+        if (!refreshErr && refreshData?.session?.access_token) {
+          session = refreshData.session;
+        }
+      }
+
+      if (sessionErr || !session?.access_token) {
+        console.warn('[Dashboard] No valid session when placing order, redirecting to login');
+        toast.error('Session expired. Please log in again.');
+        sessionStorage.removeItem('boostup_cached_user_profile');
+        if (onLogout) onLogout();
+        navigate('/auth?reason=session_expired', { replace: true });
+        return;
       }
 
       // Compute estimated cost safely from state
@@ -3158,10 +3236,9 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         if (pkg) calculatedCost = parseFloat(pkg.price || 0);
       } else if (orderForm.service_id) {
         const s = services.find(srv => srv.id === orderForm.service_id);
-        if (s && orderForm.quantity) {
-          const qty = parseInt(orderForm.quantity) || 0;
+        if (s && parsedQty > 0) {
           const rateUnit = s.rate_unit || 1000;
-          calculatedCost = (qty / rateUnit) * (s.rate || 0);
+          calculatedCost = (parsedQty / rateUnit) * (s.rate || 0);
         }
       }
 
@@ -3180,7 +3257,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
           service_id: orderForm.service_id || null,
           package_id: orderForm.package_id || null,
           link: orderForm.link.trim(),
-          quantity: parseInt(orderForm.quantity) || 1,
+          quantity: parsedQty > 0 ? parsedQty : 1,
           comments: orderForm.comments || '',
           total_cost: calculatedCost > 0 ? calculatedCost : undefined
         })
@@ -3197,7 +3274,9 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       if (!response.ok) {
         if (response.status === 401) {
           toast.error('Session expired. Please log in again.');
+          sessionStorage.removeItem('boostup_cached_user_profile');
           if (onLogout) onLogout();
+          navigate('/auth?reason=session_expired', { replace: true });
           return;
         }
         throw new Error(result?.error || result?.message || 'Failed to place order. Please try again.');
@@ -3211,14 +3290,14 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         order_type: orderForm.package_id ? 'promotion_package' : 'service',
         platform: selectedService?.platform,
         service_type: selectedService?.service_type,
-        quantity: parseInt(orderForm.quantity) || 1,
+        quantity: parsedQty > 0 ? parsedQty : 1,
         total_cost: calculatedCost
       });
       posthog?.capture?.('order_placed', {
         order_type: orderForm.package_id ? 'promotion_package' : 'service',
         platform: selectedService?.platform,
         service_type: selectedService?.service_type,
-        quantity: parseInt(orderForm.quantity) || 1,
+        quantity: parsedQty > 0 ? parsedQty : 1,
         total_cost: calculatedCost
       });
       triggerHighValueRecording('order_placed');
@@ -3228,7 +3307,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         value: calculatedCost > 0 ? calculatedCost : undefined,
         currency: 'GHS',
         content_name: orderForm.service_id ? `Service ${orderForm.service_id}` : (orderForm.package_id ? `Package ${orderForm.package_id}` : 'SMM Order'),
-        num_items: parseInt(orderForm.quantity) || 1
+        num_items: parsedQty > 0 ? parsedQty : 1
       });
 
       // Update optimistic balance from server response
@@ -3252,7 +3331,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       setIsSubmitting(false);
       setLoading(false);
     }
-  }, [orderForm, isSubmitting, onUpdateUser, fetchRecentOrders]);
+  }, [orderForm, isSubmitting, onUpdateUser, fetchRecentOrders, services, promotionPackages, onLogout, navigate]);
 
   if (!displayUser) {
     return <DashboardSkeleton />;

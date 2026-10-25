@@ -120,6 +120,8 @@ const OrderHistory = ({ user, onLogout }) => {
           total_cost: parseFloat(order.total_cost || 0),
           refund_amount: refundAmount,
           status: order.status,
+          last_status_check: order.last_status_check,
+          component_provider_order_ids: order.component_provider_order_ids,
           created_at: order.created_at,
           smmgen_order_id: order.smmgen_order_id,
           smmcost_order_id: order.smmcost_order_id,
@@ -314,15 +316,33 @@ const OrderHistory = ({ user, onLogout }) => {
 
       if (result.errors && result.errors.length > 0) {
         console.warn('Order status query issue:', result.errors[0].error);
-        toast.error('Unable to refresh order status at the moment. Please try again shortly.');
+        const errMsg = result.errors[0].error || '';
+        if (errMsg.includes('Network connection') || errMsg.includes('Load failed') || errMsg.includes('Failed to fetch')) {
+          toast.error('Connection issue refreshing status. Tap "Check" to retry.');
+        } else {
+          toast.error(errMsg || 'Unable to refresh order status at the moment. Please try again shortly.');
+        }
       } else {
-        toast.success(`Order status checked: ${result.newStatus || order.status}`);
+        const detail = (result.results && result.results.find(r => r.id === order.id)) || null;
+        const newStatus = detail ? (detail.new || detail.status) : result.newStatus;
+        if (newStatus && newStatus !== order.status) {
+          toast.success(`Order status updated to ${newStatus}!`);
+        } else if (result.updated > 0) {
+          toast.success('Order status updated!');
+        } else {
+          toast.info(`Order status is up to date (${order.status})`);
+        }
         fetchData();
       }
 
     } catch (error) {
       console.error(`Error checking status for order ${order.id}:`, error);
-      toast.error('Unable to check order status. Please check your connection and try again.');
+      const msg = error.message || '';
+      if (msg.includes('Load failed') || msg.includes('Failed to fetch') || msg.includes('NetworkError')) {
+        toast.error('Network connection issue. Tap "Check" to retry.');
+      } else {
+        toast.error('Unable to check order status right now. Please try again.');
+      }
     } finally {
       setCheckingStatus(prev => ({ ...prev, [order.id]: false }));
     }

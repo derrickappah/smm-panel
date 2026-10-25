@@ -129,11 +129,15 @@ const AuthPage = () => {
   const [showPassword, setShowPassword] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
 
-  // Surface OAuth errors if returning from failed redirect
+  // Surface OAuth errors or session expiration if returning from failed redirect / session timeout
   useEffect(() => {
     const errorParam = searchParams.get('error_description') || searchParams.get('error');
     if (errorParam) {
       toast.error(decodeURIComponent(errorParam.replace(/\+/g, ' ')));
+    }
+    const reason = searchParams.get('reason');
+    if (reason === 'session_expired' || searchParams.get('expired') === 'true') {
+      toast.error('Your session has expired. Please log in again to continue.');
     }
   }, [searchParams]);
 

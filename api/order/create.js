@@ -79,14 +79,19 @@ export default async function handler(req, res) {
             });
         }
 
-        const { service_id, package_id, link: rawLink, quantity, total_cost, comments } = req.body;
+        const { service_id, package_id, link: rawLink, quantity: rawQuantity, total_cost, comments } = req.body;
+
+        // Clean & parse quantity (supports numbers or comma-formatted strings e.g. "1,000")
+        const quantity = typeof rawQuantity === 'string'
+            ? parseInt(rawQuantity.replace(/,/g, '').trim(), 10)
+            : parseInt(rawQuantity, 10);
 
         // ── Basic field validation ────────────────────────────────────────────
         if (!rawLink || typeof rawLink !== 'string' || rawLink.trim() === '') {
             return res.status(400).json({ error: 'Missing required fields' });
         }
-        if (!quantity || (!service_id && !package_id)) {
-            return res.status(400).json({ error: 'Missing required fields' });
+        if (!quantity || isNaN(quantity) || quantity <= 0 || (!service_id && !package_id)) {
+            return res.status(400).json({ error: 'Missing or invalid required fields' });
         }
 
         const supabase = getServiceRoleClient();
@@ -229,9 +234,11 @@ export default async function handler(req, res) {
                 }
             }
 
-            if (quantity < service.min_quantity || quantity > service.max_quantity) {
+            const minQty = Number(service.min_quantity || 0);
+            const maxQty = Number(service.max_quantity || 0);
+            if ((minQty > 0 && quantity < minQty) || (maxQty > 0 && quantity > maxQty)) {
                 return res.status(400).json({
-                    error: `Quantity must be between ${service.min_quantity} and ${service.max_quantity}`,
+                    error: `Quantity must be between ${minQty.toLocaleString()} and ${maxQty.toLocaleString()}`,
                 });
             }
 

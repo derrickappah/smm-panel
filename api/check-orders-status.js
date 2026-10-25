@@ -150,28 +150,36 @@ export default async function handler(req, res) {
             return res.status(400).json({ error: 'Missing or invalid orderIds array' });
         }
 
-        // Check if user is admin to determine client type (cached via Redis + memory)
+        // Check if user is admin to determine query scope
         const role = await getUserRole(user, userClient);
         const isAdmin = role === 'admin';
-
-        // Use service role for admins to bypass RLS, user client for regular users
-        const dbClient = isAdmin ? getServiceRoleClient() : userClient;
+        const adminClient = getServiceRoleClient();
 
         console.log(`[StatusCheck] Request by ${user.id} (isAdmin: ${isAdmin}) for ${orderIds.length} orders`);
 
-        // 2. Fetch orders from database (restricted by client permissions)
-        const { data: rawOrders, error: fetchError } = await dbClient
+        // 2. Fetch orders from database (scope to user_id for regular users to enforce security)
+        let orderQuery = adminClient
             .from('orders')
             .select('id, user_id, status, last_status_check, quantity, total_cost, component_provider_order_ids, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id')
-            .in('id', orderIds.slice(0, 100)); // Increased limit to 100
+            .in('id', orderIds.slice(0, 100)); // Limit to 100
+
+        if (!isAdmin) {
+            orderQuery = orderQuery.eq('user_id', user.id);
+        }
+
+        const { data: rawOrders, error: fetchError } = await orderQuery;
 
         if (fetchError) throw fetchError;
         let orders = rawOrders || [];
         if (orders.length === 0) {
-            const { data: comboOrders } = await dbClient
+            let comboQuery = adminClient
                 .from('combo_parent_orders')
                 .select('id, user_id, status')
                 .in('id', orderIds.slice(0, 100));
+            if (!isAdmin) {
+                comboQuery = comboQuery.eq('user_id', user.id);
+            }
+            const { data: comboOrders } = await comboQuery;
             if (comboOrders && comboOrders.length > 0) {
                 const comboCheckHandler = (await import('./order/check-combo-status.js')).default;
                 req.body = { parent_order_id: comboOrders[0].id };
@@ -247,22 +255,37 @@ export default async function handler(req, res) {
             const ids = providerOrders.map(o => o[orderIdField]).join(',');
             console.log(`[StatusCheck] Checking ${providerName} batch: ${ids}`);
 
+            const controller = new AbortController();
+            const timeoutId = setTimeout(() => controller.abort(), 6000); // 6s per provider call to prevent Vercel 15s timeouts
+
             try {
                 let response;
                 if (isJson) {
                     response = await fetch(apiUrl, {
                         method: 'POST',
                         headers: { 'Content-Type': 'application/json' },
-                        body: JSON.stringify({ key: apiKey, action: 'status', orders: ids })
+                        body: JSON.stringify({ key: apiKey, action: 'status', orders: ids }),
+                        signal: controller.signal
                     });
                 } else {
                     response = await fetch(apiUrl, {
                         method: 'POST',
-                        body: new URLSearchParams({ key: apiKey, action: 'status', orders: ids })
+                        body: new URLSearchParams({ key: apiKey, action: 'status', orders: ids }),
+                        signal: controller.signal
                     });
                 }
+                clearTimeout(timeoutId);
 
-                const data = await response.json();
+                let data = null;
+                try {
+                    data = await response.json();
+                } catch (jsonErr) {
+                    console.warn(`[StatusCheck] ${providerName} returned non-JSON response:`, jsonErr.message);
+                }
+
+                if (!response.ok || !data) {
+                    throw new Error(data?.error || `${providerName} responded with status ${response.status}`);
+                }
 
                 // SMM panels return an object keyed by order ID when 'orders' action is used
                 // Example: { "123": { "status": "Completed" }, "124": { "status": "Processing" } }
@@ -282,8 +305,6 @@ export default async function handler(req, res) {
                                                order.status !== 'refunded';
 
                             if (shouldRefund) {
-                                // Use service role client for refunds to ensure it has permissions
-                                const adminClient = getServiceRoleClient();
                                 refundResult = await handleAutomaticRefund(adminClient, order, statusInfo, mappedStatus);
                             }
 
@@ -297,7 +318,8 @@ export default async function handler(req, res) {
                                 updateFields.status = mappedStatus;
                             }
 
-                            if (await dbClient.from('orders').update(updateFields).eq('id', order.id)) {
+                            const { error: updateErr } = await adminClient.from('orders').update(updateFields).eq('id', order.id);
+                            if (!updateErr) {
                                 results.updated++;
                                 results.details.push({ 
                                     id: order.id, 
@@ -323,7 +345,6 @@ export default async function handler(req, res) {
                                                    order.status !== 'refunded';
 
                                 if (shouldRefund) {
-                                    const adminClient = getServiceRoleClient();
                                     refundResult = await handleAutomaticRefund(adminClient, order, data, mappedStatus);
                                 }
 
@@ -335,7 +356,8 @@ export default async function handler(req, res) {
                                     updateFields.status = mappedStatus;
                                 }
 
-                                if (await dbClient.from('orders').update(updateFields).eq('id', order.id)) {
+                                const { error: updateErr } = await adminClient.from('orders').update(updateFields).eq('id', order.id);
+                                if (!updateErr) {
                                     results.updated++;
                                     results.details.push({ 
                                         id: order.id, 
@@ -354,9 +376,10 @@ export default async function handler(req, res) {
                     }
                 }
             } catch (err) {
-                console.error(`[StatusCheck] Error in ${providerName} batch:`, err);
+                clearTimeout(timeoutId);
+                console.error(`[StatusCheck] Error in ${providerName} batch:`, err.message || err);
                 for (const order of providerOrders) {
-                    results.errors.push({ id: order.id, provider: providerName, error: err.message });
+                    results.errors.push({ id: order.id, provider: providerName, error: err.message || 'Provider query timeout' });
                 }
             }
         };
@@ -442,9 +465,9 @@ export default async function handler(req, res) {
             ...dynamicPromises
         ]);
 
-        // Single batched write for all orders whose status was unchanged
+        // Single batched write for all orders whose status was unchanged (using service role to bypass RLS)
         if (unchangedIds.length > 0) {
-            const { error: batchErr } = await dbClient
+            const { error: batchErr } = await adminClient
                 .from('orders')
                 .update({ last_status_check: new Date().toISOString() })
                 .in('id', unchangedIds);

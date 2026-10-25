@@ -74,7 +74,8 @@ const DashboardOrderForm = React.memo(({
     // Otherwise calculate from service
     if (!selectedService || !orderForm.quantity) return '0.00';
 
-    const quantity = parseInt(orderForm.quantity);
+    const cleanQty = String(orderForm.quantity).replace(/,/g, '').trim();
+    const quantity = parseInt(cleanQty, 10);
     if (isNaN(quantity) || quantity <= 0) return '0.00';
 
     const rateUnit = selectedService.rate_unit || 1000;
@@ -121,7 +122,10 @@ const DashboardOrderForm = React.memo(({
   }, [setOrderForm]);
 
   const handleQuantityChange = useCallback((e) => {
-    setOrderForm(prev => ({ ...prev, quantity: e.target.value }));
+    const rawVal = e.target.value;
+    // Allow digits and commas for flexible numeric formatting
+    const filteredVal = rawVal.replace(/[^0-9,]/g, '');
+    setOrderForm(prev => ({ ...prev, quantity: filteredVal }));
   }, [setOrderForm]);
 
   const handleCommentsChange = useCallback((e) => {
@@ -401,8 +405,9 @@ const DashboardOrderForm = React.memo(({
           <Input
             id="quantity"
             data-testid="order-quantity-input"
-            type="number"
-            placeholder="1000"
+            type="text"
+            inputMode="numeric"
+            placeholder="1,000"
             value={orderForm.quantity}
             onChange={handleQuantityChange}
             disabled={!!selectedPackage || isCustomCommentsService}
@@ -423,7 +428,7 @@ const DashboardOrderForm = React.memo(({
           {selectedService && !isCustomCommentsService && (
             <div className="mt-2 space-y-1">
               <p className="text-xs sm:text-sm text-gray-600">
-                Min: {selectedService.min_quantity} | Max: {selectedService.max_quantity}
+                Min: {Number(selectedService.min_quantity || 0).toLocaleString()} | Max: {Number(selectedService.max_quantity || 0).toLocaleString()}
               </p>
               {selectedService.is_combo && selectedService.combo_service_ids && (
                 <div className="mt-2 p-3 bg-purple-50 border border-purple-200 rounded-lg">

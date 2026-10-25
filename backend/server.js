@@ -6,6 +6,25 @@ const axios = require('axios');
 const { createClient } = require('@supabase/supabase-js');
 require('dotenv').config();
 
+const posthogProjectToken = process.env.POSTHOG_PROJECT_TOKEN;
+const posthogHost = process.env.POSTHOG_HOST;
+let posthog;
+let setupExpressErrorHandler;
+
+if (!posthogProjectToken || !posthogHost) {
+  if (process.env.NODE_ENV !== 'production') {
+    const missingPostHogVariable = posthogProjectToken ? 'POSTHOG_HOST' : 'POSTHOG_PROJECT_TOKEN';
+    throw new Error(`${missingPostHogVariable} variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once ${missingPostHogVariable} is configured`);
+  }
+} else {
+  const posthogNode = require('posthog-node');
+  posthog = new posthogNode.PostHog(posthogProjectToken, {
+    host: posthogHost,
+    enableExceptionAutocapture: true
+  });
+  setupExpressErrorHandler = posthogNode.setupExpressErrorHandler;
+}
+
 const app = express();
 const PORT = process.env.PORT || 5000;
 
@@ -1320,6 +1339,10 @@ app.post('/api/order/place-combo-order', async (req, res) => {
 });
 
 
+if (posthog) {
+  setupExpressErrorHandler(posthog, app);
+}
+
 // Global Centralized Express Error Handler (OWASP A09 Information Leak Prevention)
 app.use((err, req, res, next) => {
   console.error('[UNHANDLED EXPRESS ERROR]', {
@@ -1337,15 +1360,6 @@ app.use((err, req, res, next) => {
   res.status(500).json({
     error: 'An internal error occurred. Please try again later.'
   });
-});
-
-// Process-level unhandled exception & rejection monitors
-process.on('unhandledRejection', (reason, promise) => {
-  console.error('[SECURITY MONITOR] Unhandled Promise Rejection at:', promise, 'reason:', reason);
-});
-
-process.on('uncaughtException', (err) => {
-  console.error('[SECURITY MONITOR] Uncaught Exception:', err);
 });
 
 app.listen(PORT, () => {

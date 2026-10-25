@@ -358,6 +358,11 @@ export const shouldCheckOrder = (order, minIntervalMinutes = 5) => {
   const hasSmmRajaId = order.smmraja_order_id && String(order.smmraja_order_id).toLowerCase() !== "order not placed at smmraja";
   const hasSmmTakeId = order.smmtake_order_id && String(order.smmtake_order_id).toLowerCase() !== "order not placed at smmtake";
   const hasQuickMediaId = order.quickmedia_order_id && String(order.quickmedia_order_id).toLowerCase() !== "order not placed at quickmedia";
+  const hasDynamicId = order.dynamic_order_id &&
+    String(order.dynamic_order_id).trim() !== '' &&
+    !String(order.dynamic_order_id).toLowerCase().includes('not placed');
+  const hasComponentIds = Array.isArray(order.component_provider_order_ids) &&
+    order.component_provider_order_ids.length > 0;
 
   // Debug logging for JB SMM Panel orders
   if (jbsmmpanelId) {
@@ -379,8 +384,11 @@ export const shouldCheckOrder = (order, minIntervalMinutes = 5) => {
     });
   }
 
-  // Skip if no valid order ID from any panel
-  if (!hasSmmgenId && !hasSmmcostId && !hasJbsmmpanelId && !hasWorldofsmmId && !hasG1618Id && !hasOldSmmId && !hasApiOwnerId && !hasTikstaId && !hasSmmRajaId && !hasSmmTakeId && !hasQuickMediaId) {
+  const hasAnyValidId = hasSmmgenId || hasSmmcostId || hasJbsmmpanelId || hasWorldofsmmId || hasG1618Id || hasOldSmmId || hasApiOwnerId || hasTikstaId || hasSmmRajaId || hasSmmTakeId || hasQuickMediaId || hasDynamicId || hasComponentIds;
+
+  // If minIntervalMinutes > 0 (background periodic sync), require an existing provider ID
+  // If minIntervalMinutes === 0 (manual user check), allow check so user gets status feedback
+  if (!hasAnyValidId && minIntervalMinutes > 0) {
     if (jbsmmpanelId) {
       console.log('[orderStatusCheck] shouldCheckOrder - Skipping JB SMM Panel order (no valid ID):', {
         orderId: order.id,
@@ -1021,10 +1029,19 @@ export const checkOrdersStatusBatch = async (orders, options = {}) => {
 
       // Get current session for authentication
       const authResult = await supabase.auth.getSession();
-      const session = authResult?.data?.session;
+      let session = authResult?.data?.session;
 
       if (!session) {
         throw new Error('No active session found. Authentication required.');
+      }
+
+      // Proactively refresh session token if expiring within 60s
+      const nowSec = Date.now() / 1000;
+      if (session.expires_at && nowSec >= session.expires_at - 60) {
+        const { data: refData } = await supabase.auth.refreshSession();
+        if (refData?.session?.access_token) {
+          session = refData.session;
+        }
       }
 
       // Batch size for server-side check (matching safety limit on backend)
@@ -1041,6 +1058,33 @@ export const checkOrdersStatusBatch = async (orders, options = {}) => {
 
       console.log(`[orderStatusCheck] Splitting ${orderIds.length} orders into ${totalBatches} batches of ${BATCH_SIZE}`);
 
+      // Helper with exponential backoff retry for network resiliency
+      const fetchWithRetry = async (batchIds, token, maxRetries = 2) => {
+        let attempt = 0;
+        let lastErr = null;
+        while (attempt <= maxRetries) {
+          try {
+            const res = await fetch('/api/check-orders-status', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+              },
+              body: JSON.stringify({ orderIds: batchIds })
+            });
+            return res;
+          } catch (err) {
+            lastErr = err;
+            if (attempt >= maxRetries) break;
+            attempt++;
+            const delay = Math.pow(2, attempt) * 500; // 1000ms, 2000ms
+            console.log(`[orderStatusCheck] Retrying batch request in ${delay}ms (attempt ${attempt}/${maxRetries})...`);
+            await new Promise(r => setTimeout(r, delay));
+          }
+        }
+        throw lastErr;
+      };
+
       // Process batches sequentially to avoid overwhelming the server and handle timeouts gracefully
       for (let i = 0; i < orderIds.length; i += BATCH_SIZE) {
         const currentBatchIds = orderIds.slice(i, i + BATCH_SIZE);
@@ -1049,14 +1093,7 @@ export const checkOrdersStatusBatch = async (orders, options = {}) => {
         console.log(`[orderStatusCheck] Processing batch ${batchNum}/${totalBatches} (${currentBatchIds.length} orders)`);
 
         try {
-          const response = await fetch('/api/check-orders-status', {
-            method: 'POST',
-            headers: {
-              'Content-Type': 'application/json',
-              'Authorization': `Bearer ${session.access_token}`
-            },
-            body: JSON.stringify({ orderIds: currentBatchIds })
-          });
+          const response = await fetchWithRetry(currentBatchIds, session.access_token, 2);
 
           if (!response.ok) {
             let errorMsg = `Server error during batch ${batchNum}: ${response.status}`;
@@ -1093,9 +1130,13 @@ export const checkOrdersStatusBatch = async (orders, options = {}) => {
           }
         } catch (batchErr) {
           console.error(`[orderStatusCheck] Error in batch ${batchNum}:`, batchErr);
+          let friendlyError = batchErr.message || 'Status query failed';
+          if (friendlyError.includes('Load failed') || friendlyError.includes('Failed to fetch') || friendlyError.includes('NetworkError')) {
+            friendlyError = 'Network connection interrupted while refreshing status. Tap Check to retry.';
+          }
           aggregateResult.errors.push({
             batch: batchNum,
-            error: batchErr.message,
+            error: friendlyError,
             orderIds: currentBatchIds
           });
         }
@@ -1105,8 +1146,17 @@ export const checkOrdersStatusBatch = async (orders, options = {}) => {
 
       return aggregateResult;
     } catch (err) {
-      console.error('[orderStatusCheck] Server-side bulk check failed, falling back to client-side:', err);
-      // Continue to client-side orchestration as fallback if server fails
+      console.error('[orderStatusCheck] Server-side bulk check failed:', err);
+      let friendlyMsg = err.message || 'Failed to refresh order status';
+      if (friendlyMsg.includes('Load failed') || friendlyMsg.includes('Failed to fetch') || friendlyMsg.includes('NetworkError')) {
+        friendlyMsg = 'Network connection interrupted while refreshing status. Tap Check to retry.';
+      }
+      return {
+        checked: ordersToCheck.length,
+        updated: 0,
+        errors: [{ error: friendlyMsg }],
+        results: []
+      };
     }
   }
 
