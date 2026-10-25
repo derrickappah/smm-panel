@@ -77,6 +77,10 @@ if (isConfigured) {
         data: null,
         error: { message: 'Supabase not configured. Please update .env file with your Supabase credentials.' }
       }),
+      signInWithOAuth: () => Promise.resolve({
+        data: null,
+        error: { message: 'Supabase not configured. Please update .env file with your Supabase credentials.' }
+      }),
       signOut: () => Promise.resolve({ error: null }),
       getUser: () => Promise.resolve({ data: { user: null }, error: null }),
       resetPasswordForEmail: () => Promise.resolve({

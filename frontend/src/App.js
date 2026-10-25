@@ -190,10 +190,10 @@ function App() {
     };
   }, []);
 
-  const loadUserProfile = useCallback(async (userId) => {
+  const loadUserProfile = useCallback(async (userId, retryCount = 0) => {
     if (!userId) return;
     
-    console.log(`[PROFILE] Loading profile for: ${userId}`);
+    console.log(`[PROFILE] Loading profile for: ${userId} (attempt ${retryCount + 1})`);
     try {
       const { data: profile, error } = await supabase
         .from("profiles")
@@ -219,8 +219,45 @@ function App() {
         } catch {
           // Ignore storage errors
         }
+      } else if (retryCount < 3) {
+        // Retry shortly in case trigger on auth.users is slightly delayed during OAuth or initial signup
+        console.log(`[PROFILE] Profile not yet found, retrying in 600ms (attempt ${retryCount + 1})...`);
+        setTimeout(() => {
+          loadUserProfile(userId, retryCount + 1);
+        }, 600);
+        return;
       } else {
-        console.warn("[PROFILE] No profile found for user ID");
+        console.warn("[PROFILE] No profile found for user ID after retries, attempting fallback creation...");
+        try {
+          const { data: authData } = await supabase.auth.getUser();
+          const authUser = authData?.user;
+          if (authUser && authUser.id === userId) {
+            const userName = authUser.user_metadata?.full_name ||
+                             authUser.user_metadata?.name ||
+                             (authUser.email ? authUser.email.split('@')[0] : 'User');
+            const { data: newProfile, error: insertError } = await supabase
+              .from('profiles')
+              .insert({
+                id: authUser.id,
+                email: authUser.email,
+                name: userName,
+                balance: 0.0,
+                role: 'user',
+              })
+              .select('*')
+              .maybeSingle();
+
+            if (!insertError && newProfile) {
+              console.log("[PROFILE] Fallback profile created:", newProfile.email);
+              setUser(newProfile);
+              sessionStorage.setItem('boostup_cached_user_profile', JSON.stringify(newProfile));
+              return;
+            }
+          }
+        } catch (fbErr) {
+          console.warn("[PROFILE] Fallback profile creation error:", fbErr);
+        }
+
         setUser(null);
         try {
           sessionStorage.removeItem('boostup_cached_user_profile');
