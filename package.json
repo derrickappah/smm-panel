@@ -17,6 +17,7 @@
     "@upstash/redis": "^1.38.0",
     "exceljs": "^4.4.0",
     "jsonwebtoken": "^9.0.3",
-    "posthog-js": "^1.438.21"
+    "posthog-js": "^1.438.21",
+    "posthog-node": "^5.57.1"
   }
 }
