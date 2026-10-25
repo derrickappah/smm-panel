@@ -192,21 +192,17 @@
     -->
     <script>
         (function (document, posthog) {
-            var projectToken = '%REACT_APP_POSTHOG_KEY%';
-            var apiHost = '%REACT_APP_POSTHOG_HOST%';
-            var isDevelopment = window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+            var rawToken = '%REACT_APP_POSTHOG_KEY%';
+            var projectToken = (rawToken && rawToken !== '%REACT_APP_POSTHOG_KEY%') 
+                ? rawToken 
+                : 'phc_D8WJcheonJW79BAmUANFUjuKxoiuaG3edU4M6QHP9abi';
 
-            if (!projectToken || projectToken === '%REACT_APP_POSTHOG_KEY%') {
-                if (isDevelopment) {
-                    console.error('REACT_APP_POSTHOG_KEY variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once REACT_APP_POSTHOG_KEY is configured');
-                }
-                return;
-            }
+            var rawHost = '%REACT_APP_POSTHOG_HOST%';
+            var apiHost = (rawHost && rawHost !== '%REACT_APP_POSTHOG_HOST%')
+                ? rawHost
+                : 'https://us.i.posthog.com';
 
-            if (!apiHost || apiHost === '%REACT_APP_POSTHOG_HOST%') {
-                if (isDevelopment) {
-                    console.error('REACT_APP_POSTHOG_HOST variable required by PostHog is missing or un-configured, this causes events to be silently missed. This error stops appearing once REACT_APP_POSTHOG_HOST is configured');
-                }
+            if (!projectToken) {
                 return;
             }
 

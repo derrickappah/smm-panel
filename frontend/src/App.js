@@ -19,6 +19,7 @@ import * as serviceWorkerRegistration from "./serviceWorkerRegistration";
 import ReferralTracker from "@/components/ReferralTracker";
 import UserPresenceTracker from "@/components/UserPresenceTracker";
 import MetaPixelTracker from "@/components/MetaPixelTracker";
+import PostHogTracker from "@/components/PostHogTracker";
 
 
 // Lazy load all page components for code splitting
@@ -265,6 +266,7 @@ function App() {
           <BrowserRouter>
 
             <div className="min-h-screen bg-background">
+              <PostHogTracker />
               <MetaPixelTracker />
               <ReferralTracker />
               <UserPresenceTracker />
