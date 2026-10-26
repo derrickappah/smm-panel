@@ -55,6 +55,7 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
     combo_service_ids: normalizeComboServices(service.combo_service_ids),
     combo_smmgen_service_ids: service.combo_smmgen_service_ids || [],
     seller_only: service.seller_only || false,
+    send_to_telegram: service.send_to_telegram === true,
     enabled: service.enabled === true // Explicitly check for true, default to false if null/undefined
   });
 
@@ -204,6 +205,7 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
         ? formData.combo_smmgen_service_ids
         : null,
       seller_only: Boolean(formData.seller_only),
+      send_to_telegram: Boolean(formData.send_to_telegram),
       enabled: Boolean(formData.enabled) // Explicitly convert to boolean
     };
 
@@ -567,6 +569,19 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
           Seller-only service
         </Label>
       </div>
+      <div className="flex items-center space-x-2 p-3 border border-gray-200 rounded-lg bg-sky-50">
+        <input
+          type="checkbox"
+          id="edit_send_to_telegram"
+          checked={Boolean(formData.send_to_telegram)}
+          onChange={(e) => setFormData({ ...formData, send_to_telegram: e.target.checked })}
+          className="w-4 h-4 text-sky-600 border-gray-300 rounded focus:ring-sky-500"
+        />
+        <Label htmlFor="edit_send_to_telegram" className="text-sm font-medium text-gray-900">
+          Route to Telegram Bot (Manual worker execution)
+        </Label>
+      </div>
+
       <div className="flex items-center space-x-2 p-3 border border-gray-200 rounded-lg bg-green-50">
         <input
           type="checkbox"

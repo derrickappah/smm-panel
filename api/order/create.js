@@ -3,6 +3,7 @@ import { placeProviderOrder, extractOrderId } from '../utils/providers.js';
 import { getConfig } from '../utils/config.js';
 import { getActiveDynamicProviders } from '../utils/dynamicProviderClient.js';
 import comboHandler from './place-combo-order.js';
+import { broadcastCommentOrder } from '../utils/telegramBot.js';
 import {
     cleanUrl,
     validateUrlForService,
@@ -381,6 +382,44 @@ export default async function handler(req, res) {
         }
 
         const order_id = rpcResult.order_id;
+
+        // ── STEP 6.5: Route to Telegram Workers (Admin selected / Comment services) ──
+        const isTelegramRouted = 
+            Boolean(service?.send_to_telegram) ||
+            (service && (
+                String(service.service_type || '').toLowerCase().includes('comment') ||
+                String(service.name || '').toLowerCase().includes('comment')
+            )) ||
+            (serviceItemName && String(serviceItemName).toLowerCase().includes('comment'));
+
+        if (isTelegramRouted) {
+            console.log(`[ORDER] Order #${order_id} flagged for Telegram worker fulfillment. Routing to Telegram.`);
+            await supabase.from('orders').update({
+                status: 'processing',
+                submitted_at: new Date().toISOString(),
+                comments: comments || null,
+                last_status_check: new Date().toISOString()
+            }).eq('id', order_id);
+
+            // Trigger asynchronous broadcast to registered Telegram workers
+            broadcastCommentOrder({
+                order_id: String(order_id),
+                service_name: serviceItemName,
+                platform: service?.platform || 'social',
+                link: cleanedLink,
+                quantity: parseInt(quantity, 10),
+                comments: comments || ''
+            }).catch(broadcastErr => {
+                console.error('[ORDER] Telegram broadcast error:', broadcastErr.message);
+            });
+
+            return res.status(200).json({
+                success: true,
+                order_id,
+                new_balance: rpcResult.new_balance,
+                message: 'Comment order placed successfully and routed to manual fulfillment workers.',
+            });
+        }
 
         // ── STEP 7: Call Provider API(s) ──────────────────────────────────────
         if (combo_components.length > 0) {

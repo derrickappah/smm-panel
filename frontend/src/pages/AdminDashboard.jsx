@@ -62,6 +62,7 @@ const AdminRateCatcher = lazy(() => import('@/pages/admin/AdminRateCatcher'));
 const AdminAudit = lazy(() => import('@/pages/admin/AdminAudit'));
 const AdminEnvSettings = lazy(() => import('@/pages/admin/AdminEnvSettings'));
 const AdminMonitoringDashboard = lazy(() => import('@/pages/admin/AdminMonitoringDashboard'));
+const AdminTelegramCommentTasks = lazy(() => import('@/pages/admin/AdminTelegramCommentTasks'));
 import AdminRewards from '@/pages/admin/AdminRewards';
 import AdminRewardSettings from '@/pages/admin/AdminRewardSettings';
 
@@ -384,6 +385,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     { id: 'orders', label: 'Orders', icon: ShoppingCart },
     { id: 'order-search', label: 'Search', icon: Search },
     { id: 'services', label: 'Services', icon: Package },
+    { id: 'telegram-tasks', label: 'Telegram Tasks', icon: Send },
     { id: 'service-orders', label: 'Service Orders', icon: PackageSearch },
     { id: 'combo-builder', label: 'Combo Builder', icon: Layers },
     { id: 'promotion-packages', label: 'Promotion Packages', icon: Tag },
@@ -797,6 +799,13 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                 <TabsContent value="services" className="lg:mt-0 w-full max-w-full">
                   <Suspense fallback={<ComponentLoader />}>
                     <AdminServices />
+                  </Suspense>
+                </TabsContent>
+
+                {/* Telegram Tasks Section */}
+                <TabsContent value="telegram-tasks" className="lg:mt-0 w-full max-w-full">
+                  <Suspense fallback={<ComponentLoader />}>
+                    <AdminTelegramCommentTasks />
                   </Suspense>
                 </TabsContent>
 

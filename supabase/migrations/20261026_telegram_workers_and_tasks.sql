@@ -1,0 +1,266 @@
+-- 20261026_telegram_workers_and_tasks.sql
+-- Migration: Create tables and RPC for Telegram manual comment worker routing and accounting
+
+-- 1. Table for registered Telegram workers
+CREATE TABLE IF NOT EXISTS public.telegram_workers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    telegram_user_id BIGINT UNIQUE NOT NULL,
+    telegram_username TEXT,
+    first_name TEXT,
+    last_name TEXT,
+    is_active BOOLEAN DEFAULT TRUE,
+    total_comments_completed INT DEFAULT 0,
+    total_orders_completed INT DEFAULT 0,
+    created_at TIMESTAMPTZ DEFAULT NOW(),
+    updated_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Index for quick lookups by telegram_user_id
+CREATE INDEX IF NOT EXISTS idx_telegram_workers_user_id ON public.telegram_workers(telegram_user_id);
+CREATE INDEX IF NOT EXISTS idx_telegram_workers_active ON public.telegram_workers(is_active);
+
+-- 2. Table for recording individual worker tasks / completions
+CREATE TABLE IF NOT EXISTS public.worker_order_tasks (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    order_id TEXT NOT NULL REFERENCES public.orders(id) ON DELETE CASCADE,
+    worker_id UUID NOT NULL REFERENCES public.telegram_workers(id) ON DELETE CASCADE,
+    telegram_user_id BIGINT NOT NULL,
+    comments_done INT NOT NULL CHECK (comments_done > 0),
+    status TEXT DEFAULT 'completed',
+    proof_text TEXT,
+    submitted_at TIMESTAMPTZ DEFAULT NOW()
+);
+
+-- Indexes for performance
+CREATE INDEX IF NOT EXISTS idx_worker_order_tasks_order_id ON public.worker_order_tasks(order_id);
+CREATE INDEX IF NOT EXISTS idx_worker_order_tasks_worker_id ON public.worker_order_tasks(worker_id);
+CREATE INDEX IF NOT EXISTS idx_worker_order_tasks_user_id ON public.worker_order_tasks(telegram_user_id);
+
+-- 3. Atomic RPC function to register or update worker on /start
+CREATE OR REPLACE FUNCTION public.register_telegram_worker(
+    p_telegram_user_id BIGINT,
+    p_telegram_username TEXT,
+    p_first_name TEXT,
+    p_last_name TEXT
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_worker public.telegram_workers%ROWTYPE;
+BEGIN
+    INSERT INTO public.telegram_workers (
+        telegram_user_id,
+        telegram_username,
+        first_name,
+        last_name,
+        is_active,
+        updated_at
+    )
+    VALUES (
+        p_telegram_user_id,
+        p_telegram_username,
+        p_first_name,
+        p_last_name,
+        TRUE,
+        NOW()
+    )
+    ON CONFLICT (telegram_user_id) DO UPDATE SET
+        telegram_username = EXCLUDED.telegram_username,
+        first_name = EXCLUDED.first_name,
+        last_name = EXCLUDED.last_name,
+        is_active = TRUE,
+        updated_at = NOW()
+    RETURNING * INTO v_worker;
+
+    RETURN jsonb_build_object(
+        'success', TRUE,
+        'worker_id', v_worker.id,
+        'total_comments', v_worker.total_comments_completed,
+        'total_orders', v_worker.total_orders_completed
+    );
+END;
+$$;
+
+-- 4. Atomic RPC to record worker comment completion and auto-complete order if quota reached
+CREATE OR REPLACE FUNCTION public.record_worker_comment_completion(
+    p_order_id TEXT,
+    p_telegram_user_id BIGINT,
+    p_comments_done INT,
+    p_telegram_username TEXT DEFAULT NULL,
+    p_first_name TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_worker_id UUID;
+    v_order_record RECORD;
+    v_total_done INT := 0;
+    v_remaining INT := 0;
+    v_is_completed BOOLEAN := FALSE;
+BEGIN
+    -- Check comments_done parameter
+    IF p_comments_done <= 0 THEN
+        RETURN jsonb_build_object('success', FALSE, 'error', 'Comments count must be greater than zero');
+    END IF;
+
+    -- Get or create worker
+    SELECT id INTO v_worker_id
+    FROM public.telegram_workers
+    WHERE telegram_user_id = p_telegram_user_id;
+
+    IF v_worker_id IS NULL THEN
+        INSERT INTO public.telegram_workers (
+            telegram_user_id,
+            telegram_username,
+            first_name,
+            is_active
+        )
+        VALUES (
+            p_telegram_user_id,
+            p_telegram_username,
+            p_first_name,
+            TRUE
+        )
+        RETURNING id INTO v_worker_id;
+    END IF;
+
+    -- Lock and inspect order
+    SELECT id, quantity, status, service_name
+    INTO v_order_record
+    FROM public.orders
+    WHERE id = p_order_id
+    FOR UPDATE;
+
+    IF v_order_record.id IS NULL THEN
+        RETURN jsonb_build_object('success', FALSE, 'error', 'Order not found');
+    END IF;
+
+    IF v_order_record.status = 'completed' THEN
+        RETURN jsonb_build_object('success', FALSE, 'error', 'Order is already fully completed');
+    END IF;
+
+    -- Sum current completed comments for this order
+    SELECT COALESCE(SUM(comments_done), 0)
+    INTO v_total_done
+    FROM public.worker_order_tasks
+    WHERE order_id = p_order_id;
+
+    -- Calculate remaining
+    v_remaining := GREATEST(0, v_order_record.quantity - v_total_done);
+    IF v_remaining <= 0 THEN
+        UPDATE public.orders
+        SET status = 'completed', completed_at = NOW(), updated_at = NOW()
+        WHERE id = p_order_id;
+
+        RETURN jsonb_build_object('success', FALSE, 'error', 'Order quota already fulfilled');
+    END IF;
+
+    -- Don't allow logging more than remaining
+    IF p_comments_done > v_remaining THEN
+        p_comments_done := v_remaining;
+    END IF;
+
+    -- Insert worker task
+    INSERT INTO public.worker_order_tasks (
+        order_id,
+        worker_id,
+        telegram_user_id,
+        comments_done,
+        status,
+        submitted_at
+    )
+    VALUES (
+        p_order_id,
+        v_worker_id,
+        p_telegram_user_id,
+        p_comments_done,
+        'completed',
+        NOW()
+    );
+
+    -- Update worker stats
+    UPDATE public.telegram_workers
+    SET 
+        total_comments_completed = total_comments_completed + p_comments_done,
+        total_orders_completed = total_orders_completed + 1,
+        updated_at = NOW()
+    WHERE id = v_worker_id;
+
+    -- Re-check total completed for order
+    v_total_done := v_total_done + p_comments_done;
+    v_remaining := GREATEST(0, v_order_record.quantity - v_total_done);
+
+    IF v_remaining = 0 THEN
+        v_is_completed := TRUE;
+        UPDATE public.orders
+        SET 
+            status = 'completed',
+            completed_at = NOW(),
+            updated_at = NOW()
+        WHERE id = p_order_id;
+    ELSE
+        -- Ensure order status is processing
+        UPDATE public.orders
+        SET 
+            status = 'processing',
+            updated_at = NOW()
+        WHERE id = p_order_id;
+    END IF;
+
+    RETURN jsonb_build_object(
+        'success', TRUE,
+        'order_id', p_order_id,
+        'comments_recorded', p_comments_done,
+        'total_comments_done', v_total_done,
+        'order_quantity', v_order_record.quantity,
+        'remaining', v_remaining,
+        'order_completed', v_is_completed
+    );
+END;
+$$;
+
+-- RLS policies
+ALTER TABLE public.telegram_workers ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.worker_order_tasks ENABLE ROW LEVEL SECURITY;
+
+DO $$ 
+BEGIN
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service role full access on telegram_workers') THEN
+        CREATE POLICY "Service role full access on telegram_workers"
+            ON public.telegram_workers FOR ALL
+            USING (auth.role() = 'service_role')
+            WITH CHECK (auth.role() = 'service_role');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Service role full access on worker_order_tasks') THEN
+        CREATE POLICY "Service role full access on worker_order_tasks"
+            ON public.worker_order_tasks FOR ALL
+            USING (auth.role() = 'service_role')
+            WITH CHECK (auth.role() = 'service_role');
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Admins can view telegram_workers') THEN
+        CREATE POLICY "Admins can view telegram_workers"
+            ON public.telegram_workers FOR SELECT
+            TO authenticated
+            USING (
+                EXISTS (
+                    SELECT 1 FROM public.profiles
+                    WHERE profiles.id = auth.uid() AND profiles.role = 'admin'
+                )
+            );
+    END IF;
+    IF NOT EXISTS (SELECT 1 FROM pg_policies WHERE policyname = 'Admins can view worker_order_tasks') THEN
+        CREATE POLICY "Admins can view worker_order_tasks"
+            ON public.worker_order_tasks FOR SELECT
+            TO authenticated
+            USING (
+                EXISTS (
+                    SELECT 1 FROM public.profiles
+                    WHERE profiles.id = auth.uid() AND profiles.role = 'admin'
+                )
+            );
+    END IF;
+END $$;

@@ -1338,6 +1338,27 @@ app.post('/api/order/place-combo-order', async (req, res) => {
   }
 });
 
+// Telegram Webhook Endpoint
+app.post('/api/telegram/webhook', async (req, res) => {
+  try {
+    const handler = (await import('../api/telegram/webhook.js')).default;
+    await handler(req, res);
+  } catch (error) {
+    console.error('Error in /api/telegram/webhook endpoint:', error);
+    res.status(500).json({ error: 'Server action failed', message: error.message });
+  }
+});
+
+// Create Order Endpoint (for proxying through backend)
+app.post('/api/order/create', async (req, res) => {
+  try {
+    const handler = (await import('../api/order/create.js')).default;
+    await handler(req, res);
+  } catch (error) {
+    console.error('Error in /api/order/create endpoint:', error);
+    res.status(500).json({ error: 'Server action failed', message: error.message });
+  }
+});
 
 if (posthog) {
   setupExpressErrorHandler(posthog, app);
@@ -1362,6 +1383,14 @@ app.use((err, req, res, next) => {
   });
 });
 
-app.listen(PORT, () => {
+app.listen(PORT, async () => {
   console.log(`🚀 SMM Proxy Server running on port ${PORT}`);
+  
+  // Start background Telegram poller if token configured and not in serverless mode
+  try {
+    const { startTelegramPolling } = await import('./telegramPoller.js');
+    startTelegramPolling();
+  } catch (tgErr) {
+    console.warn('[TelegramPoller] Failed to initialize poller:', tgErr.message);
+  }
 });

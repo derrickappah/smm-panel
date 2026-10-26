@@ -7,7 +7,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Layers, CheckCircle, GripVertical, Video, UploadCloud, Loader2 } from 'lucide-react';
+import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Layers, CheckCircle, GripVertical, Video, UploadCloud, Loader2, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
@@ -44,7 +44,7 @@ const normalizeComboServices = (comboServiceIds) => {
 };
 
 // Sortable Service Item Component
-const SortableServiceItem = memo(({ service, editingService, onEdit, onToggle, onDelete, updateServicePending, deleteServicePending, onSave, onCancel, services }) => {
+const SortableServiceItem = memo(({ service, editingService, onEdit, onToggle, onToggleTelegram, onDelete, updateServicePending, deleteServicePending, onSave, onCancel, services }) => {
   const {
     attributes,
     listeners,
@@ -127,6 +127,12 @@ const SortableServiceItem = memo(({ service, editingService, onEdit, onToggle, o
                     Seller Only
                   </span>
                 )}
+                {service.send_to_telegram && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-sky-100 text-sky-700 text-xs font-medium rounded-full border border-sky-300">
+                    <Send className="w-3 h-3" />
+                    Telegram Bot
+                  </span>
+                )}
               </div>
               <p className={`text-sm ${service.enabled === false ? 'text-gray-400' : 'text-gray-600'}`}>
                 {service.platform} • {service.service_type}
@@ -182,6 +188,16 @@ const SortableServiceItem = memo(({ service, editingService, onEdit, onToggle, o
             </div>
           </div>
           <div className="flex gap-2">
+            <Button
+              onClick={() => onToggleTelegram && onToggleTelegram(service.id, service.send_to_telegram === true)}
+              variant={service.send_to_telegram === true ? "default" : "outline"}
+              size="sm"
+              className={service.send_to_telegram === true ? "bg-sky-600 hover:bg-sky-700 text-white" : "text-gray-600 hover:text-sky-600"}
+              title={service.send_to_telegram === true ? "Disable Telegram routing" : "Route orders to Telegram bot"}
+              disabled={updateServicePending}
+            >
+              <Send className="w-4 h-4" />
+            </Button>
             <Button
               onClick={() => onToggle(service.id, service.enabled === true)}
               variant={service.enabled === true ? "outline" : "default"}
@@ -490,6 +506,18 @@ const AdminServices = memo(() => {
       });
     } catch (error) {
       // Error handled by mutation
+    }
+  }, [updateService]);
+
+  const handleToggleTelegram = useCallback(async (serviceId, currentSendToTelegram) => {
+    try {
+      await updateService.mutateAsync({
+        serviceId,
+        updates: { send_to_telegram: !currentSendToTelegram }
+      });
+      toast.success(!currentSendToTelegram ? 'Service routed to Telegram bot' : 'Service unrouted from Telegram bot');
+    } catch (error) {
+      toast.error('Failed to update Telegram routing');
     }
   }, [updateService]);
 
@@ -1160,6 +1188,12 @@ const AdminServices = memo(() => {
                             Seller Only
                           </span>
                         )}
+                        {service.send_to_telegram && (
+                          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-sky-100 text-sky-700 text-xs font-medium rounded-full border border-sky-300">
+                            <Send className="w-3 h-3" />
+                            Telegram Bot
+                          </span>
+                        )}
                       </div>
                       <p className={`text-sm ${service.enabled === false ? 'text-gray-400' : 'text-gray-600'}`}>
                         {service.platform} • {service.service_type}
@@ -1215,6 +1249,16 @@ const AdminServices = memo(() => {
                     </div>
                     <div className="flex gap-2">
                       <Button
+                        onClick={() => handleToggleTelegram(service.id, service.send_to_telegram === true)}
+                        variant={service.send_to_telegram === true ? "default" : "outline"}
+                        size="sm"
+                        className={service.send_to_telegram === true ? "bg-sky-600 hover:bg-sky-700 text-white" : "text-gray-600 hover:text-sky-600"}
+                        title={service.send_to_telegram === true ? "Disable Telegram routing" : "Route orders to Telegram bot"}
+                        disabled={updateService.isPending}
+                      >
+                        <Send className="w-4 h-4" />
+                      </Button>
+                      <Button
                         onClick={() => handleToggleService(service.id, service.enabled === true)}
                         variant={service.enabled === true ? "outline" : "default"}
                         size="sm"
@@ -1269,6 +1313,7 @@ const AdminServices = memo(() => {
                     editingService={editingService}
                     onEdit={setEditingService}
                     onToggle={handleToggleService}
+                    onToggleTelegram={handleToggleTelegram}
                     onDelete={handleDeleteService}
                     updateServicePending={updateService.isPending}
                     deleteServicePending={deleteService.isPending}
