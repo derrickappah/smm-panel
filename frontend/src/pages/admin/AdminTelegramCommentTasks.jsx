@@ -423,6 +423,11 @@ export default function AdminTelegramCommentTasks() {
             <p className="text-[11px] font-mono text-gray-700 truncate" title={order.link}>
               {order.link || 'No link'}
             </p>
+            {order.link && order.link.includes('(null)') && (
+              <span className="inline-block mt-1 text-[10px] font-medium text-amber-700 bg-amber-50 px-1.5 py-0.5 rounded border border-amber-200">
+                ⚠️ Corrupted TikTok link (app glitch)
+              </span>
+            )}
           </div>
         </div>
 
@@ -551,6 +556,11 @@ export default function AdminTelegramCommentTasks() {
           <p className="text-xs font-mono text-gray-800 break-all select-all">
             {order.link || 'No link provided'}
           </p>
+          {order.link && order.link.includes('(null)') && (
+            <p className="mt-1 text-[11px] text-amber-700 bg-amber-50 p-1.5 rounded border border-amber-200">
+              ⚠️ <b>Corrupted TikTok Link:</b> Customer's TikTok app glitch generated <code>(null)</code> without the video ID.
+            </p>
+          )}
         </div>
 
         {/* Custom Comments */}

@@ -398,6 +398,11 @@ const DashboardOrderForm = React.memo(({
             onChange={handleLinkChange}
             className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500"
           />
+          {orderForm.link && orderForm.link.includes('(null)') && (
+            <p className="mt-1.5 text-xs text-amber-700 bg-amber-50 p-2 rounded border border-amber-200">
+              ⚠️ <b>Corrupted TikTok Link:</b> Your TikTok app copied a broken link with <code>(null)</code>. Please close and reopen TikTok, tap share, and copy the link again.
+            </p>
+          )}
         </div>
 
         <div>

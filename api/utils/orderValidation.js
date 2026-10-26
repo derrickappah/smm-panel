@@ -43,7 +43,16 @@ export function cleanUrl(rawInput) {
         const hostname = parsed.hostname.toLowerCase();
         
         // Block localhost and internal names
-        if (hostname === 'localhost' || hostname.endsWith('.local') || hostname.endsWith('.internal')) {
+        if (
+            hostname === 'localhost' ||
+            hostname.endsWith('.local') ||
+            hostname.endsWith('.internal') ||
+            hostname === '(null)' ||
+            hostname.includes('(null)') ||
+            !hostname.includes('.') ||
+            hostname.includes('(') ||
+            hostname.includes(')')
+        ) {
             return null;
         }
 

@@ -10,6 +10,24 @@ import { getServiceRoleClient } from './auth.js';
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
 
 /**
+ * Validate that a URL is safe and acceptable for Telegram inline keyboard buttons and HTML tags
+ */
+export function isValidTelegramUrl(url) {
+    if (!url || typeof url !== 'string') return false;
+    try {
+        const fullUrl = url.startsWith('http://') || url.startsWith('https://') ? url : `https://${url}`;
+        const parsed = new URL(fullUrl);
+        const host = parsed.hostname.toLowerCase();
+        if (!host || !host.includes('.') || host.includes('(') || host.includes(')') || host.includes('null')) {
+            return false;
+        }
+        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
+    } catch {
+        return false;
+    }
+}
+
+/**
  * Send a message with inline keyboard via Telegram Bot API
  */
 export async function sendTelegramMessage(chatId, text, replyMarkup = null) {
@@ -115,12 +133,18 @@ export async function broadcastCommentOrder(orderData) {
 
         const shortId = order_id.substring(0, 8);
         const platformEmoji = platform === 'tiktok' ? '🎵' : platform === 'instagram' ? '📸' : platform === 'facebook' ? '📘' : '💬';
+        const validUrl = isValidTelegramUrl(link);
 
         let message = `🚀 <b>NEW COMMENT TASK AVAILABLE!</b>\n\n`;
         message += `🆔 <b>Order ID:</b> <code>#${shortId}</code>\n`;
         message += `${platformEmoji} <b>Service:</b> ${service_name || 'Comment Service'}\n`;
         message += `🔢 <b>Total Needed:</b> <b>${quantity}</b> comment(s)\n`;
-        message += `🔗 <b>Target Post:</b>\n<a href="${link}">${link}</a>\n`;
+        
+        if (validUrl) {
+            message += `🔗 <b>Target Post:</b>\n<a href="${link}">${link}</a>\n`;
+        } else {
+            message += `🔗 <b>Target Post:</b>\n<code>${link || 'None'}</code> (⚠️ <i>Invalid/Corrupted Link</i>)\n`;
+        }
 
         if (comments && String(comments).trim().length > 0) {
             message += `\n📝 <b>Required Comments:</b>\n<blockquote>${comments}</blockquote>\n`;
@@ -128,12 +152,15 @@ export async function broadcastCommentOrder(orderData) {
 
         message += `\n<i>Tap 'I Commented' after leaving your comments to record your work!</i>`;
 
+        const firstRow = [];
+        if (validUrl) {
+            firstRow.push({ text: '🔗 Open Post', url: link });
+        }
+        firstRow.push({ text: '✅ I Commented', callback_data: `comment_done:${order_id}` });
+
         const keyboard = {
             inline_keyboard: [
-                [
-                    { text: '🔗 Open Post', url: link },
-                    { text: '✅ I Commented', callback_data: `comment_done:${order_id}` }
-                ],
+                firstRow,
                 [
                     { text: '⚡ Mark Completed', callback_data: `complete_override:${order_id}` },
                     { text: '📊 Order Status', callback_data: `order_status:${order_id}` }

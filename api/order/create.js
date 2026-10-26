@@ -100,6 +100,12 @@ export default async function handler(req, res) {
         // ── STEP 1: Clean URL ─────────────────────────────────────────────────
         // Extract the first valid http(s):// URL from the raw input.
         // This handles cases like: "Check this https://vt.tiktok.com/ZSCup9dfB/ 😂"
+        if (rawLink.includes('(null)')) {
+            return res.status(400).json({
+                error: 'Your TikTok app generated a corrupted link (https://(null)/...). Please close and reopen TikTok, copy the link again, and paste.'
+            });
+        }
+
         const cleanedLink = cleanUrl(rawLink.trim());
         if (!cleanedLink) {
             return res.status(400).json({ error: 'Enter a valid link.' });

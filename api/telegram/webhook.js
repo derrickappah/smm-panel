@@ -5,7 +5,7 @@
  */
 
 import { getServiceRoleClient } from '../utils/auth.js';
-import { sendTelegramMessage, editTelegramMessage } from '../utils/telegramBot.js';
+import { sendTelegramMessage, editTelegramMessage, isValidTelegramUrl } from '../utils/telegramBot.js';
 import { redis } from '../utils/redisClient.js';
 
 // Cache key prefix for pending reply states
@@ -480,34 +480,47 @@ export async function handleSearchOrders(chatId, supabase, query) {
             const shortId = ord.id.substring(0, 8);
             const platformEmoji = ord.platform === 'tiktok' ? '🎵' : ord.platform === 'instagram' ? '📸' : ord.platform === 'facebook' ? '📘' : '💬';
             const statusEmoji = ord.status === 'completed' ? '✅' : ord.status === 'processing' ? '⚡' : '⏳';
+            const validUrl = isValidTelegramUrl(ord.link);
             
             let card = `${platformEmoji} <b>Order #${shortId}</b>\n`;
             card += `📦 <b>Service:</b> ${ord.service_title}\n`;
             card += `${statusEmoji} <b>Status:</b> <code>${ord.status.toUpperCase()}</code>\n`;
             card += `🎯 <b>Progress:</b> <b>${ord.comments_done}</b> / <b>${ord.quantity}</b> comments (<b>${ord.comments_remaining} remaining</b>)\n`;
             card += `📅 <b>Created:</b> ${new Date(ord.created_at).toLocaleString()}\n`;
-            card += `🔗 <b>Target Post:</b>\n<a href="${ord.link}">${ord.link}</a>\n`;
+            
+            if (validUrl) {
+                card += `🔗 <b>Target Post:</b>\n<a href="${ord.link}">${ord.link}</a>\n`;
+            } else {
+                card += `🔗 <b>Target Post:</b>\n<code>${ord.link || 'No link'}</code> (⚠️ <i>Invalid/Corrupted Link</i>)\n`;
+            }
 
             if (ord.comments && String(ord.comments).trim().length > 0) {
                 card += `\n📝 <b>Required text:</b>\n<blockquote>${ord.comments}</blockquote>\n`;
             }
 
-            const inlineKeyboard = [
-                [
-                    { text: '🔗 Open Post', url: ord.link }
-                ]
-            ];
+            const inlineKeyboard = [];
+
+            const firstRow = [];
+            if (validUrl) {
+                firstRow.push({ text: '🔗 Open Post', url: ord.link });
+            }
+            if (ord.status !== 'completed' && ord.comments_remaining > 0) {
+                firstRow.push({ text: '✅ I Commented', callback_data: `comment_done:${ord.id}` });
+            }
+            if (firstRow.length > 0) {
+                inlineKeyboard.push(firstRow);
+            }
 
             if (ord.status !== 'completed' && ord.comments_remaining > 0) {
                 inlineKeyboard.push([
-                    { text: '✅ I Commented', callback_data: `comment_done:${ord.id}` },
-                    { text: '⚡ Mark Completed', callback_data: `complete_override:${ord.id}` }
+                    { text: '⚡ Mark Completed', callback_data: `complete_override:${ord.id}` },
+                    { text: '📊 Order Status', callback_data: `order_status:${ord.id}` }
+                ]);
+            } else {
+                inlineKeyboard.push([
+                    { text: '📊 Order Status', callback_data: `order_status:${ord.id}` }
                 ]);
             }
-
-            inlineKeyboard.push([
-                { text: '📊 Order Status', callback_data: `order_status:${ord.id}` }
-            ]);
 
             await sendTelegramMessage(chatId, card, { inline_keyboard: inlineKeyboard });
         }
@@ -559,11 +572,16 @@ export async function sendActiveOrders(chatId, supabase, page = 1, messageIdToEd
             const itemNumber = (page - 1) * 5 + (idx + 1);
             const shortId = ord.id.substring(0, 8);
             const platformEmoji = ord.platform === 'tiktok' ? '🎵' : ord.platform === 'instagram' ? '📸' : ord.platform === 'facebook' ? '📘' : '💬';
+            const validUrl = isValidTelegramUrl(ord.link);
             
             msg += `<b>${itemNumber}.</b> ${platformEmoji} <b>Order #${shortId}</b>\n`;
             msg += `📦 <b>Service:</b> ${ord.service_title}\n`;
             msg += `🎯 <b>Progress:</b> ${ord.comments_done}/${ord.quantity} comments (<b>${ord.comments_remaining} remaining</b>)\n`;
-            msg += `🔗 <b>Target Post:</b> <a href="${ord.link}">Open Post Link</a>\n`;
+            if (validUrl) {
+                msg += `🔗 <b>Target Post:</b> <a href="${ord.link}">Open Post Link</a>\n`;
+            } else {
+                msg += `🔗 <b>Target Post:</b> <code>${ord.link || 'None'}</code> (⚠️ <i>Invalid Link</i>)\n`;
+            }
             
             if (ord.comments && String(ord.comments).trim().length > 0) {
                 const cleanComments = String(ord.comments).trim();
@@ -573,10 +591,13 @@ export async function sendActiveOrders(chatId, supabase, page = 1, messageIdToEd
             msg += `\n`;
 
             // Action rows for this order
-            inlineKeyboard.push([
-                { text: `🔗 Post #${itemNumber}`, url: ord.link },
-                { text: `✅ I Commented`, callback_data: `comment_done:${ord.id}` }
-            ]);
+            const postRow = [];
+            if (validUrl) {
+                postRow.push({ text: `🔗 Post #${itemNumber}`, url: ord.link });
+            }
+            postRow.push({ text: `✅ I Commented`, callback_data: `comment_done:${ord.id}` });
+            inlineKeyboard.push(postRow);
+
             inlineKeyboard.push([
                 { text: `⚡ Mark Completed #${shortId}`, callback_data: `complete_override:${ord.id}` }
             ]);
