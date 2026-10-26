@@ -403,17 +403,20 @@ export default async function handler(req, res) {
                 last_status_check: new Date().toISOString()
             }).eq('id', order_id);
 
-            // Trigger asynchronous broadcast to registered Telegram workers
-            broadcastCommentOrder({
-                order_id: String(order_id),
-                service_name: serviceItemName,
-                platform: serviceRecord?.platform || 'social',
-                link: cleanedLink,
-                quantity: parseInt(quantity, 10),
-                comments: comments || ''
-            }).catch(broadcastErr => {
+            // Broadcast to registered Telegram workers (must await — Vercel kills function after res.send)
+            try {
+                const broadcastResult = await broadcastCommentOrder({
+                    order_id: String(order_id),
+                    service_name: serviceItemName,
+                    platform: serviceRecord?.platform || 'social',
+                    link: cleanedLink,
+                    quantity: parseInt(quantity, 10),
+                    comments: comments || ''
+                });
+                console.log('[ORDER] Telegram broadcast result:', JSON.stringify(broadcastResult));
+            } catch (broadcastErr) {
                 console.error('[ORDER] Telegram broadcast error:', broadcastErr.message);
-            });
+            }
 
             return res.status(200).json({
                 success: true,
