@@ -476,7 +476,7 @@ $$;
 
 -- 7. RPC to get orders routed to Telegram for the Admin Telegram Tasks page
 CREATE OR REPLACE FUNCTION public.get_admin_telegram_tasks_orders(
-    p_limit INT DEFAULT 100
+    p_limit INT DEFAULT 200
 )
 RETURNS JSONB
 LANGUAGE plpgsql
@@ -491,16 +491,23 @@ BEGIN
         SELECT 
             o.id,
             o.user_id,
+            p.name as user_name,
+            p.email as user_email,
+            p.phone_number as user_phone,
             COALESCE(s.name, pp.name, o.service_name, 'Comment Service') as service_name,
+            COALESCE(s.platform, pp.platform, 'social') as platform,
             o.link,
             o.quantity,
             o.status,
             o.comments,
             o.created_at,
-            o.completed_at
+            o.completed_at,
+            COALESCE((SELECT SUM(wot.comments_done) FROM public.worker_order_tasks wot WHERE wot.order_id = o.id), 0)::INT as comments_done,
+            GREATEST(0, o.quantity - COALESCE((SELECT SUM(wot.comments_done) FROM public.worker_order_tasks wot WHERE wot.order_id = o.id), 0))::INT as comments_remaining
         FROM public.orders o
         LEFT JOIN public.services s ON o.service_id = s.id
         LEFT JOIN public.promotion_packages pp ON o.promotion_package_id = pp.id
+        LEFT JOIN public.profiles p ON o.user_id = p.id
         WHERE 
             s.send_to_telegram = TRUE 
             OR pp.send_to_telegram = TRUE 
