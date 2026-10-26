@@ -158,6 +158,7 @@ export default async function handler(req, res) {
         let combo_components = [];
         let serviceUrlType = null;
         let serviceItemName = 'SMM Service';
+        let serviceRecord = null;
 
         if (service_id) {
             const { data: service, error: sErr } = await supabase
@@ -170,6 +171,7 @@ export default async function handler(req, res) {
                 return res.status(400).json({ error: 'Service not found or disabled' });
             }
 
+            serviceRecord = service;
             serviceItemName = service.name || 'SMM Service';
             serviceUrlType = service.url_type || null;
 
@@ -385,10 +387,10 @@ export default async function handler(req, res) {
 
         // ── STEP 6.5: Route to Telegram Workers (Admin selected / Comment services) ──
         const isTelegramRouted = 
-            Boolean(service?.send_to_telegram) ||
-            (service && (
-                String(service.service_type || '').toLowerCase().includes('comment') ||
-                String(service.name || '').toLowerCase().includes('comment')
+            Boolean(serviceRecord?.send_to_telegram) ||
+            (serviceRecord && (
+                String(serviceRecord.service_type || '').toLowerCase().includes('comment') ||
+                String(serviceRecord.name || '').toLowerCase().includes('comment')
             )) ||
             (serviceItemName && String(serviceItemName).toLowerCase().includes('comment'));
 
@@ -405,7 +407,7 @@ export default async function handler(req, res) {
             broadcastCommentOrder({
                 order_id: String(order_id),
                 service_name: serviceItemName,
-                platform: service?.platform || 'social',
+                platform: serviceRecord?.platform || 'social',
                 link: cleanedLink,
                 quantity: parseInt(quantity, 10),
                 comments: comments || ''

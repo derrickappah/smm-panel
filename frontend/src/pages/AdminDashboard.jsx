@@ -10,7 +10,7 @@ import {
   MessageSquare, UserPlus, RefreshCw, BarChart3, Menu, X, LayoutDashboard, Tag,
   ChevronLeft, ChevronRight, FileText, Server, HelpCircle, CreditCard, Scale, Bell, Video,
   Gift, Settings, Layers, Search, Download, ShieldAlert, ShieldCheck, Sliders, Clock,
-  TrendingUp, Activity, Target, PackageSearch
+  TrendingUp, Activity, Target, PackageSearch, Send
 } from 'lucide-react';
 import { useReferralStats } from '@/hooks/useAdminReferrals';
 import { usePaymentMethods } from '@/hooks/usePaymentMethods';
