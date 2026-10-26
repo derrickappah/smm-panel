@@ -150,7 +150,8 @@ const AdminDashboard = memo(({ user, onLogout }) => {
         'system-config': 'env-settings',
         'environment': 'env-settings',
         'monitoring': 'monitoring',
-        'system-monitor': 'monitoring'
+        'system-monitor': 'monitoring',
+        'telegram-tasks': 'telegram-tasks'
       };
       return sectionMap[section] || 'dashboard';
     }
