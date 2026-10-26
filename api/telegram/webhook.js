@@ -5,7 +5,7 @@
  */
 
 import { getServiceRoleClient } from '../utils/auth.js';
-import { sendTelegramMessage } from '../utils/telegramBot.js';
+import { sendTelegramMessage, editTelegramMessage } from '../utils/telegramBot.js';
 import { redis } from '../utils/redisClient.js';
 
 // Cache key prefix for pending reply states
@@ -110,6 +110,13 @@ export default async function handler(req, res) {
                 return res.status(200).json({ ok: true });
             }
 
+            // Pagination for /orders command
+            if (data.startsWith('orders_page:')) {
+                const page = Math.max(1, parseInt(data.split(':')[1], 10) || 1);
+                await sendActiveOrders(chatId, supabase, page, cq.message?.message_id);
+                return res.status(200).json({ ok: true });
+            }
+
             if (data.startsWith('order_status:')) {
                 const orderId = data.split(':')[1];
                 const { data: order } = await supabase
@@ -192,6 +199,18 @@ export default async function handler(req, res) {
                 }
             }
 
+            // Normalize button taps to commands
+            let command = text.toLowerCase();
+            if (command.includes('active orders') || command.startsWith('/orders') || command.startsWith('/tasks')) {
+                command = '/orders';
+            } else if (command.includes('my stats') || command.startsWith('/stats') || command.startsWith('/myorders')) {
+                command = '/stats';
+            } else if (command.includes('leaderboard') || command.startsWith('/leaderboard')) {
+                command = '/leaderboard';
+            } else if (command.includes('help') || command.startsWith('/help')) {
+                command = '/help';
+            }
+
             // Command: /start
             if (text === '/start' || text.startsWith('/start ')) {
                 // Register worker in DB
@@ -204,23 +223,41 @@ export default async function handler(req, res) {
 
                 const welcomeMsg = 
                     `👋 <b>Welcome to the Comment Tasks Bot, ${fromUser.first_name || 'Worker'}!</b>\n\n` +
-                    `You are now registered to receive manual comment orders in real time. 🚀\n\n` +
+                    `You are registered to receive manual comment orders in real time. 🚀\n\n` +
                     `<b>How it works:</b>\n` +
                     `1. When a customer orders comments, you'll receive a message here with the target link.\n` +
                     `2. Open the link and leave your comments.\n` +
                     `3. Press <b>'✅ I Commented'</b> and enter how many comments you posted.\n` +
                     `4. Your completed orders and stats are tracked automatically!\n\n` +
-                    `<b>Commands:</b>\n` +
+                    `<b>Commands & Quick Tap:</b>\n` +
+                    `• /orders - View active non-completed orders (chunks of 5)\n` +
                     `• /stats - View your personal performance & completed comments\n` +
                     `• /leaderboard - View top active workers\n` +
                     `• /help - Instructions and support`;
 
-                await sendTelegramMessage(chatId, welcomeMsg);
+                const quickKeyboard = {
+                    keyboard: [
+                        [{ text: '📋 Active Orders' }, { text: '📊 My Stats' }],
+                        [{ text: '🏆 Leaderboard' }, { text: 'ℹ️ Help' }]
+                    ],
+                    resize_keyboard: true,
+                    is_persistent: true
+                };
+
+                await sendTelegramMessage(chatId, welcomeMsg, quickKeyboard);
+                return res.status(200).json({ ok: true });
+            }
+
+            // Command: /orders [page]
+            if (command === '/orders' || text.startsWith('/orders ') || text.startsWith('/tasks ')) {
+                const parts = text.split(' ');
+                const page = Math.max(1, parseInt(parts[1], 10) || 1);
+                await sendActiveOrders(chatId, supabase, page);
                 return res.status(200).json({ ok: true });
             }
 
             // Command: /stats or /myorders
-            if (text === '/stats' || text === '/myorders') {
+            if (command === '/stats') {
                 const { data: worker } = await supabase
                     .from('telegram_workers')
                     .select('total_comments_completed, total_orders_completed, created_at')
@@ -261,7 +298,7 @@ export default async function handler(req, res) {
             }
 
             // Command: /leaderboard
-            if (text === '/leaderboard') {
+            if (command === '/leaderboard') {
                 const { data: topWorkers } = await supabase
                     .from('telegram_workers')
                     .select('first_name, telegram_username, total_comments_completed, total_orders_completed')
@@ -284,13 +321,14 @@ export default async function handler(req, res) {
             }
 
             // Command: /help
-            if (text === '/help') {
+            if (command === '/help') {
                 const helpMsg = 
                     `ℹ️ <b>BOT HELP & GUIDE</b>\n\n` +
                     `• Each time a comment order is placed on BoostUp, you'll receive a message.\n` +
                     `• Tap <b>'🔗 Open Post'</b> to navigate straight to the TikTok / IG / FB post.\n` +
                     `• Post the comments adhering to any instructions.\n` +
                     `• Tap <b>'✅ I Commented'</b> to submit the amount of comments you left.\n` +
+                    `• Type /orders to see all active orders in chunks of 5.\n` +
                     `• Type /stats anytime to see your total comments and orders!`;
 
                 await sendTelegramMessage(chatId, helpMsg);
@@ -302,5 +340,101 @@ export default async function handler(req, res) {
     } catch (err) {
         console.error('[TelegramWebhook] Unexpected error:', err);
         return res.status(200).json({ ok: false, error: err.message });
+    }
+}
+
+/**
+ * Send or update paginated active orders list in chunks of 5
+ */
+export async function sendActiveOrders(chatId, supabase, page = 1, messageIdToEdit = null) {
+    try {
+        const { data: rpcData, error: rpcErr } = await supabase.rpc('get_active_telegram_orders', {
+            p_page: page,
+            p_page_size: 5
+        });
+
+        if (rpcErr || !rpcData) {
+            console.error('[TelegramWebhook] Error fetching active orders:', rpcErr);
+            await sendTelegramMessage(chatId, `⚠️ Could not load active orders at this time. Please try again.`);
+            return;
+        }
+
+        const { orders = [], total_count = 0, total_pages = 1 } = rpcData;
+
+        if (orders.length === 0) {
+            const emptyMsg = `🎉 <b>NO ACTIVE ORDERS AWAITING COMMENTS!</b>\n\nAll current comment orders are 100% completed or none are open.\n\n🔔 <i>You will get a direct notification here as soon as a new order arrives!</i>`;
+            const keyboard = {
+                inline_keyboard: [
+                    [{ text: '🔄 Refresh Orders', callback_data: 'orders_page:1' }]
+                ]
+            };
+            if (messageIdToEdit) {
+                await editTelegramMessage(chatId, messageIdToEdit, emptyMsg, keyboard);
+            } else {
+                await sendTelegramMessage(chatId, emptyMsg, keyboard);
+            }
+            return;
+        }
+
+        let msg = `📋 <b>ACTIVE COMMENT ORDERS</b> (Page <b>${page}</b> of <b>${total_pages}</b>)\n`;
+        msg += `<i>${total_count} total orders awaiting fulfillment • 5 per page</i>\n\n`;
+
+        const inlineKeyboard = [];
+
+        orders.forEach((ord, idx) => {
+            const itemNumber = (page - 1) * 5 + (idx + 1);
+            const shortId = ord.id.substring(0, 8);
+            const platformEmoji = ord.platform === 'tiktok' ? '🎵' : ord.platform === 'instagram' ? '📸' : ord.platform === 'facebook' ? '📘' : '💬';
+            
+            msg += `<b>${itemNumber}.</b> ${platformEmoji} <b>Order #${shortId}</b>\n`;
+            msg += `📦 <b>Service:</b> ${ord.service_title}\n`;
+            msg += `🎯 <b>Progress:</b> ${ord.comments_done}/${ord.quantity} comments (<b>${ord.comments_remaining} remaining</b>)\n`;
+            msg += `🔗 <b>Target Post:</b> <a href="${ord.link}">Open Post Link</a>\n`;
+            
+            if (ord.comments && String(ord.comments).trim().length > 0) {
+                const cleanComments = String(ord.comments).trim();
+                const preview = cleanComments.length > 80 ? cleanComments.substring(0, 77) + '...' : cleanComments;
+                msg += `📝 <i>Required text:</i> <blockquote>${preview}</blockquote>\n`;
+            }
+            msg += `\n`;
+
+            // Action row for this order
+            inlineKeyboard.push([
+                { text: `🔗 Post #${itemNumber}`, url: ord.link },
+                { text: `✅ I Commented #${shortId}`, callback_data: `comment_done:${ord.id}` }
+            ]);
+        });
+
+        msg += `<i>Tap '✅ I Commented' next to any order above once you post comments!</i>`;
+
+        // Pagination buttons row
+        const paginationRow = [];
+        if (page > 1) {
+            paginationRow.push({ text: '⬅️ Prev 5', callback_data: `orders_page:${page - 1}` });
+        }
+        paginationRow.push({ text: `📄 ${page}/${total_pages}`, callback_data: `orders_page:${page}` });
+        if (page < total_pages) {
+            paginationRow.push({ text: 'Next 5 ➡️', callback_data: `orders_page:${page + 1}` });
+        }
+        inlineKeyboard.push(paginationRow);
+
+        // Refresh row
+        inlineKeyboard.push([
+            { text: '🔄 Refresh Orders', callback_data: `orders_page:${page}` }
+        ]);
+
+        const replyMarkup = { inline_keyboard: inlineKeyboard };
+
+        if (messageIdToEdit) {
+            const editRes = await editTelegramMessage(chatId, messageIdToEdit, msg, replyMarkup);
+            if (!editRes || !editRes.ok) {
+                await sendTelegramMessage(chatId, msg, replyMarkup);
+            }
+        } else {
+            await sendTelegramMessage(chatId, msg, replyMarkup);
+        }
+    } catch (err) {
+        console.error('[TelegramWebhook] Error in sendActiveOrders:', err);
+        await sendTelegramMessage(chatId, `⚠️ Error loading orders: ${err.message}`);
     }
 }

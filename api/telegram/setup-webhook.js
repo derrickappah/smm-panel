@@ -39,6 +39,20 @@ export default async function handler(req, res) {
         });
         const setData = await setRes.json();
 
+        // Set bot commands menu
+        await fetch(`https://api.telegram.org/bot${token}/setMyCommands`, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                commands: [
+                    { command: 'orders', description: 'Active comment orders in chunks of 5' },
+                    { command: 'stats', description: 'Your personal comment stats & history' },
+                    { command: 'leaderboard', description: 'Top active worker rankings' },
+                    { command: 'help', description: 'Instructions on how to fulfill orders' }
+                ]
+            })
+        }).catch(() => {});
+
         // Verify it was set
         const verifyRes = await fetch(`https://api.telegram.org/bot${token}/getWebhookInfo`);
         const verifyData = await verifyRes.json();

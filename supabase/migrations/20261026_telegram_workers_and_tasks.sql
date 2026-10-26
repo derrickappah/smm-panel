@@ -264,3 +264,70 @@ BEGIN
             );
     END IF;
 END $$;
+
+-- 4. RPC to get paginated active non-completed comment orders for Telegram workers
+CREATE OR REPLACE FUNCTION public.get_active_telegram_orders(
+    p_page INT DEFAULT 1,
+    p_page_size INT DEFAULT 5
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_offset INT;
+    v_total_count INT;
+    v_orders JSONB;
+BEGIN
+    IF p_page < 1 THEN p_page := 1; END IF;
+    IF p_page_size < 1 THEN p_page_size := 5; END IF;
+    v_offset := (p_page - 1) * p_page_size;
+
+    -- Total count of active comment orders not yet completed
+    SELECT COUNT(*)
+    INTO v_total_count
+    FROM (
+        SELECT o.id
+        FROM public.orders o
+        LEFT JOIN public.services s ON o.service_id = s.id
+        LEFT JOIN public.worker_order_tasks wot ON o.id = wot.order_id
+        WHERE o.status = 'processing'
+          AND (s.send_to_telegram = TRUE OR s.service_type ILIKE '%comment%' OR s.name ILIKE '%comment%' OR o.service_name ILIKE '%comment%')
+        GROUP BY o.id, o.quantity
+        HAVING COALESCE(SUM(wot.comments_done), 0) < o.quantity
+    ) sub;
+
+    -- Get paginated slice
+    SELECT jsonb_agg(row_data)
+    INTO v_orders
+    FROM (
+        SELECT 
+            o.id,
+            o.quantity,
+            o.link,
+            o.comments,
+            o.created_at,
+            COALESCE(s.name, o.service_name, 'Comment Task') as service_title,
+            COALESCE(s.platform, 'social') as platform,
+            COALESCE(SUM(wot.comments_done), 0)::INT as comments_done,
+            (o.quantity - COALESCE(SUM(wot.comments_done), 0))::INT as comments_remaining
+        FROM public.orders o
+        LEFT JOIN public.services s ON o.service_id = s.id
+        LEFT JOIN public.worker_order_tasks wot ON o.id = wot.order_id
+        WHERE o.status = 'processing'
+          AND (s.send_to_telegram = TRUE OR s.service_type ILIKE '%comment%' OR s.name ILIKE '%comment%' OR o.service_name ILIKE '%comment%')
+        GROUP BY o.id, o.quantity, o.link, o.comments, o.created_at, s.name, o.service_name, s.platform
+        HAVING COALESCE(SUM(wot.comments_done), 0) < o.quantity
+        ORDER BY o.created_at DESC
+        LIMIT p_page_size OFFSET v_offset
+    ) row_data;
+
+    RETURN jsonb_build_object(
+        'page', p_page,
+        'page_size', p_page_size,
+        'total_count', v_total_count,
+        'total_pages', GREATEST(1, CEIL(v_total_count::NUMERIC / p_page_size)::INT),
+        'orders', COALESCE(v_orders, '[]'::jsonb)
+    );
+END;
+$$;

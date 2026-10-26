@@ -47,6 +47,43 @@ export async function sendTelegramMessage(chatId, text, replyMarkup = null) {
 }
 
 /**
+ * Edit an existing message in-place via Telegram Bot API
+ */
+export async function editTelegramMessage(chatId, messageId, text, replyMarkup = null) {
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    if (!token || token.trim() === '' || token === 'YOUR_TELEGRAM_BOT_TOKEN_HERE') {
+        return { success: false, reason: 'TOKEN_NOT_CONFIGURED' };
+    }
+
+    try {
+        const url = `https://api.telegram.org/bot${token}/editMessageText`;
+        const body = {
+            chat_id: chatId,
+            message_id: messageId,
+            text,
+            parse_mode: 'HTML',
+            disable_web_page_preview: true
+        };
+
+        if (replyMarkup) {
+            body.reply_markup = replyMarkup;
+        }
+
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+
+        const data = await response.json();
+        return data;
+    } catch (err) {
+        console.error(`[TelegramBot] Failed to edit message ${messageId} in ${chatId}:`, err.message);
+        return { success: false, error: err.message };
+    }
+}
+
+/**
  * Broadcast new comment order to all registered active workers
  */
 export async function broadcastCommentOrder(orderData) {
