@@ -239,17 +239,17 @@ export default async function handler(req, res) {
                 }
 
                 // Check if user is replying to a pending search prompt
-                const isPendingSearch = await redis.get(`${PENDING_SEARCH_KEY}${fromUser.id}`);
+                const isPendingSearch = await redis.get(`${PENDING_SEARCH_KEY}${fromUser.id}`).catch(() => null);
                 if (isPendingSearch) {
-                    await redis.del(`${PENDING_SEARCH_KEY}${fromUser.id}`);
+                    await redis.del(`${PENDING_SEARCH_KEY}${fromUser.id}`).catch(() => null);
                     await handleSearchOrders(chatId, supabase, text);
                     return res.status(200).json({ ok: true });
                 }
             }
 
             // Normalize button taps to commands
-            let command = text.toLowerCase();
-            if (command.includes('search') || command.startsWith('/search') || command.startsWith('/find')) {
+            let command = text.toLowerCase().trim();
+            if (command === '🔍 search order' || command === 'search order' || command.startsWith('/search') || command.startsWith('/find')) {
                 command = '/search';
             } else if (command.includes('active orders') || command.startsWith('/orders') || command.startsWith('/tasks')) {
                 command = '/orders';
@@ -300,25 +300,29 @@ export default async function handler(req, res) {
                 return res.status(200).json({ ok: true });
             }
 
-            // Command: /search [query]
+            // Command: /search [query] or tapping "🔍 Search Order"
             if (command === '/search') {
-                const parts = text.split(' ');
-                const searchQuery = parts.length > 1 ? text.substring(text.indexOf(' ') + 1).trim() : '';
+                let searchQuery = '';
+                // Only treat text as a direct query if user sent `/search <query>` or `/find <query>`
+                if (text.startsWith('/search ') || text.startsWith('/find ')) {
+                    const firstSpace = text.indexOf(' ');
+                    searchQuery = text.substring(firstSpace + 1).trim();
+                }
 
                 if (searchQuery) {
                     await handleSearchOrders(chatId, supabase, searchQuery);
                     return res.status(200).json({ ok: true });
                 }
 
-                // If no query passed, prompt the user and save pending state
+                // If user tapped "🔍 Search Order" or sent bare `/search`, prompt them and set pending state
                 if (redis) {
-                    await redis.set(`${PENDING_SEARCH_KEY}${fromUser.id}`, '1', { ex: 300 });
+                    await redis.set(`${PENDING_SEARCH_KEY}${fromUser.id}`, '1', { ex: 300 }).catch(() => {});
                 }
 
                 await sendTelegramMessage(
                     chatId,
                     `🔍 <b>SEARCH ORDERS</b>\n\n` +
-                    `Please reply with the <b>Order ID</b> (e.g. <code>#0c842f7d</code>) or the <b>Target Post Link</b> (e.g. TikTok / IG / FB link):`
+                    `Please reply with the <b>Order ID</b> (e.g. <code>#0c842f7d</code>) or paste the <b>Target Post Link</b> (e.g. TikTok / IG / FB link):`
                 );
                 return res.status(200).json({ ok: true });
             }
@@ -413,11 +417,17 @@ export default async function handler(req, res) {
             }
 
             // Auto-detect link or Order ID sent as plain message
-            const looksLikeUrl = text.startsWith('http://') || text.startsWith('https://');
-            const looksLikeOrderId = text.startsWith('#') || /^[0-9a-f-]{6,36}$/i.test(text.trim());
+            const trimmed = text.trim();
+            const looksLikeUrl = trimmed.startsWith('http://') || 
+                                 trimmed.startsWith('https://') || 
+                                 trimmed.includes('tiktok.com') || 
+                                 trimmed.includes('instagram.com') || 
+                                 trimmed.includes('facebook.com') || 
+                                 trimmed.includes('youtu');
+            const looksLikeOrderId = trimmed.startsWith('#') || /^[0-9a-f-]{6,36}$/i.test(trimmed);
 
             if (looksLikeUrl || looksLikeOrderId) {
-                await handleSearchOrders(chatId, supabase, text);
+                await handleSearchOrders(chatId, supabase, trimmed);
                 return res.status(200).json({ ok: true });
             }
         }
