@@ -110,6 +110,45 @@ export default async function handler(req, res) {
                 return res.status(200).json({ ok: true });
             }
 
+            // Complete override handler — marks order 100% completed immediately
+            if (data.startsWith('complete_override:')) {
+                const orderId = data.split(':')[1];
+
+                // Clear any pending comments question prompt state in Redis
+                if (redis) {
+                    await redis.del(`${PENDING_INPUT_KEY}${fromUser.id}`).catch(() => {});
+                }
+
+                const { data: result, error: rpcErr } = await supabase.rpc('override_worker_order_completion', {
+                    p_order_id: orderId,
+                    p_telegram_user_id: fromUser.id,
+                    p_telegram_username: fromUser.username || null,
+                    p_first_name: fromUser.first_name || null
+                });
+
+                if (rpcErr || !result?.success) {
+                    await sendTelegramMessage(chatId, `⚠️ ${rpcErr?.message || result?.error || 'Failed to complete order'}`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const shortId = orderId.substring(0, 8);
+                if (result.already_completed) {
+                    await sendTelegramMessage(chatId, `🎉 Order <code>#${shortId}</code> is already fully completed!`);
+                } else {
+                    const workerName = fromUser.first_name || (fromUser.username ? `@${fromUser.username}` : 'Worker');
+                    await sendTelegramMessage(
+                        chatId,
+                        `⚡ <b>ORDER COMPLETED (OVERRIDE)!</b>\n\n` +
+                        `🆔 <b>Order ID:</b> <code>#${shortId}</code>\n` +
+                        `👤 <b>Marked Complete By:</b> ${workerName}\n` +
+                        `💬 <b>Comments Credited:</b> +${result.comments_credited || 0}\n` +
+                        `🏆 <b>Status:</b> <b>100% COMPLETED</b>\n\n` +
+                        `<i>Order is finalized in system and removed from active list.</i>`
+                    );
+                }
+                return res.status(200).json({ ok: true });
+            }
+
             // Pagination for /orders command
             if (data.startsWith('orders_page:')) {
                 const page = Math.max(1, parseInt(data.split(':')[1], 10) || 1);
@@ -398,10 +437,13 @@ export async function sendActiveOrders(chatId, supabase, page = 1, messageIdToEd
             }
             msg += `\n`;
 
-            // Action row for this order
+            // Action rows for this order
             inlineKeyboard.push([
                 { text: `🔗 Post #${itemNumber}`, url: ord.link },
-                { text: `✅ I Commented #${shortId}`, callback_data: `comment_done:${ord.id}` }
+                { text: `✅ I Commented`, callback_data: `comment_done:${ord.id}` }
+            ]);
+            inlineKeyboard.push([
+                { text: `⚡ Mark Completed #${shortId}`, callback_data: `complete_override:${ord.id}` }
             ]);
         });
 

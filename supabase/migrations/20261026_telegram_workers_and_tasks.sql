@@ -356,3 +356,120 @@ BEGIN
     );
 END;
 $$;
+
+-- 6. RPC to override and mark order as completed immediately (bypassing comment prompts)
+CREATE OR REPLACE FUNCTION public.override_worker_order_completion(
+    p_order_id TEXT,
+    p_telegram_user_id BIGINT,
+    p_telegram_username TEXT DEFAULT NULL,
+    p_first_name TEXT DEFAULT NULL
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_worker_id UUID;
+    v_order_record RECORD;
+    v_total_done INT := 0;
+    v_remaining INT := 0;
+BEGIN
+    -- Get or create worker
+    SELECT id INTO v_worker_id
+    FROM public.telegram_workers
+    WHERE telegram_user_id = p_telegram_user_id;
+
+    IF v_worker_id IS NULL THEN
+        INSERT INTO public.telegram_workers (
+            telegram_user_id,
+            telegram_username,
+            first_name,
+            is_active
+        )
+        VALUES (
+            p_telegram_user_id,
+            p_telegram_username,
+            p_first_name,
+            TRUE
+        )
+        RETURNING id INTO v_worker_id;
+    END IF;
+
+    -- Lock and inspect order
+    SELECT id, quantity, status, service_name
+    INTO v_order_record
+    FROM public.orders
+    WHERE id = p_order_id
+    FOR UPDATE;
+
+    IF v_order_record.id IS NULL THEN
+        RETURN jsonb_build_object('success', FALSE, 'error', 'Order not found');
+    END IF;
+
+    IF v_order_record.status = 'completed' THEN
+        RETURN jsonb_build_object(
+            'success', TRUE,
+            'already_completed', TRUE,
+            'order_id', p_order_id,
+            'message', 'Order is already fully completed'
+        );
+    END IF;
+
+    -- Sum current completed comments for this order
+    SELECT COALESCE(SUM(comments_done), 0)
+    INTO v_total_done
+    FROM public.worker_order_tasks
+    WHERE order_id = p_order_id;
+
+    -- Calculate remaining
+    v_remaining := GREATEST(0, v_order_record.quantity - v_total_done);
+
+    -- If remaining > 0, record the task for this worker
+    IF v_remaining > 0 THEN
+        INSERT INTO public.worker_order_tasks (
+            order_id,
+            worker_id,
+            telegram_user_id,
+            comments_done,
+            status,
+            proof_text
+        )
+        VALUES (
+            p_order_id,
+            v_worker_id,
+            p_telegram_user_id,
+            v_remaining,
+            'completed',
+            'completed_override'
+        );
+
+        -- Update worker totals
+        UPDATE public.telegram_workers
+        SET
+            total_comments_completed = total_comments_completed + v_remaining,
+            total_orders_completed = total_orders_completed + 1,
+            telegram_username = COALESCE(p_telegram_username, telegram_username),
+            first_name = COALESCE(p_first_name, first_name),
+            updated_at = NOW()
+        WHERE id = v_worker_id;
+    END IF;
+
+    -- Mark order as completed
+    UPDATE public.orders
+    SET 
+        status = 'completed',
+        completed_at = NOW(),
+        updated_at = NOW()
+    WHERE id = p_order_id;
+
+    RETURN jsonb_build_object(
+        'success', TRUE,
+        'already_completed', FALSE,
+        'order_id', p_order_id,
+        'comments_credited', v_remaining,
+        'total_comments_done', v_order_record.quantity,
+        'order_quantity', v_order_record.quantity,
+        'order_completed', TRUE
+    );
+END;
+$$;

@@ -135,6 +135,7 @@ export async function broadcastCommentOrder(orderData) {
                     { text: '✅ I Commented', callback_data: `comment_done:${order_id}` }
                 ],
                 [
+                    { text: '⚡ Mark Completed', callback_data: `complete_override:${order_id}` },
                     { text: '📊 Order Status', callback_data: `order_status:${order_id}` }
                 ]
             ]
