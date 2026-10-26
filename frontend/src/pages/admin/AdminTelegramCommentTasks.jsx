@@ -41,16 +41,21 @@ export default function AdminTelegramCommentTasks() {
       if (workersErr) console.warn('Workers fetch error:', workersErr);
       else setWorkers(workersData || []);
 
-      // 2. Fetch recent manual comment orders (orders for services with send_to_telegram or comment in name)
+      // 2. Fetch orders routed to Telegram (services/packages marked send_to_telegram or having worker tasks)
       const { data: ordersData, error: ordersErr } = await supabase
-        .from('orders')
-        .select('id, user_id, service_name, link, quantity, status, comments, created_at, completed_at')
-        .or('service_name.ilike.%comment%,status.eq.processing,status.eq.pending')
-        .order('created_at', { ascending: false })
-        .limit(50);
+        .rpc('get_admin_telegram_tasks_orders', { p_limit: 100 });
 
-      if (ordersErr) console.warn('Orders fetch error:', ordersErr);
-      else setOrders(ordersData || []);
+      if (ordersErr) {
+        console.warn('Orders fetch error via RPC, falling back:', ordersErr);
+        const { data: fallbackData } = await supabase
+          .from('orders')
+          .select('id, user_id, service_name, link, quantity, status, comments, created_at, completed_at')
+          .order('created_at', { ascending: false })
+          .limit(50);
+        setOrders(fallbackData || []);
+      } else {
+        setOrders(ordersData || []);
+      }
 
       // 3. Fetch completed tasks breakdown
       const { data: tasksData, error: tasksErr } = await supabase
