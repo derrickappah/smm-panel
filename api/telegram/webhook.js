@@ -10,6 +10,7 @@ import { redis } from '../utils/redisClient.js';
 
 // Cache key prefix for pending reply states
 const PENDING_INPUT_KEY = 'tg_worker_pending:';
+const PENDING_SEARCH_KEY = 'tg_worker_pending_search:';
 
 export default async function handler(req, res) {
     if (req.method !== 'POST') {
@@ -236,11 +237,21 @@ export default async function handler(req, res) {
                         }
                     }
                 }
+
+                // Check if user is replying to a pending search prompt
+                const isPendingSearch = await redis.get(`${PENDING_SEARCH_KEY}${fromUser.id}`);
+                if (isPendingSearch) {
+                    await redis.del(`${PENDING_SEARCH_KEY}${fromUser.id}`);
+                    await handleSearchOrders(chatId, supabase, text);
+                    return res.status(200).json({ ok: true });
+                }
             }
 
             // Normalize button taps to commands
             let command = text.toLowerCase();
-            if (command.includes('active orders') || command.startsWith('/orders') || command.startsWith('/tasks')) {
+            if (command.includes('search') || command.startsWith('/search') || command.startsWith('/find')) {
+                command = '/search';
+            } else if (command.includes('active orders') || command.startsWith('/orders') || command.startsWith('/tasks')) {
                 command = '/orders';
             } else if (command.includes('my stats') || command.startsWith('/stats') || command.startsWith('/myorders')) {
                 command = '/stats';
@@ -270,20 +281,45 @@ export default async function handler(req, res) {
                     `4. Your completed orders and stats are tracked automatically!\n\n` +
                     `<b>Commands & Quick Tap:</b>\n` +
                     `• /orders - View active non-completed orders (chunks of 5)\n` +
+                    `• /search - Search for any order by ID or post link\n` +
                     `• /stats - View your personal performance & completed comments\n` +
                     `• /leaderboard - View top active workers\n` +
                     `• /help - Instructions and support`;
 
                 const quickKeyboard = {
                     keyboard: [
-                        [{ text: '📋 Active Orders' }, { text: '📊 My Stats' }],
-                        [{ text: '🏆 Leaderboard' }, { text: 'ℹ️ Help' }]
+                        [{ text: '📋 Active Orders' }, { text: '🔍 Search Order' }],
+                        [{ text: '📊 My Stats' }, { text: '🏆 Leaderboard' }],
+                        [{ text: 'ℹ️ Help' }]
                     ],
                     resize_keyboard: true,
                     is_persistent: true
                 };
 
                 await sendTelegramMessage(chatId, welcomeMsg, quickKeyboard);
+                return res.status(200).json({ ok: true });
+            }
+
+            // Command: /search [query]
+            if (command === '/search') {
+                const parts = text.split(' ');
+                const searchQuery = parts.length > 1 ? text.substring(text.indexOf(' ') + 1).trim() : '';
+
+                if (searchQuery) {
+                    await handleSearchOrders(chatId, supabase, searchQuery);
+                    return res.status(200).json({ ok: true });
+                }
+
+                // If no query passed, prompt the user and save pending state
+                if (redis) {
+                    await redis.set(`${PENDING_SEARCH_KEY}${fromUser.id}`, '1', { ex: 300 });
+                }
+
+                await sendTelegramMessage(
+                    chatId,
+                    `🔍 <b>SEARCH ORDERS</b>\n\n` +
+                    `Please reply with the <b>Order ID</b> (e.g. <code>#0c842f7d</code>) or the <b>Target Post Link</b> (e.g. TikTok / IG / FB link):`
+                );
                 return res.status(200).json({ ok: true });
             }
 
@@ -367,10 +403,21 @@ export default async function handler(req, res) {
                     `• Tap <b>'🔗 Open Post'</b> to navigate straight to the TikTok / IG / FB post.\n` +
                     `• Post the comments adhering to any instructions.\n` +
                     `• Tap <b>'✅ I Commented'</b> to submit the amount of comments you left.\n` +
-                    `• Type /orders to see all active orders in chunks of 5.\n` +
+                    `• Tap <b>'⚡ Mark Completed'</b> to instantly mark an order 100% completed.\n` +
+                    `• Type /orders to see active orders in chunks of 5.\n` +
+                    `• Type /search [id/link] or tap '🔍 Search Order' to look up any order.\n` +
                     `• Type /stats anytime to see your total comments and orders!`;
 
                 await sendTelegramMessage(chatId, helpMsg);
+                return res.status(200).json({ ok: true });
+            }
+
+            // Auto-detect link or Order ID sent as plain message
+            const looksLikeUrl = text.startsWith('http://') || text.startsWith('https://');
+            const looksLikeOrderId = text.startsWith('#') || /^[0-9a-f-]{6,36}$/i.test(text.trim());
+
+            if (looksLikeUrl || looksLikeOrderId) {
+                await handleSearchOrders(chatId, supabase, text);
                 return res.status(200).json({ ok: true });
             }
         }
@@ -379,6 +426,84 @@ export default async function handler(req, res) {
     } catch (err) {
         console.error('[TelegramWebhook] Unexpected error:', err);
         return res.status(200).json({ ok: false, error: err.message });
+    }
+}
+
+/**
+ * Search orders by Order ID or target post link
+ */
+export async function handleSearchOrders(chatId, supabase, query) {
+    const cleanQuery = (query || '').trim();
+    if (!cleanQuery) {
+        await sendTelegramMessage(chatId, '🔍 Please provide an Order ID or post link to search.');
+        return;
+    }
+
+    try {
+        const { data: results, error: rpcErr } = await supabase.rpc('search_telegram_orders', {
+            p_query: cleanQuery,
+            p_limit: 5
+        });
+
+        if (rpcErr) {
+            console.error('[TelegramWebhook] Search error:', rpcErr);
+            await sendTelegramMessage(chatId, `⚠️ Error searching orders: ${rpcErr.message}`);
+            return;
+        }
+
+        const orders = results || [];
+        if (orders.length === 0) {
+            await sendTelegramMessage(
+                chatId,
+                `❌ <b>No orders found</b> matching:\n<code>${cleanQuery}</code>\n\n` +
+                `💡 <i>Make sure the Order ID (e.g. #0c842f7d) or post link is correct.</i>`
+            );
+            return;
+        }
+
+        await sendTelegramMessage(
+            chatId,
+            `🔍 <b>Found ${orders.length} order${orders.length > 1 ? 's' : ''} matching your search:</b>`
+        );
+
+        for (const ord of orders) {
+            const shortId = ord.id.substring(0, 8);
+            const platformEmoji = ord.platform === 'tiktok' ? '🎵' : ord.platform === 'instagram' ? '📸' : ord.platform === 'facebook' ? '📘' : '💬';
+            const statusEmoji = ord.status === 'completed' ? '✅' : ord.status === 'processing' ? '⚡' : '⏳';
+            
+            let card = `${platformEmoji} <b>Order #${shortId}</b>\n`;
+            card += `📦 <b>Service:</b> ${ord.service_title}\n`;
+            card += `${statusEmoji} <b>Status:</b> <code>${ord.status.toUpperCase()}</code>\n`;
+            card += `🎯 <b>Progress:</b> <b>${ord.comments_done}</b> / <b>${ord.quantity}</b> comments (<b>${ord.comments_remaining} remaining</b>)\n`;
+            card += `📅 <b>Created:</b> ${new Date(ord.created_at).toLocaleString()}\n`;
+            card += `🔗 <b>Target Post:</b>\n<a href="${ord.link}">${ord.link}</a>\n`;
+
+            if (ord.comments && String(ord.comments).trim().length > 0) {
+                card += `\n📝 <b>Required text:</b>\n<blockquote>${ord.comments}</blockquote>\n`;
+            }
+
+            const inlineKeyboard = [
+                [
+                    { text: '🔗 Open Post', url: ord.link }
+                ]
+            ];
+
+            if (ord.status !== 'completed' && ord.comments_remaining > 0) {
+                inlineKeyboard.push([
+                    { text: '✅ I Commented', callback_data: `comment_done:${ord.id}` },
+                    { text: '⚡ Mark Completed', callback_data: `complete_override:${ord.id}` }
+                ]);
+            }
+
+            inlineKeyboard.push([
+                { text: '📊 Order Status', callback_data: `order_status:${ord.id}` }
+            ]);
+
+            await sendTelegramMessage(chatId, card, { inline_keyboard: inlineKeyboard });
+        }
+    } catch (err) {
+        console.error('[TelegramWebhook] Unexpected search error:', err);
+        await sendTelegramMessage(chatId, `⚠️ Search failed: ${err.message}`);
     }
 }
 

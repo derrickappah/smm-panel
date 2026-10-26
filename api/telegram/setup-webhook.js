@@ -46,6 +46,7 @@ export default async function handler(req, res) {
             body: JSON.stringify({
                 commands: [
                     { command: 'orders', description: 'Active comment orders in chunks of 5' },
+                    { command: 'search', description: 'Search order by ID or post link' },
                     { command: 'stats', description: 'Your personal comment stats & history' },
                     { command: 'leaderboard', description: 'Top active worker rankings' },
                     { command: 'help', description: 'Instructions on how to fulfill orders' }

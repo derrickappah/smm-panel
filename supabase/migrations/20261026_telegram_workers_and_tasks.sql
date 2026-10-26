@@ -515,3 +515,71 @@ BEGIN
     RETURN COALESCE(v_results, '[]'::jsonb);
 END;
 $$;
+
+-- 8. RPC to search orders by ID or target link for Telegram workers
+CREATE OR REPLACE FUNCTION public.search_telegram_orders(
+    p_query TEXT,
+    p_limit INT DEFAULT 5
+)
+RETURNS JSONB
+LANGUAGE plpgsql
+SECURITY DEFINER
+AS $$
+DECLARE
+    v_clean_query TEXT;
+    v_results JSONB;
+BEGIN
+    IF p_query IS NULL OR TRIM(p_query) = '' THEN
+        RETURN '[]'::jsonb;
+    END IF;
+
+    -- Clean query: remove leading # and whitespace
+    v_clean_query := TRIM(p_query);
+    IF v_clean_query LIKE '#%' THEN
+        v_clean_query := SUBSTRING(v_clean_query FROM 2);
+    END IF;
+
+    -- Search by ID (full or prefix) or by link
+    SELECT jsonb_agg(row_data)
+    INTO v_results
+    FROM (
+        SELECT 
+            o.id,
+            o.quantity,
+            o.status,
+            o.link,
+            o.comments,
+            o.created_at,
+            o.completed_at,
+            COALESCE(s.name, pp.name, o.service_name, 'Comment Task') as service_title,
+            COALESCE(s.platform, pp.platform, 'social') as platform,
+            COALESCE(SUM(wot.comments_done), 0)::INT as comments_done,
+            GREATEST(0, o.quantity - COALESCE(SUM(wot.comments_done), 0))::INT as comments_remaining
+        FROM public.orders o
+        LEFT JOIN public.services s ON o.service_id = s.id
+        LEFT JOIN public.promotion_packages pp ON o.promotion_package_id = pp.id
+        LEFT JOIN public.worker_order_tasks wot ON o.id = wot.order_id
+        WHERE 
+            (
+                o.id ILIKE v_clean_query || '%'
+                OR o.link ILIKE '%' || v_clean_query || '%'
+                OR v_clean_query ILIKE '%' || o.link || '%'
+            )
+            AND (
+                s.send_to_telegram = TRUE 
+                OR pp.send_to_telegram = TRUE 
+                OR EXISTS (SELECT 1 FROM public.worker_order_tasks wt WHERE wt.order_id = o.id)
+                OR s.service_type ILIKE '%comment%' 
+                OR s.name ILIKE '%comment%' 
+                OR pp.service_type ILIKE '%comment%' 
+                OR pp.name ILIKE '%comment%' 
+                OR o.service_name ILIKE '%comment%'
+            )
+        GROUP BY o.id, o.quantity, o.status, o.link, o.comments, o.created_at, o.completed_at, s.name, pp.name, o.service_name, s.platform, pp.platform
+        ORDER BY o.created_at DESC
+        LIMIT p_limit
+    ) row_data;
+
+    RETURN COALESCE(v_results, '[]'::jsonb);
+END;
+$$;
