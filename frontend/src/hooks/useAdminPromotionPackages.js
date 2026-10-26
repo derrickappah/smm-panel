@@ -19,7 +19,7 @@ const fetchPromotionPackages = async () => {
 const fetchEnabledPromotionPackages = async () => {
   const { data, error } = await supabase
     .from('promotion_packages')
-    .select('id, name, description, platform, service_type, price, quantity, is_combo, combo_package_ids, url_type, video_url, display_order, created_at')
+    .select('id, name, description, platform, service_type, price, quantity, is_combo, combo_package_ids, url_type, video_url, display_order, created_at, send_to_telegram')
     .eq('enabled', true)
     .order('display_order', { ascending: true })
     .order('created_at', { ascending: false });

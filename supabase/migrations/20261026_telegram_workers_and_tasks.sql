@@ -265,7 +265,14 @@ BEGIN
     END IF;
 END $$;
 
--- 4. RPC to get paginated active non-completed comment orders for Telegram workers
+-- 4. Add send_to_telegram column to promotion_packages table
+ALTER TABLE public.promotion_packages 
+ADD COLUMN IF NOT EXISTS send_to_telegram BOOLEAN DEFAULT FALSE;
+
+CREATE INDEX IF NOT EXISTS idx_promotion_packages_send_to_telegram 
+ON public.promotion_packages(send_to_telegram);
+
+-- 5. RPC to get paginated active non-completed comment orders for Telegram workers (supports both services & promotion packages)
 CREATE OR REPLACE FUNCTION public.get_active_telegram_orders(
     p_page INT DEFAULT 1,
     p_page_size INT DEFAULT 5
@@ -290,9 +297,18 @@ BEGIN
         SELECT o.id
         FROM public.orders o
         LEFT JOIN public.services s ON o.service_id = s.id
+        LEFT JOIN public.promotion_packages pp ON o.promotion_package_id = pp.id
         LEFT JOIN public.worker_order_tasks wot ON o.id = wot.order_id
         WHERE o.status = 'processing'
-          AND (s.send_to_telegram = TRUE OR s.service_type ILIKE '%comment%' OR s.name ILIKE '%comment%' OR o.service_name ILIKE '%comment%')
+          AND (
+              s.send_to_telegram = TRUE 
+              OR pp.send_to_telegram = TRUE
+              OR s.service_type ILIKE '%comment%' 
+              OR s.name ILIKE '%comment%' 
+              OR pp.service_type ILIKE '%comment%' 
+              OR pp.name ILIKE '%comment%' 
+              OR o.service_name ILIKE '%comment%'
+          )
         GROUP BY o.id, o.quantity
         HAVING COALESCE(SUM(wot.comments_done), 0) < o.quantity
     ) sub;
@@ -307,16 +323,25 @@ BEGIN
             o.link,
             o.comments,
             o.created_at,
-            COALESCE(s.name, o.service_name, 'Comment Task') as service_title,
-            COALESCE(s.platform, 'social') as platform,
+            COALESCE(s.name, pp.name, o.service_name, 'Comment Task') as service_title,
+            COALESCE(s.platform, pp.platform, 'social') as platform,
             COALESCE(SUM(wot.comments_done), 0)::INT as comments_done,
             (o.quantity - COALESCE(SUM(wot.comments_done), 0))::INT as comments_remaining
         FROM public.orders o
         LEFT JOIN public.services s ON o.service_id = s.id
+        LEFT JOIN public.promotion_packages pp ON o.promotion_package_id = pp.id
         LEFT JOIN public.worker_order_tasks wot ON o.id = wot.order_id
         WHERE o.status = 'processing'
-          AND (s.send_to_telegram = TRUE OR s.service_type ILIKE '%comment%' OR s.name ILIKE '%comment%' OR o.service_name ILIKE '%comment%')
-        GROUP BY o.id, o.quantity, o.link, o.comments, o.created_at, s.name, o.service_name, s.platform
+          AND (
+              s.send_to_telegram = TRUE 
+              OR pp.send_to_telegram = TRUE
+              OR s.service_type ILIKE '%comment%' 
+              OR s.name ILIKE '%comment%' 
+              OR pp.service_type ILIKE '%comment%' 
+              OR pp.name ILIKE '%comment%' 
+              OR o.service_name ILIKE '%comment%'
+          )
+        GROUP BY o.id, o.quantity, o.link, o.comments, o.created_at, s.name, pp.name, o.service_name, s.platform, pp.platform
         HAVING COALESCE(SUM(wot.comments_done), 0) < o.quantity
         ORDER BY o.created_at DESC
         LIMIT p_page_size OFFSET v_offset

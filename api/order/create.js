@@ -264,6 +264,7 @@ export default async function handler(req, res) {
 
             if (pErr || !pkg) return res.status(400).json({ error: 'Package not found' });
 
+            serviceRecord = pkg;
             serviceItemName = pkg.name || 'SMM Package';
 
             // Calculate authoritative cost for packages server-side
@@ -398,6 +399,7 @@ export default async function handler(req, res) {
             console.log(`[ORDER] Order #${order_id} flagged for Telegram worker fulfillment. Routing to Telegram.`);
             await supabase.from('orders').update({
                 status: 'processing',
+                service_name: serviceItemName,
                 submitted_at: new Date().toISOString(),
                 comments: comments || null,
                 last_status_check: new Date().toISOString()

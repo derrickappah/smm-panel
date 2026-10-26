@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Tag, GripVertical } from 'lucide-react';
+import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Tag, GripVertical, Send } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
@@ -52,6 +52,7 @@ const SortablePromotionPackageItem = memo(({
   editingPackage,
   setEditingPackage,
   handleTogglePackage,
+  handleToggleTelegram,
   handleDeletePackage,
   handleUpdatePackage,
   packages,
@@ -116,6 +117,12 @@ const SortablePromotionPackageItem = memo(({
             <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 mb-2 flex-wrap">
                 <h3 className="text-lg font-semibold text-gray-900">{pkg.name}</h3>
+                {pkg.send_to_telegram && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-sky-100 text-sky-700 text-xs font-medium rounded-full border border-sky-300">
+                    <Send className="w-3 h-3" />
+                    Telegram Bot
+                  </span>
+                )}
                 {pkg.is_combo && (
                   <span className="px-2 py-1 text-xs font-medium bg-indigo-100 text-indigo-700 rounded">
                     Combo
@@ -173,6 +180,16 @@ const SortablePromotionPackageItem = memo(({
             </div>
           </div>
           <div className="flex gap-2 shrink-0">
+            <Button
+              onClick={() => handleToggleTelegram && handleToggleTelegram(pkg.id, pkg.send_to_telegram === true)}
+              variant={pkg.send_to_telegram === true ? "default" : "outline"}
+              size="sm"
+              className={pkg.send_to_telegram === true ? "bg-sky-600 hover:bg-sky-700 text-white" : "text-gray-600 hover:text-sky-600"}
+              title={pkg.send_to_telegram === true ? "Disable Telegram routing" : "Route package orders to Telegram bot"}
+              disabled={isUpdating}
+            >
+              <Send className="w-4 h-4" />
+            </Button>
             <Button
               onClick={() => handleTogglePackage(pkg.id, pkg.enabled === true)}
               variant={pkg.enabled === true ? "outline" : "default"}
@@ -252,6 +269,7 @@ const AdminPromotionPackages = memo(() => {
 
   const [packageForm, setPackageForm] = useState({
     name: '',
+    send_to_telegram: false,
     platform: '',
     service_type: '',
     quantity: '',
@@ -320,6 +338,7 @@ const AdminPromotionPackages = memo(() => {
     try {
       await createPackage.mutateAsync({
         name: packageForm.name,
+        send_to_telegram: Boolean(packageForm.send_to_telegram),
         platform: packageForm.platform,
         service_type: packageForm.service_type,
         quantity: parseInt(packageForm.quantity),
@@ -386,6 +405,18 @@ const AdminPromotionPackages = memo(() => {
       setEditingPackage(null);
     } catch (error) {
       // Error handled by mutation
+    }
+  }, [updatePackage]);
+
+  const handleToggleTelegram = useCallback(async (packageId, currentSendToTelegram) => {
+    try {
+      await updatePackage.mutateAsync({
+        packageId,
+        updates: { send_to_telegram: !currentSendToTelegram }
+      });
+      toast.success(!currentSendToTelegram ? 'Package routed to Telegram bot' : 'Package unrouted from Telegram bot');
+    } catch (error) {
+      toast.error('Failed to update Telegram routing');
     }
   }, [updatePackage]);
 
@@ -962,6 +993,7 @@ const AdminPromotionPackages = memo(() => {
                 editingPackage={editingPackage}
                 setEditingPackage={setEditingPackage}
                 handleTogglePackage={handleTogglePackage}
+                handleToggleTelegram={handleToggleTelegram}
                 handleDeletePackage={handleDeletePackage}
                 handleUpdatePackage={handleUpdatePackage}
                 packages={packages}
@@ -991,6 +1023,7 @@ const AdminPromotionPackages = memo(() => {
                       editingPackage={editingPackage}
                       setEditingPackage={setEditingPackage}
                       handleTogglePackage={handleTogglePackage}
+                      handleToggleTelegram={handleToggleTelegram}
                       handleDeletePackage={handleDeletePackage}
                       handleUpdatePackage={handleUpdatePackage}
                       packages={packages}
@@ -1015,6 +1048,7 @@ const AdminPromotionPackages = memo(() => {
 const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProviders = [] }) => {
   const [formData, setFormData] = useState({
     name: pkg.name,
+    send_to_telegram: pkg.send_to_telegram || false,
     platform: pkg.platform,
     service_type: pkg.service_type,
     quantity: pkg.quantity,
@@ -1044,6 +1078,7 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
     e.preventDefault();
     onSave({
       name: formData.name,
+      send_to_telegram: Boolean(formData.send_to_telegram),
       platform: formData.platform,
       service_type: formData.service_type,
       quantity: parseInt(formData.quantity),
@@ -1418,6 +1453,17 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
             </div>
           </div>
         )}
+      </div>
+
+      <div className="flex items-center space-x-2">
+        <input
+          type="checkbox"
+          id="send_to_telegram-edit"
+          checked={Boolean(formData.send_to_telegram)}
+          onChange={(e) => setFormData({ ...formData, send_to_telegram: e.target.checked })}
+          className="w-4 h-4 text-sky-600 border-gray-300 rounded focus:ring-sky-500"
+        />
+        <Label htmlFor="send_to_telegram-edit">Route to Telegram Bot (Manual worker execution)</Label>
       </div>
 
       <div className="flex items-center space-x-2">
