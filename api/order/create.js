@@ -4,6 +4,7 @@ import { getConfig } from '../utils/config.js';
 import { getActiveDynamicProviders } from '../utils/dynamicProviderClient.js';
 import comboHandler from './place-combo-order.js';
 import { broadcastCommentOrder } from '../utils/telegramBot.js';
+import { dispatchMotionOrder } from '../utils/tiktokMotionDispatcher.js';
 import {
     cleanUrl,
     validateUrlForService,
@@ -391,6 +392,61 @@ export default async function handler(req, res) {
         }
 
         const order_id = rpcResult.order_id;
+
+        // ── STEP 6.4: Route to PC Automation (send_to_pc / TikTok Motion) ──────
+        const isPcRouted = 
+            Boolean(serviceRecord?.send_to_pc) ||
+            serviceRecord?.provider === 'tiktok_motion' ||
+            serviceRecord?.custom_provider_service_ids?.tiktok_motion !== undefined ||
+            (serviceRecord && String(serviceRecord.service_type || '').toLowerCase().startsWith('tiktok_motion'));
+
+        if (isPcRouted) {
+            console.log(`[ORDER] Order #${order_id} flagged for PC automation fulfillment. Routing to PC.`);
+            
+            // Determine action (like or save, default like)
+            let pcAction = 'like';
+            if (serviceRecord?.custom_provider_service_ids?.tiktok_motion) {
+                pcAction = serviceRecord.custom_provider_service_ids.tiktok_motion;
+            } else if (
+                String(serviceRecord?.service_type || '').toLowerCase().includes('save') ||
+                String(serviceRecord?.name || '').toLowerCase().includes('save') ||
+                String(serviceRecord?.name || '').toLowerCase().includes('favorite')
+            ) {
+                pcAction = 'save';
+            }
+
+            await supabase.from('orders').update({
+                status: 'processing',
+                dynamic_provider: 'tiktok_motion',
+                dynamic_order_id: `motion_${order_id}`,
+                service_name: serviceItemName,
+                submitted_at: new Date().toISOString(),
+                comments: pcAction,
+                last_status_check: new Date().toISOString()
+            }).eq('id', order_id);
+
+            // Broadcast to PC Motion Telegram Bot / chat (must await)
+            try {
+                const motionDispatchResult = await dispatchMotionOrder({
+                    order_id: String(order_id),
+                    service_name: serviceItemName,
+                    action: pcAction,
+                    link: cleanedLink,
+                    quantity: parseInt(quantity, 10),
+                    total_cost: calculatedTotalCost
+                });
+                console.log('[ORDER] TikTok Motion dispatch result:', JSON.stringify(motionDispatchResult));
+            } catch (dispatchErr) {
+                console.error('[ORDER] TikTok Motion dispatch error:', dispatchErr.message);
+            }
+
+            return res.status(200).json({
+                success: true,
+                order_id,
+                new_balance: rpcResult.new_balance,
+                message: `Order placed successfully (${pcAction.toUpperCase()}) and routed to PC automation.`,
+            });
+        }
 
         // ── STEP 6.5: Route to Telegram Workers (Admin selected / Comment services) ──
         const isTelegramRouted = 

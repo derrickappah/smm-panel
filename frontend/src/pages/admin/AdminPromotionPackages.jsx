@@ -12,7 +12,7 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Tag, GripVertical, Send } from 'lucide-react';
+import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Tag, GripVertical, Send, Laptop } from 'lucide-react';
 import { toast } from 'sonner';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
@@ -123,6 +123,12 @@ const SortablePromotionPackageItem = memo(({
                     Telegram Bot
                   </span>
                 )}
+                {pkg.send_to_pc && (
+                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-indigo-100 text-indigo-700 text-xs font-medium rounded-full border border-indigo-300">
+                    <Laptop className="w-3 h-3" />
+                    Send to PC
+                  </span>
+                )}
                 {pkg.is_combo && (
                   <span className="px-2 py-1 text-xs font-medium bg-indigo-100 text-indigo-700 rounded">
                     Combo
@@ -189,6 +195,16 @@ const SortablePromotionPackageItem = memo(({
               disabled={isUpdating}
             >
               <Send className="w-4 h-4" />
+            </Button>
+            <Button
+              onClick={() => handleTogglePC && handleTogglePC(pkg.id, pkg.send_to_pc === true)}
+              variant={pkg.send_to_pc === true ? "default" : "outline"}
+              size="sm"
+              className={pkg.send_to_pc === true ? "bg-indigo-600 hover:bg-indigo-700 text-white" : "text-gray-600 hover:text-indigo-600"}
+              title={pkg.send_to_pc === true ? "Disable PC automation routing" : "Route package orders to PC automation"}
+              disabled={isUpdating}
+            >
+              <Laptop className="w-4 h-4" />
             </Button>
             <Button
               onClick={() => handleTogglePackage(pkg.id, pkg.enabled === true)}
@@ -417,6 +433,18 @@ const AdminPromotionPackages = memo(() => {
       toast.success(!currentSendToTelegram ? 'Package routed to Telegram bot' : 'Package unrouted from Telegram bot');
     } catch (error) {
       toast.error('Failed to update Telegram routing');
+    }
+  }, [updatePackage]);
+
+  const handleTogglePC = useCallback(async (packageId, currentSendToPC) => {
+    try {
+      await updatePackage.mutateAsync({
+        packageId,
+        updates: { send_to_pc: !currentSendToPC }
+      });
+      toast.success(!currentSendToPC ? 'Package routed to PC automation' : 'Package unrouted from PC automation');
+    } catch (error) {
+      toast.error('Failed to update PC automation routing');
     }
   }, [updatePackage]);
 
@@ -1049,6 +1077,7 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
   const [formData, setFormData] = useState({
     name: pkg.name,
     send_to_telegram: pkg.send_to_telegram || false,
+    send_to_pc: pkg.send_to_pc || false,
     platform: pkg.platform,
     service_type: pkg.service_type,
     quantity: pkg.quantity,
@@ -1079,6 +1108,7 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
     onSave({
       name: formData.name,
       send_to_telegram: Boolean(formData.send_to_telegram),
+      send_to_pc: Boolean(formData.send_to_pc),
       platform: formData.platform,
       service_type: formData.service_type,
       quantity: parseInt(formData.quantity),
@@ -1464,6 +1494,17 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
           className="w-4 h-4 text-sky-600 border-gray-300 rounded focus:ring-sky-500"
         />
         <Label htmlFor="send_to_telegram-edit">Route to Telegram Bot (Manual worker execution)</Label>
+      </div>
+
+      <div className="flex items-center space-x-2">
+        <input
+          type="checkbox"
+          id="send_to_pc-edit"
+          checked={Boolean(formData.send_to_pc)}
+          onChange={(e) => setFormData({ ...formData, send_to_pc: e.target.checked })}
+          className="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+        />
+        <Label htmlFor="send_to_pc-edit">Send to PC (TikTok Motion Automation)</Label>
       </div>
 
       <div className="flex items-center space-x-2">

@@ -56,6 +56,7 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
     combo_smmgen_service_ids: service.combo_smmgen_service_ids || [],
     seller_only: service.seller_only || false,
     send_to_telegram: service.send_to_telegram === true,
+    send_to_pc: service.send_to_pc === true,
     enabled: service.enabled === true // Explicitly check for true, default to false if null/undefined
   });
 
@@ -206,6 +207,7 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
         : null,
       seller_only: Boolean(formData.seller_only),
       send_to_telegram: Boolean(formData.send_to_telegram),
+      send_to_pc: Boolean(formData.send_to_pc),
       enabled: Boolean(formData.enabled) // Explicitly convert to boolean
     };
 
@@ -579,6 +581,19 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
         />
         <Label htmlFor="edit_send_to_telegram" className="text-sm font-medium text-gray-900">
           Route to Telegram Bot (Manual worker execution)
+        </Label>
+      </div>
+
+      <div className="flex items-center space-x-2 p-3 border border-gray-200 rounded-lg bg-indigo-50">
+        <input
+          type="checkbox"
+          id="edit_send_to_pc"
+          checked={Boolean(formData.send_to_pc)}
+          onChange={(e) => setFormData({ ...formData, send_to_pc: e.target.checked })}
+          className="w-4 h-4 text-indigo-600 border-gray-300 rounded focus:ring-indigo-500"
+        />
+        <Label htmlFor="edit_send_to_pc" className="text-sm font-medium text-gray-900">
+          Send to PC (TikTok Motion Automation)
         </Label>
       </div>
 
