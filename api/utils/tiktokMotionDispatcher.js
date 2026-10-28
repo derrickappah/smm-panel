@@ -28,7 +28,7 @@ ${actionEmoji} <b>Action:</b> <b>${actionUpper}</b>
 🔗 <b>Target Post:</b>
 <a href="${link}">${link}</a>
 
-🤖 <i>Order dispatched to PC automation worker. Execution starting now...</i>`;
+🤖 <i>Order dispatched to PC automation. Starting execution now...</i>`;
 
     try {
         const url = `https://api.telegram.org/bot${MOTION_BOT_TOKEN}/sendMessage`;
@@ -39,7 +39,15 @@ ${actionEmoji} <b>Action:</b> <b>${actionUpper}</b>
                 chat_id: MOTION_CHAT_ID,
                 text: message,
                 parse_mode: 'HTML',
-                disable_web_page_preview: false
+                disable_web_page_preview: false,
+                reply_markup: {
+                    inline_keyboard: [
+                        [
+                            { text: `⚡ Run ${actionUpper} Now`, callback_data: `run_order:${order_id}` },
+                            { text: '📊 Order Status', callback_data: `status_order:${order_id}` }
+                        ]
+                    ]
+                }
             })
         });
 
