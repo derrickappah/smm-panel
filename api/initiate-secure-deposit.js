@@ -18,7 +18,7 @@
 
 import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
 import { logUserAction } from './utils/activityLogger.js';
-import { getConfig } from './utils/config.js';
+import { getConfig, invalidateConfigCache } from './utils/config.js';
 
 
 // Deposit limits by payment method
@@ -98,20 +98,42 @@ export default async function handler(req, res) {
     const supabase = getServiceRoleClient();
 
     // Check payment method status and min deposit via cached app_settings (getConfig)
-    const [isEnabled, minDepositStr] = await Promise.all([
+    let [isEnabled, minDepositStr] = await Promise.all([
       getConfig(`payment_method_${method}_enabled`),
       getConfig(`payment_method_${method}_min_deposit`)
     ]);
+
+    // If cached setting indicates disabled, double check Supabase directly
+    // so recently enabled methods in Admin Settings take effect immediately without cache lag
+    if (isEnabled === 'false') {
+      const { data: directSetting } = await supabase
+        .from('app_settings')
+        .select('value')
+        .eq('key', `payment_method_${method}_enabled`)
+        .maybeSingle();
+
+      if (directSetting?.value === 'true') {
+        isEnabled = 'true';
+        invalidateConfigCache();
+        if (!minDepositStr) {
+          const { data: directMin } = await supabase
+            .from('app_settings')
+            .select('value')
+            .eq('key', `payment_method_${method}_min_deposit`)
+            .maybeSingle();
+          if (directMin?.value) minDepositStr = directMin.value;
+        }
+      } else {
+        return res.status(400).json({
+          error: `Payment method '${method}' is currently disabled. Please choose an active payment method.`
+        });
+      }
+    }
+
     const settingsMap = {
       [`payment_method_${method}_enabled`]: isEnabled,
       [`payment_method_${method}_min_deposit`]: minDepositStr
     };
-
-    if (isEnabled === 'false') {
-      return res.status(400).json({
-        error: `Payment method '${method}' is currently disabled. Please choose an active payment method.`
-      });
-    }
 
     // Parse and validate amount with proper precision handling
     const depositAmount = Math.round(parseFloat(amount) * 100) / 100; // Round to 2 decimal places

@@ -319,7 +319,7 @@ export const usePaymentMethods = () => {
   const { data, isLoading, refetch } = useQuery({
     queryKey: PAYMENT_SETTINGS_QUERY_KEY,
     queryFn: fetchPaymentSettingsFn,
-    staleTime: 5 * 60 * 1000, // Data fresh for 5m; realtime updates invalidate cache immediately
+    staleTime: 30 * 1000, // 30s cache TTL to match backend and prevent toggle lag
     refetchInterval: false, // Realtime handles live sync
     refetchOnWindowFocus: false,
     placeholderData: DEFAULT_PAYMENT_SETTINGS // Use defaults while loading
