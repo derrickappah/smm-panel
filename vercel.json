@@ -92,6 +92,15 @@
       ]
     },
     {
+      "source": "/((?!sw\\.js).*)(\\.(jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov))",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "public, max-age=31536000, immutable"
+        }
+      ]
+    },
+    {
       "source": "/sw.js",
       "headers": [
         {
@@ -101,15 +110,6 @@
         {
           "key": "Service-Worker-Allowed",
           "value": "/"
-        }
-      ]
-    },
-    {
-      "source": "/(.*)\\.(jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov)",
-      "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "public, max-age=31536000, immutable"
         }
       ]
     },

@@ -252,18 +252,29 @@ export async function resolveDevice(req, res = null, options = {}) {
       console.warn('Error querying user_devices:', selectError.message);
     }
 
-    // Check if target user is banned
+    // Check if target user is banned (check Redis first to save DB query)
     let targetUserIsBanned = false;
     const checkUserId = userId || existingDevice?.user_id;
     if (checkUserId) {
-      const { data: bannedEntry } = await supabase
-        .from('banned_users')
-        .select('user_id')
-        .eq('user_id', checkUserId)
-        .maybeSingle();
-
-      if (bannedEntry) {
+      const userBanCacheKey = `smm:user:${checkUserId}:banned`;
+      const cachedUserBan = await getCached(userBanCacheKey);
+      if (cachedUserBan === true || cachedUserBan === 'true') {
         targetUserIsBanned = true;
+      } else if (cachedUserBan === false || cachedUserBan === 'false') {
+        targetUserIsBanned = false;
+      } else {
+        const { data: bannedEntry } = await supabase
+          .from('banned_users')
+          .select('user_id')
+          .eq('user_id', checkUserId)
+          .maybeSingle();
+
+        if (bannedEntry) {
+          targetUserIsBanned = true;
+          await setCached(userBanCacheKey, 'true', 900);
+        } else {
+          await setCached(userBanCacheKey, 'false', 900);
+        }
       }
     }
 
@@ -380,6 +391,44 @@ export async function enforceDeviceNotBanned(req, res = null, userId = null) {
     if (!flaggedBanned && verifiedOk) {
       return { deviceId: existingDeviceId, deviceHash: fastHash, deviceRecord: null };
     }
+  } else if (!res) {
+    // When no device cookie was sent and res is null (e.g. verifyAuth in internal API calls),
+    // setting a cookie is impossible. Avoid creating phantom throwaway device records.
+    if (userId) {
+      const userDeviceBanCacheKey = `smm:user:${userId}:device_banned`;
+      const cachedDeviceBan = await getCached(userDeviceBanCacheKey);
+      if (cachedDeviceBan === true || cachedDeviceBan === 'true') {
+        const banError = new Error('Access to this service is currently unavailable.');
+        banError.statusCode = 403;
+        banError.code = 'DEVICE_RESTRICTED';
+        throw banError;
+      }
+      if (cachedDeviceBan === false || cachedDeviceBan === 'false') {
+        return { deviceId: null, deviceHash: null, deviceRecord: null };
+      }
+
+      // Check if user has any banned devices
+      const supabase = getServiceRoleClient();
+      const { data: bannedDevice } = await supabase
+        .from('user_devices')
+        .select('id')
+        .eq('user_id', userId)
+        .eq('is_banned', true)
+        .limit(1)
+        .maybeSingle();
+
+      if (bannedDevice) {
+        await setCached(userDeviceBanCacheKey, 'true', 86400);
+        const banError = new Error('Access to this service is currently unavailable.');
+        banError.statusCode = 403;
+        banError.code = 'DEVICE_RESTRICTED';
+        throw banError;
+      } else {
+        await setCached(userDeviceBanCacheKey, 'false', 900); // 15 min TTL
+        return { deviceId: null, deviceHash: null, deviceRecord: null };
+      }
+    }
+    return { deviceId: null, deviceHash: null, deviceRecord: null };
   }
 
   const { deviceId, deviceHash, isBanned, deviceRecord } = await resolveDevice(req, res, { userId });
@@ -456,6 +505,9 @@ export async function banDeviceInDatabase({ deviceHash, deviceId = null, reason 
       }
     }
   }
+  if (userId) {
+    await setCached(`smm:user:${userId}:device_banned`, 'true', 86400 * 30);
+  }
 
   return { success: true, updatedCount: data?.length || 0 };
 }
@@ -505,6 +557,10 @@ export async function unbanDeviceInDatabase({ deviceHash = null, deviceId = null
         await setCached(cacheKey, 'false', 60);
       }
     }
+  }
+
+  if (userId) {
+    await deleteCached(`smm:user:${userId}:device_banned`);
   }
 
   return { success: true, updatedCount: data?.length || 0 };

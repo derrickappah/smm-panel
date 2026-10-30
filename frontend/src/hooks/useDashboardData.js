@@ -467,8 +467,8 @@ export const useDashboardData = () => {
   } = useQuery({
     queryKey: ['recentOrders'],
     queryFn: fetchRecentOrders,
-    staleTime: 2 * 60 * 1000, // 2 minutes - orders change more frequently
-    gcTime: 5 * 60 * 1000, // 5 minutes
+    staleTime: 10 * 60 * 1000, // 10 minutes - live sync / placeOrder trigger instant refetches
+    gcTime: 20 * 60 * 1000, // 20 minutes
     refetchOnWindowFocus: false,
     retry: 1,
     enabled: true, // Let the query run, fetchRecentOrders handles missing user

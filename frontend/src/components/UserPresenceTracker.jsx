@@ -105,8 +105,17 @@ export default function UserPresenceTracker() {
         // Cache profile name/role in sessionStorage to avoid querying profiles on every reload
         let cachedProfile = null;
         try {
-          const raw = sessionStorage.getItem(`boostup_presence_profile_${userId}`);
-          if (raw) cachedProfile = JSON.parse(raw);
+          const userProfileRaw = sessionStorage.getItem('boostup_cached_user_profile');
+          if (userProfileRaw) {
+            const parsed = JSON.parse(userProfileRaw);
+            if (parsed && (parsed.id === userId || !parsed.id)) {
+              cachedProfile = { name: parsed.name, role: parsed.role };
+            }
+          }
+          if (!cachedProfile) {
+            const rawPresence = sessionStorage.getItem(`user_presence_profile_${userId}`) || sessionStorage.getItem(`boostup_presence_profile_${userId}`);
+            if (rawPresence) cachedProfile = JSON.parse(rawPresence);
+          }
         } catch {}
 
         if (!cachedProfile) {
@@ -119,6 +128,7 @@ export default function UserPresenceTracker() {
             cachedProfile = profile;
             try {
               sessionStorage.setItem(`boostup_presence_profile_${userId}`, JSON.stringify(profile));
+              sessionStorage.setItem(`user_presence_profile_${userId}`, JSON.stringify(profile));
             } catch {}
           }
         }

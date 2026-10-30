@@ -20,7 +20,7 @@
       ]
     },
     {
-      "source": "/(.*\\.(js|css|woff|woff2|ttf|eot|svg|png|jpg|jpeg|gif|ico|webp|mp4|webm|mov))",
+      "source": "/((?!sw\\.js).*)(\\.(js|css|woff|woff2|ttf|eot|svg|png|jpg|jpeg|gif|ico|webp|mp4|webm|mov))",
       "headers": [
         {
           "key": "Cache-Control",
@@ -59,15 +59,7 @@
       "headers": [
         {
           "key": "Cache-Control",
-          "value": "no-cache, no-store, max-age=0, must-revalidate"
-        },
-        {
-          "key": "Pragma",
-          "value": "no-cache"
-        },
-        {
-          "key": "Expires",
-          "value": "0"
+          "value": "public, max-age=0, s-maxage=60, stale-while-revalidate=86400"
         },
         {
           "key": "X-Content-Type-Options",

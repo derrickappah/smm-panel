@@ -17,8 +17,11 @@ export const useServiceNotifications = (userId) => {
       return data || [];
     },
     enabled: !!userId,
-    staleTime: 5 * 60 * 1000, // Cache for 5 minutes
+    staleTime: 15 * 60 * 1000, // Cache for 15 minutes
+    gcTime: 30 * 60 * 1000, // 30 minutes
+    refetchOnMount: false,
     refetchOnWindowFocus: false,
+    refetchOnReconnect: false,
   });
 
   // Acknowledge a notification
