@@ -470,3 +470,9 @@ function App() {
 }
 
 export default App;
+
+// Register the service worker in production so returning visitors
+// serve static assets from browser cache instead of hitting the CDN.
+if (process.env.NODE_ENV === 'production') {
+  serviceWorkerRegistration.register();
+}

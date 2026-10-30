@@ -2,14 +2,15 @@
 // This detects crawlers and ensures they get proper content
 
 export function middleware(request) {
-  const url = request.nextUrl;
+  const url = new URL(request.url);
   const userAgent = request.headers.get('user-agent') || '';
 
   // 1. CANONICAL DOMAIN ENFORCEMENT
-  // Redirect www.boostupgh.com to boostupgh.com to prevent session fragmentation
+  // Vercel's platform already redirects boostupgh.com → www.boostupgh.com (308).
+  // This guard catches any edge case where a non-www request reaches middleware.
   const host = request.headers.get('host') || '';
-  if (host === 'www.boostupgh.com') {
-    return Response.redirect(`https://boostupgh.com${url.pathname}${url.search}`, 301);
+  if (host === 'boostupgh.com') {
+    return Response.redirect(`https://www.boostupgh.com${url.pathname}${url.search}`, 301);
   }
 
   // Detect search engine crawlers
@@ -45,10 +46,9 @@ export const config = {
      * Match all request paths except:
      * - API routes (/api/...) - handlers run directly as serverless functions, avoiding double-invocation edge middleware overhead
      * - static bundle files (/static/...)
-     * - common assets (.js, .css, .ico, .png, .jpg, .svg, .woff2, etc.)
+     * - common assets (.js, .css, .ico, .png, .jpg, .svg, .woff2, .mp4, etc.)
      * - service worker and manifest
      */
-    '/((?!api/|static/|favicon\\.ico|manifest\\.json|sw\\.js|robots\\.txt|sitemap\\.xml|.*\\.(?:jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js)).*)',
+    '/((?!api/|static/|favicon\\.ico|manifest\\.json|sw\\.js|robots\\.txt|sitemap\\.xml|.*\\.(?:jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov)).*)',
   ],
 };
-

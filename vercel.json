@@ -55,7 +55,7 @@
       "destination": "/api/$1"
     },
     {
-      "source": "/((?!static/|favicon.ico|manifest.json|logo.*\\.png|sw.js|.*\\.(?:jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js)).*)",
+      "source": "/((?!static/|favicon.ico|manifest.json|logo.*\\.png|sw.js|.*\\.(?:jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov)).*)",
       "destination": "/index.html"
     }
   ],
@@ -105,7 +105,7 @@
       ]
     },
     {
-      "source": "/(.*)\\.(jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js)",
+      "source": "/(.*)\\.(jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov)",
       "headers": [
         {
           "key": "Cache-Control",
@@ -173,18 +173,6 @@
     {
       "source": "/(.*)",
       "headers": [
-        {
-          "key": "Cache-Control",
-          "value": "no-cache, no-store, max-age=0, must-revalidate"
-        },
-        {
-          "key": "Pragma",
-          "value": "no-cache"
-        },
-        {
-          "key": "Expires",
-          "value": "0"
-        },
         {
           "key": "X-Robots-Tag",
           "value": "index, follow"
