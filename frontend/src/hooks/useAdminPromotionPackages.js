@@ -56,8 +56,9 @@ export const usePromotionPackages = (options = {}) => {
     queryKey: ['promotion-packages'],
     queryFn: fetchEnabledPromotionPackages,
     enabled: enabled,
-    staleTime: 5 * 60 * 1000, // 5 minutes
-    gcTime: 15 * 60 * 1000, // 15 minutes
+    staleTime: 15 * 60 * 1000, // 15 minutes — packages change infrequently, admin mutations invalidate
+    gcTime: 30 * 60 * 1000, // 30 minutes
+    refetchOnWindowFocus: false,
     placeholderData: (previousData) => previousData,
     retry: 1,
   });

@@ -399,8 +399,8 @@ export const useServices = () => {
   return useQuery({
     queryKey: ['services'],
     queryFn: fetchServices,
-    staleTime: 5 * 60 * 1000,
-    gcTime: 15 * 60 * 1000,
+    staleTime: 30 * 60 * 1000, // 30 minutes — realtime handles live sync
+    gcTime: 60 * 60 * 1000,
     refetchInterval: false, // Realtime handles live sync
     refetchOnWindowFocus: false,
     retry: 1,

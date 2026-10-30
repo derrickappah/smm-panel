@@ -13,7 +13,7 @@ import { useTerms } from '@/hooks/useTerms';
 import { formatTermsText } from '@/utils/formatText';
 
 const TermsDialog = ({ open, onOpenChange, onAccept }) => {
-  const { data: termsData, isLoading } = useTerms();
+  const { data: termsData, isLoading } = useTerms({ enabled: Boolean(open) });
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

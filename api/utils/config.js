@@ -7,8 +7,9 @@
  */
 
 import { getServiceRoleClient } from './auth.js';
+import { getCached, setCached, deleteCached } from './redisClient.js';
 
-const CACHE_TTL_MS = 30 * 1000; // 30 seconds TTL (reduced from 5m to avoid admin toggle lag)
+const CACHE_TTL_MS = 120 * 1000; // 120 seconds in-memory TTL (backed by 5m Redis shared cache)
 let cacheMap = new Map();
 let lastFullFetchTime = 0;
 let isFetchingFull = null;
@@ -82,6 +83,20 @@ async function refreshAllSettingsCache() {
     return;
   }
 
+  // Fast-Path: Check Redis shared cache before querying Supabase
+  try {
+    const cachedConfig = await getCached('smm:system:full_config');
+    if (cachedConfig && typeof cachedConfig === 'object') {
+      const newMap = new Map();
+      Object.entries(cachedConfig).forEach(([k, v]) => newMap.set(k, v));
+      if (newMap.size > 0) {
+        cacheMap = newMap;
+        lastFullFetchTime = now;
+        return;
+      }
+    }
+  } catch (e) {}
+
   if (isFetchingFull) {
     await isFetchingFull;
     return;
@@ -146,6 +161,15 @@ async function refreshAllSettingsCache() {
 
       cacheMap = newMap;
       lastFullFetchTime = Date.now();
+
+      // Write to Redis shared cache with 5-minute TTL (300s)
+      try {
+        const plainObj = {};
+        for (const [k, v] of newMap.entries()) {
+          plainObj[k] = v;
+        }
+        await setCached('smm:system:full_config', plainObj, 300);
+      } catch (e) {}
     } catch (err) {
       console.warn('[CONFIG] Failed to refresh settings from database:', err.message);
     } finally {
@@ -157,11 +181,12 @@ async function refreshAllSettingsCache() {
 }
 
 /**
- * Invalidate the memory cache
+ * Invalidate both local memory cache and Redis shared cache
  */
 export function invalidateConfigCache() {
   cacheMap.clear();
   lastFullFetchTime = 0;
+  deleteCached('smm:system:full_config').catch(() => {});
 }
 
 /**

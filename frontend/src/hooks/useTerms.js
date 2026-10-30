@@ -2,7 +2,9 @@ import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 
 // Fetch terms and conditions from app_settings
-export const useTerms = () => {
+export const useTerms = (options = {}) => {
+  const { enabled = true } = options;
+
   return useQuery({
     queryKey: ['terms'],
     queryFn: async () => {
@@ -28,8 +30,11 @@ export const useTerms = () => {
         updated_at: data?.updated_at || null
       };
     },
-    staleTime: 5 * 60 * 1000, // 5 minutes
-    gcTime: 10 * 60 * 1000, // 10 minutes
+    enabled: enabled,
+    staleTime: 60 * 60 * 1000, // 60 minutes — terms rarely change
+    gcTime: 120 * 60 * 1000, // 2 hours
+    refetchOnWindowFocus: false,
+    refetchOnMount: false,
   });
 };
 
@@ -60,5 +65,3 @@ export const useUpdateTerms = () => {
     },
   });
 };
-
-

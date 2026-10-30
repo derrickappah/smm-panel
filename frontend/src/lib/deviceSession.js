@@ -24,6 +24,15 @@ export async function initDeviceSession(explicitToken = null) {
       }
     }
 
+    // Optimization: Skip redundant API calls if this authenticated session already synced device within 30m
+    if (explicitToken && typeof window !== 'undefined') {
+      const tokenHash = explicitToken.slice(-16);
+      const lastSynced = sessionStorage.getItem('device_session_synced_' + tokenHash);
+      if (lastSynced && (Date.now() - Number(lastSynced)) < 30 * 60 * 1000) {
+        return { success: true, isBanned: false };
+      }
+    }
+
     let authHeader = {};
     if (explicitToken) {
       authHeader = { Authorization: `Bearer ${explicitToken}` };
@@ -47,6 +56,11 @@ export async function initDeviceSession(explicitToken = null) {
 
     if (response.status === 403 || data.isBanned) {
       return { success: false, isBanned: true };
+    }
+
+    if (explicitToken && typeof window !== 'undefined') {
+      const tokenHash = explicitToken.slice(-16);
+      sessionStorage.setItem('device_session_synced_' + tokenHash, String(Date.now()));
     }
 
     if (data.clientSignal) {

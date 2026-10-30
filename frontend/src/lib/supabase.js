@@ -24,27 +24,20 @@ if (isConfigured) {
       autoRefreshToken: true,
       detectSessionInUrl: true,
       flowType: 'pkce'
-    },
-    global: {
-      headers: {
-        'Cache-Control': 'no-cache, no-store, must-revalidate',
-        'Pragma': 'no-cache',
-        'Expires': '0'
-      }
     }
   });
 
-  // Monkey-patch getSession to automatically refresh if expired or expiring soon (within 2 minutes)
+  // Monkey-patch getSession to automatically refresh if expiring soon (within 2 minutes)
   const originalGetSession = supabase.auth.getSession.bind(supabase.auth);
   supabase.auth.getSession = async function() {
     const result = await originalGetSession();
     let session = result?.data?.session;
     
-    // Check if session exists and is expiring in less than 120 seconds or is already expired
-    const isExpired = !session || (session.expires_at && (Date.now() / 1000 >= session.expires_at - 120));
-    if (isExpired) {
+    // Only attempt refresh if an authenticated session actually exists and is expiring in less than 120 seconds
+    const isExpiringSoon = session && session.expires_at && (Date.now() / 1000 >= session.expires_at - 120);
+    if (isExpiringSoon) {
       try {
-        console.log('[Auth] Session is missing or expiring soon, attempting explicit refresh...');
+        console.log('[Auth] Session expiring soon, attempting proactive refresh...');
         const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession();
         if (!refreshError && refreshData?.session) {
           console.log('[Auth] Session refreshed successfully');
