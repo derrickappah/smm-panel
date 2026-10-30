@@ -238,12 +238,24 @@ export const fetchPaymentSettingsFn = async () => {
   // Determine Deposit Method
   settings.depositMethod = getFirstEnabledPaymentMethod(settings.paymentMethodSettings, parsedOrder);
 
+  try { if (typeof window !== 'undefined') { sessionStorage.setItem('boostup_cached_payment_settings', JSON.stringify(settings)); } } catch {}
   return settings;
+};
+
+const getCachedPaymentSettings = () => {
+  try {
+    if (typeof window !== 'undefined') {
+      const cached = sessionStorage.getItem('boostup_cached_payment_settings');
+      if (cached) return JSON.parse(cached);
+    }
+  } catch {}
+  return DEFAULT_PAYMENT_SETTINGS;
 };
 
 // Prefetch function to populate cache
 export const prefetchPaymentSettings = async () => {
   try {
+    if (typeof window !== 'undefined' && sessionStorage.getItem('boostup_cached_payment_settings')) return;
     return await defaultQueryClient.prefetchQuery({
       queryKey: PAYMENT_SETTINGS_QUERY_KEY,
       queryFn: fetchPaymentSettingsFn
@@ -319,10 +331,11 @@ export const usePaymentMethods = () => {
   const { data, isLoading, refetch } = useQuery({
     queryKey: PAYMENT_SETTINGS_QUERY_KEY,
     queryFn: fetchPaymentSettingsFn,
-    staleTime: 15 * 60 * 1000, // 15 min cache TTL — Realtime subscription handles live sync from admin changes
+    staleTime: 30 * 60 * 1000, // 30 min cache TTL — Realtime subscription handles live sync from admin changes
+    gcTime: 60 * 60 * 1000,
     refetchInterval: false, // Realtime handles live sync
     refetchOnWindowFocus: false,
-    placeholderData: DEFAULT_PAYMENT_SETTINGS // Use defaults while loading
+    placeholderData: getCachedPaymentSettings // Use defaults while loading
   });
 
   // Real-time synchronization for app_settings changes (singleton across all components)

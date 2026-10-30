@@ -93,7 +93,7 @@ export default function UserPresenceTracker() {
 
       const device = getDeviceDetails();
       const { data: { session } } = await supabase.auth.getSession();
-      if (!active) return;
+      if (!active || !session?.user) return; // Skip opening realtime websocket channel for anonymous guests
 
       let trackerKey = '';
       let trackerPayload = {};
