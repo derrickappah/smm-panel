@@ -18,6 +18,10 @@ if (typeof window !== 'undefined' && POSTHOG_KEY) {
         maskAllInputs: true,
         maskTextSelector: '.ph-mask, .mask-text'
       },
+      logs: {
+        serviceName: 'boostup-gh-web',
+        environment: window.location.hostname === 'localhost' ? 'development' : 'production'
+      },
       capture_exceptions: {
         capture_unhandled_errors: true,
         capture_unhandled_rejections: true,

@@ -55,11 +55,18 @@ export default function PostHogTracker() {
 
   // Error-triggered replay: record 100% of sessions where errors or unhandled rejections happen
   useEffect(() => {
+    // Trigger once per page load: a burst of errors must not call startSessionRecording again and again
+    let errorRecordingTriggered = false;
+
     const handleError = (event) => {
+      if (errorRecordingTriggered) return;
+      errorRecordingTriggered = true;
       triggerHighValueRecording(`error_${event?.message || "unhandled_error"}`);
     };
 
     const handleRejection = (event) => {
+      if (errorRecordingTriggered) return;
+      errorRecordingTriggered = true;
       triggerHighValueRecording(
         `rejection_${event?.reason?.message || event?.reason || "unhandled_rejection"}`
       );
