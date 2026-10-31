@@ -200,7 +200,7 @@ function App() {
     try {
       const { data: profile, error } = await supabase
         .from("profiles")
-        .select("id, name, email, role, balance, phone_number, is_banned, created_at, updated_at")
+        .select("id, name, email, role, balance, phone_number, created_at, updated_at")
         .eq("id", userId)
         .maybeSingle();
 
@@ -247,7 +247,7 @@ function App() {
                 balance: 0.0,
                 role: 'user',
               })
-              .select('id, name, email, role, balance, phone_number, is_banned, created_at, updated_at')
+              .select('id, name, email, role, balance, phone_number, created_at, updated_at')
               .maybeSingle();
 
             if (!insertError && newProfile) {
