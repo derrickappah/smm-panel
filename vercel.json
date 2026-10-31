@@ -100,7 +100,7 @@
       ]
     },
     {
-      "source": "/((?!sw\\.js).*)(\\.(jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov))",
+      "source": "/(.*)\\.(jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov)",
       "headers": [
         {
           "key": "Cache-Control",
