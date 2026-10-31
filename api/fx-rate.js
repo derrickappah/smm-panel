@@ -14,6 +14,8 @@ export default async function handler(req, res) {
 
   try {
     const rateData = await getGhsToNgnRate();
+    // Cache at Vercel Edge for 5 minutes, allow stale for up to 10 minutes
+    res.setHeader('Cache-Control', 'public, s-maxage=300, stale-while-revalidate=600');
     return res.status(200).json({
       success: true,
       data: rateData

@@ -37,6 +37,9 @@ export default async function handler(req, res) {
       console.warn('Config endpoint: Missing Supabase credentials in env vars');
     }
 
+    // Cache config at Vercel Edge for 1 hour to prevent spinning up serverless functions
+    res.setHeader('Cache-Control', 'public, s-maxage=3600, stale-while-revalidate=86400');
+
     return res.status(200).json(publicConfig);
   } catch (error) {
     console.error('Error serving public config:', error);
