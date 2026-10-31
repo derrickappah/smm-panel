@@ -254,26 +254,68 @@ const DashboardDeposit = React.memo(({
     <div className="bg-white border-2 border-gray-300 rounded-lg p-6 sm:p-8 shadow-xl">
       <div className="flex items-center justify-between mb-6">
         <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Deposit Here</h2>
-        {isPollingDeposit && pendingTransaction && (
-          <div className="px-3 py-1.5 bg-blue-50 border border-blue-200 rounded-lg">
-            <div className="flex items-center gap-2 mb-2">
-              <div className="w-2 h-2 bg-blue-600 rounded-full animate-pulse"></div>
-              <span className="text-xs sm:text-sm font-medium text-blue-700">
-                Confirming payment... <span className="font-semibold">{countdown}s</span>
+      </div>
+
+      {isPollingDeposit && pendingTransaction && (
+        <div className="w-full mb-6 p-4 rounded-xl bg-gradient-to-r from-blue-50 via-indigo-50/50 to-blue-50 border border-blue-200 shadow-sm animate-in fade-in duration-300">
+          <div className="flex items-center justify-between gap-3">
+            <div className="flex items-center gap-3">
+              <div className="relative flex items-center justify-center w-5 h-5 shrink-0">
+                <span className="w-3 h-3 bg-blue-600 rounded-full animate-ping absolute opacity-75"></span>
+                <span className="w-2.5 h-2.5 bg-blue-600 rounded-full"></span>
+              </div>
+              <div>
+                <h4 className="text-sm font-semibold text-gray-900 flex items-center gap-1.5">
+                  Confirming payment
+                  <span className="inline-flex items-center text-blue-600 tracking-tighter">
+                    <span className="animate-pulse">.</span>
+                    <span className="animate-pulse delay-150">.</span>
+                    <span className="animate-pulse delay-300">.</span>
+                  </span>
+                </h4>
+                <p className="text-xs text-gray-600">Please check your phone and approve the payment prompt</p>
+              </div>
+            </div>
+
+            <div className="flex items-center gap-1.5 px-3 py-1 bg-white border border-blue-200 rounded-full shadow-xs shrink-0">
+              <span className="text-[11px] font-medium text-gray-500 uppercase tracking-wider">Expires in</span>
+              <span className="text-xs font-mono font-bold text-blue-700 min-w-[28px] text-right">
+                {countdown}s
               </span>
             </div>
-            <div className="mt-2 pt-2 border-t border-blue-200">
-              <p className="text-xs text-blue-800 font-medium mb-1">To approve payment on your phone:</p>
-              <ol className="text-xs text-blue-700 list-decimal list-inside space-y-0.5">
-                <li>Dial <span className="font-semibold">*170#</span></li>
-                <li>Select option <span className="font-semibold">6</span> (My Wallet)</li>
-                <li>Select option <span className="font-semibold">3</span> (My Approvals)</li>
-                <li>Enter your PIN and approve payment</li>
-              </ol>
-            </div>
           </div>
-        )}
-      </div>
+
+          <details className="mt-3 pt-3 border-t border-blue-200/60 group">
+            <summary className="text-xs font-medium text-blue-700 hover:text-blue-900 cursor-pointer flex items-center justify-between select-none list-none">
+              <span className="flex items-center gap-1.5">
+                <svg className="w-3.5 h-3.5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+                  <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M13 16h-1v-4h-1m1-4h.01M21 12a9 9 0 11-18 0 9 9 0 0118 0z" />
+                </svg>
+                Didn't receive the prompt on your phone? (MTN MoMo Approval)
+              </span>
+              <span className="text-[10px] text-blue-600 font-semibold group-open:rotate-180 transition-transform duration-200">
+                ▼
+              </span>
+            </summary>
+            <div className="mt-2.5 text-xs text-gray-700 bg-white/90 p-3 rounded-lg border border-blue-100 shadow-2xs space-y-2">
+              <p className="text-gray-600">
+                If the authorization prompt did not pop up automatically, approve it manually on your phone:
+              </p>
+              <div className="flex flex-wrap items-center gap-1.5 pt-1 text-xs">
+                <span className="px-2 py-0.5 bg-gray-100 text-gray-900 border border-gray-300 rounded font-mono font-bold text-[11px]">
+                  *170#
+                </span>
+                <span className="text-gray-400">→</span>
+                <span className="font-medium text-gray-800">Option 6 (My Wallet)</span>
+                <span className="text-gray-400">→</span>
+                <span className="font-medium text-gray-800">Option 3 (My Approvals)</span>
+                <span className="text-gray-400">→</span>
+                <span className="text-gray-800 font-medium">Enter PIN to approve</span>
+              </div>
+            </div>
+          </details>
+        </div>
+      )}
 
       {enabledMethods.length >= 1 && depositMethod !== null && (
         <div className="flex flex-nowrap overflow-x-auto scrollbar-hide gap-1.5 sm:gap-2 mb-6 p-1 bg-gray-100 rounded-lg">
