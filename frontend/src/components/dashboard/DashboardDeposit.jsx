@@ -169,19 +169,27 @@ const DashboardDeposit = React.memo(({
     return () => { isMounted = false; };
   }, []);
 
-  // Reset and start countdown when polling starts
+  // Reset and sync countdown with pendingTransaction.created_at
   useEffect(() => {
     if (isPollingDeposit && pendingTransaction) {
-      setCountdown(60); // Reset to 60 seconds
+      const getRemainingSeconds = () => {
+        if (!pendingTransaction.created_at) return 60;
+        const createdMs = new Date(pendingTransaction.created_at).getTime();
+        if (Number.isNaN(createdMs)) return 60;
+        const elapsedSeconds = Math.floor((Date.now() - createdMs) / 1000);
+        return Math.max(0, 60 - elapsedSeconds);
+      };
 
-      // Countdown interval
+      setCountdown(getRemainingSeconds());
+
       const countdownInterval = setInterval(() => {
         setCountdown((prev) => {
-          if (prev <= 1) {
+          const remaining = getRemainingSeconds();
+          if (remaining <= 0) {
             clearInterval(countdownInterval);
             return 0;
           }
-          return prev - 1;
+          return remaining;
         });
       }, 1000);
 
