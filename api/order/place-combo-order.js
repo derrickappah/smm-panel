@@ -372,13 +372,36 @@ export default async function handler(req, res) {
 
           const p = splitOrder.provider.toLowerCase();
           const pid = String(extId);
-          if (p === 'smmgen')     updateData.smmgen_order_id     = pid;
-          if (p === 'smmcost')    updateData.smmcost_order_id   = pid;
-          if (p === 'jbsmmpanel') updateData.jbsmmpanel_order_id = parseInt(pid, 10) || 0;
-          if (p === 'worldofsmm') updateData.worldofsmm_order_id = pid;
-          if (p === 'g1618')      updateData.g1618_order_id      = pid;
-          if (p === 'oldsmm')     updateData.oldsmm_order_id     = pid;
-          if (p === 'apiowner')   updateData.apiowner_order_id   = pid;
+          // Record the provider id on the split order AND in its component list, so the admin UI and
+          // status sync always have a real provider id (smmgen_order_id alone holds a local UUID).
+          const providerColumn = {
+            smmgen: 'smmgen_order_id',
+            smmcost: 'smmcost_order_id',
+            smmcostnewone: 'smmcost_order_id',
+            jbsmmpanel: 'jbsmmpanel_order_id',
+            worldofsmm: 'worldofsmm_order_id',
+            g1618: 'g1618_order_id',
+            oldsmm: 'oldsmm_order_id',
+            apiowner: 'apiowner_order_id',
+            tiksta: 'tiksta_order_id',
+            smmraja: 'smmraja_order_id',
+            smmtake: 'smmtake_order_id',
+            quickmedia: 'quickmedia_order_id'
+          }[p];
+
+          if (providerColumn) {
+            updateData[providerColumn] = providerColumn === 'jbsmmpanel_order_id' ? (parseInt(pid, 10) || 0) : pid;
+          } else {
+            updateData.dynamic_provider = splitOrder.provider;
+            updateData.dynamic_order_id = pid;
+          }
+
+          updateData.component_provider_order_ids = [{
+            provider: splitOrder.provider,
+            service_id: splitOrder.provider_service_id,
+            provider_order_id: pid,
+            status: 'success'
+          }];
 
           await supabase.from('orders').update(updateData).eq('id', splitOrder.id);
 

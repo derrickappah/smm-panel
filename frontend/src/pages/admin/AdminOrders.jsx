@@ -19,6 +19,131 @@ import AdminComboOrdersView from '@/components/admin/AdminComboOrdersView';
 const ITEMS_PER_PAGE = 50;
 const VIRTUAL_SCROLL_THRESHOLD = 100;
 
+// Provider order-id columns in priority order (mirrors the dispatch order used when placing orders)
+const PROVIDER_ID_COLUMNS = [
+  { key: 'dynamic_order_id', label: null },
+  { key: 'smmraja_order_id', label: 'SMM Raja' },
+  { key: 'smmtake_order_id', label: 'SMM Take' },
+  { key: 'quickmedia_order_id', label: 'QuickMedia' },
+  { key: 'tiksta_order_id', label: 'Tiksta' },
+  { key: 'apiowner_order_id', label: 'ApiOwner' },
+  { key: 'oldsmm_order_id', label: 'OldSMM' },
+  { key: 'g1618_order_id', label: 'G1618' },
+  { key: 'worldofsmm_order_id', label: 'WorldOfSMM' },
+  { key: 'smmcost_order_id', label: 'SMMCost' },
+  { key: 'jbsmmpanel_order_id', label: 'JBSMMPanel' },
+  { key: 'smmgen_order_id', label: 'SMMGen' },
+];
+
+// Provider id fields on a service, used only to name the provider an order was *supposed* to go to
+const SERVICE_PROVIDER_FIELDS = [
+  ['smmraja_service_id', 'SMM Raja'],
+  ['smmtake_service_id', 'SMM Take'],
+  ['quickmedia_service_id', 'QuickMedia'],
+  ['tiksta_service_id', 'Tiksta'],
+  ['apiowner_service_id', 'ApiOwner'],
+  ['oldsmm_service_id', 'OldSMM'],
+  ['g1618_service_id', 'G1618'],
+  ['worldofsmm_service_id', 'WorldOfSMM'],
+  ['smmcost_service_id', 'SMMCost'],
+  ['jbsmmpanel_service_id', 'JBSMMPanel'],
+  ['smmgen_service_id', 'SMMGen'],
+];
+
+const PROVIDER_LABELS = {
+  dynamic: 'Dynamic',
+  smmraja: 'SMM Raja',
+  smmtake: 'SMM Take',
+  quickmedia: 'QuickMedia',
+  tiksta: 'Tiksta',
+  apiowner: 'ApiOwner',
+  oldsmm: 'OldSMM',
+  g1618: 'G1618',
+  worldofsmm: 'WorldOfSMM',
+  smmcost: 'SMMCost',
+  smmcostnewone: 'SMMCost',
+  jbsmmpanel: 'JBSMMPanel',
+  smmgen: 'SMMGen',
+  tiktok_motion: 'PC Automation',
+};
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+// A DB trigger pre-fills orders.smmgen_order_id with the order's OWN UUID, so that UUID is a
+// placeholder and must never be rendered as if it were an SMMGen provider id.
+const isPlaceholderId = (order, value) => {
+  if (value === null || value === undefined) return true;
+  const text = String(value).trim();
+  if (text === '' || text === '0') return true;
+  return UUID_RE.test(text) && text === String(order?.id);
+};
+
+const isNotPlacedId = (value) => String(value || '').toLowerCase().includes('not placed');
+
+// Orders with no provider id can still be fulfilled by hand (Telegram workers / PC automation).
+const isManualRouted = (order) => {
+  if (!order) return false;
+  if (order.dynamic_provider === 'tiktok_motion') return true;
+  if (String(order.comments || '').trim()) return true;
+  const service = order.services || {};
+  if (service.send_to_telegram) return true;
+  const haystack = `${service.service_type || ''} ${service.name || ''} ${order.service_name || ''}`.toLowerCase();
+  return haystack.includes('comment');
+};
+
+const providerLabel = (provider) => PROVIDER_LABELS[String(provider || '').toLowerCase()] || provider || 'Provider';
+
+const getExpectedProviderLabel = (order) => {
+  const source = order?.services || order?.promotion_packages || {};
+  const hit = SERVICE_PROVIDER_FIELDS.find(([key]) => {
+    const value = source[key];
+    return value !== null && value !== undefined && String(value).trim() !== '' && String(value).trim() !== '0';
+  });
+  return hit ? hit[1] : null;
+};
+
+/**
+ * Resolve the provider this order was really placed to.
+ * Split/combo dispatches only record their real provider id inside component_provider_order_ids,
+ * so those are used as a fallback when the top-level column is empty.
+ */
+const resolveProviderOrder = (order) => {
+  const components = Array.isArray(order?.component_provider_order_ids) ? order.component_provider_order_ids.filter(Boolean) : [];
+  const candidates = [];
+
+  for (const column of PROVIDER_ID_COLUMNS) {
+    const value = order?.[column.key];
+    if (isPlaceholderId(order, value)) continue;
+    candidates.push({
+      label: column.label || providerLabel(order?.dynamic_provider || 'dynamic'),
+      value,
+    });
+  }
+
+  for (const component of components) {
+    if (!component.provider_order_id || isPlaceholderId(order, component.provider_order_id)) continue;
+    const alreadyListed = candidates.some((c) => String(c.value) === String(component.provider_order_id));
+    if (!alreadyListed) candidates.push({ label: providerLabel(component.provider), value: component.provider_order_id });
+  }
+
+  const placed = candidates.find((c) => !isNotPlacedId(c.value)) || null;
+  if (placed) return { placed, failed: null, manual: false };
+
+  const notPlaced = candidates.find((c) => isNotPlacedId(c.value)) || null;
+  if (notPlaced) return { placed: null, failed: notPlaced, manual: false };
+
+  const failedComponent = components.find((c) => c.status === 'failed' || c.status === 'error');
+  if (failedComponent) {
+    return { placed: null, failed: { label: providerLabel(failedComponent.provider), value: null }, manual: false };
+  }
+
+  return {
+    placed: null,
+    failed: null,
+    manual: isManualRouted(order),
+  };
+};
+
 const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
   const [activeTab, setActiveTab] = useState('standard');
   const [searchTerm, setSearchTerm] = useState(() => {
@@ -518,6 +643,17 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
               );
             }
 
+            // Real provider id: top-level provider columns first, then split/combo component ids
+            const providerOrder = resolveProviderOrder(order);
+            if (providerOrder.placed) {
+              return (
+                <p className="font-medium text-gray-900 text-sm">
+                  Order No: {providerOrder.placed.value}
+                  <span className="ml-1 text-[10px] text-indigo-600 font-semibold uppercase">{providerOrder.placed.label}</span>
+                </p>
+              );
+            }
+
             // Get service info to check if it has panel IDs
             const serviceHasSmmcost = order.services?.smmcost_service_id && order.services.smmcost_service_id > 0;
             const serviceHasSmmgen = order.services?.smmgen_service_id;
@@ -543,7 +679,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
             const hasWorldofsmm = order.worldofsmm_order_id && order.worldofsmm_order_id !== "order not placed at worldofsmm";
             const hasSmmcost = order.smmcost_order_id && order.smmcost_order_id > 0;
             const hasJbsmmpanel = order.jbsmmpanel_order_id && String(order.jbsmmpanel_order_id).toLowerCase() !== "order not placed at jbsmmpanel";
-            const hasSmmgen = order.smmgen_order_id && order.smmgen_order_id !== "order not placed at smm gen";
+            const hasSmmgen = order.smmgen_order_id && !isPlaceholderId(order, order.smmgen_order_id) && order.smmgen_order_id !== "order not placed at smm gen";
 
             if (hasDynamic) {
               return (
@@ -634,6 +770,13 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                   <p className="text-xs text-red-600 italic font-medium">Order not placed at QuickMedia</p>
                 </div>
               );
+            } else if (resolveProviderOrder(order).manual) {
+              return (
+                <div className="flex items-center gap-1">
+                  <CheckCircle2 className="w-4 h-4 text-indigo-500" />
+                  <p className="text-xs text-indigo-600 italic font-medium">Manual fulfillment</p>
+                </div>
+              );
             } else if (order.is_reward) {
               return (
                 <div className="flex items-center gap-1">
@@ -677,24 +820,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
             ) : (
               // Show ONLY the single provider this order was actually placed to (priority order matches the Order No column)
               (() => {
-                const isNotPlaced = (value) => String(value).toLowerCase().includes('not placed');
-                const isBlank = (value) => value === null || value === undefined || String(value).trim() === '' || String(value).trim() === '0';
-                const candidates = [
-                  { label: order.dynamic_provider || 'Dynamic', value: order.dynamic_order_id },
-                  { label: 'SMM Raja', value: order.smmraja_order_id },
-                  { label: 'SMM Take', value: order.smmtake_order_id },
-                  { label: 'QuickMedia', value: order.quickmedia_order_id },
-                  { label: 'Tiksta', value: order.tiksta_order_id },
-                  { label: 'ApiOwner', value: order.apiowner_order_id },
-                  { label: 'OldSMM', value: order.oldsmm_order_id },
-                  { label: 'G1618', value: order.g1618_order_id },
-                  { label: 'WorldOfSMM', value: order.worldofsmm_order_id },
-                  { label: 'SMMCost', value: order.smmcost_order_id },
-                  { label: 'JBSMMPanel', value: order.jbsmmpanel_order_id },
-                  { label: 'SMMGen', value: order.smmgen_order_id },
-                ];
-
-                const placed = candidates.find((c) => !isBlank(c.value) && !isNotPlaced(c.value));
+                const { placed, failed, manual } = resolveProviderOrder(order);
                 if (placed) {
                   return (
                     <div className="flex items-center gap-1.5 min-w-[120px]">
@@ -704,11 +830,10 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                   );
                 }
 
-                const failed = candidates.find((c) => !isBlank(c.value) && isNotPlaced(c.value));
                 if (failed) {
                   return (
                     <div className="flex items-center gap-1.5 min-w-[120px]">
-                      <span className="text-xs text-gray-500 whitespace-nowrap">{failed.label}:</span>
+                      <span className="text-xs text-gray-500 whitespace-nowrap">{failed.label || getExpectedProviderLabel(order) || 'Provider'}:</span>
                       <span className="text-xs text-red-500 font-medium whitespace-normal">Not Placed</span>
                     </div>
                   );
@@ -719,6 +844,15 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                     <div className="flex items-center gap-1 min-w-[120px]">
                       <CheckCircle2 className="w-4 h-4 text-blue-500" />
                       <span className="text-xs text-blue-600 italic font-medium">Processed Reward</span>
+                    </div>
+                  );
+                }
+
+                if (manual) {
+                  return (
+                    <div className="flex items-center gap-1 min-w-[120px]">
+                      <CheckCircle2 className="w-4 h-4 text-indigo-500" />
+                      <span className="text-xs text-indigo-600 italic font-medium">Manual fulfillment</span>
                     </div>
                   );
                 }
@@ -930,6 +1064,17 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                 );
               }
 
+              // Real provider id: top-level provider columns first, then split/combo component ids
+              const providerOrder = resolveProviderOrder(order);
+              if (providerOrder.placed) {
+                return (
+                  <p className="font-semibold text-gray-900 text-base">
+                    Order No: {providerOrder.placed.value}
+                    <span className="ml-1 text-[10px] text-indigo-600 font-normal uppercase">{providerOrder.placed.label}</span>
+                  </p>
+                );
+              }
+
               // Get service info to check if it has panel IDs
               const serviceHasSmmcost = order.services?.smmcost_service_id && order.services.smmcost_service_id > 0;
               const serviceHasSmmgen = order.services?.smmgen_service_id;
@@ -955,7 +1100,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
               const hasWorldofsmm = order.worldofsmm_order_id && order.worldofsmm_order_id !== "order not placed at worldofsmm";
               const hasSmmcost = order.smmcost_order_id && order.smmcost_order_id > 0;
               const hasJbsmmpanel = order.jbsmmpanel_order_id && String(order.jbsmmpanel_order_id).toLowerCase() !== "order not placed at jbsmmpanel";
-              const hasSmmgen = order.smmgen_order_id && order.smmgen_order_id !== "order not placed at smm gen";
+              const hasSmmgen = order.smmgen_order_id && !isPlaceholderId(order, order.smmgen_order_id) && order.smmgen_order_id !== "order not placed at smm gen";
 
               if (hasDynamic) {
                 return (
@@ -1122,6 +1267,13 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                     <p className="text-xs text-red-600 italic font-medium">Order not placed at QuickMedia</p>
                   </div>
                 );
+              } else if (resolveProviderOrder(order).manual) {
+                return (
+                  <div className="flex items-center gap-1 mt-1">
+                    <CheckCircle2 className="w-4 h-4 text-indigo-500" />
+                    <p className="text-xs text-indigo-600 italic font-medium">Manual fulfillment</p>
+                  </div>
+                );
               } else if (order.is_reward) {
                 return (
                   <div className="flex items-center gap-1 mt-1">
@@ -1146,37 +1298,27 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
               }
             })()}
             {(() => {
-              const isNotPlaced = (value) => String(value).toLowerCase().includes("not placed");
-              const isBlank = (value) => value === null || value === undefined || String(value).trim() === "" || String(value).trim() === "0";
-
-              const candidates = [
-                { label: order.dynamic_provider || 'Dynamic', value: order.dynamic_order_id },
-                { label: 'SMM Raja', value: order.smmraja_order_id },
-                { label: 'SMM Take', value: order.smmtake_order_id },
-                { label: 'QuickMedia', value: order.quickmedia_order_id },
-                { label: 'Tiksta', value: order.tiksta_order_id },
-                { label: 'ApiOwner', value: order.apiowner_order_id },
-                { label: 'OldSMM', value: order.oldsmm_order_id },
-                { label: 'G1618', value: order.g1618_order_id },
-                { label: 'WorldOfSMM', value: order.worldofsmm_order_id },
-                { label: 'SMMCost', value: order.smmcost_order_id },
-                { label: 'JBSMMPanel', value: order.jbsmmpanel_order_id },
-                { label: 'SMMGen', value: order.smmgen_order_id },
-              ];
+              const { placed, failed, manual } = resolveProviderOrder(order);
 
               // Only the single provider this order was actually placed to
-              const placed = candidates.find((c) => !isBlank(c.value) && !isNotPlaced(c.value));
               if (placed) {
                 return (
                   <p className="text-xs text-gray-600 mt-1">{placed.label}: {placed.value}</p>
                 );
               }
 
-              const failed = candidates.find((c) => !isBlank(c.value) && isNotPlaced(c.value));
               if (failed) {
                 return (
-                  <p className="text-xs text-red-500 mt-1">{failed.label}: Not Placed</p>
+                  <p className="text-xs text-red-500 mt-1">{failed.label || getExpectedProviderLabel(order) || 'Provider'}: Not Placed</p>
                 );
+              }
+
+              if (order.is_reward) {
+                return <p className="text-xs text-blue-600 mt-1">Processed Reward</p>;
+              }
+
+              if (manual) {
+                return <p className="text-xs text-indigo-600 mt-1">Manual fulfillment</p>;
               }
 
               return null;
