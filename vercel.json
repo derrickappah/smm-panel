@@ -40,6 +40,10 @@
       "memory": 128,
       "maxDuration": 10
     },
+    "api/order/*.js": {
+      "memory": 512,
+      "maxDuration": 60
+    },
     "api/reject-*.js": {
       "memory": 128,
       "maxDuration": 10

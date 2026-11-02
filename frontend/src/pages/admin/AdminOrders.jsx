@@ -144,6 +144,28 @@ const resolveProviderOrder = (order) => {
   };
 };
 
+/**
+ * Label for an order that has no provider id to show yet.
+ *
+ * `submitted_at` is written just before the provider is called, so an order that has
+ * it set was handed to a provider and only lost its id (the create function was cut
+ * off before it could persist the response) — that is a different problem from an
+ * order that was never dispatched at all, and must not read as "Not sent".
+ */
+const getUnroutedState = (order) => {
+  if (order?.is_reward) return { tone: 'info', text: 'Processed Reward' };
+  if (/no provider/i.test(order?.last_provider_error || '')) return { tone: 'error', text: 'No provider configured' };
+  if (/dispatch interrupted/i.test(order?.last_provider_error || '')) return { tone: 'warning', text: 'Sent — ID unknown' };
+  if (order?.submitted_at) return { tone: 'warning', text: 'Sent — awaiting ID' };
+  return { tone: 'warning', text: 'Not sent' };
+};
+
+const UNROUTED_TONE = {
+  info: { icon: 'text-blue-500', text: 'text-blue-600' },
+  error: { icon: 'text-red-500', text: 'text-red-600' },
+  warning: { icon: 'text-orange-500', text: 'text-orange-600' },
+};
+
 const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
   const [activeTab, setActiveTab] = useState('standard');
   const [searchTerm, setSearchTerm] = useState(() => {
@@ -784,20 +806,14 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                   <p className="text-xs text-blue-600 italic font-medium">Processed Reward</p>
                 </div>
               );
-            } else if (order.smmcost_order_id === null && order.jbsmmpanel_order_id === null && order.smmgen_order_id === null && order.worldofsmm_order_id === null && order.g1618_order_id === null && order.oldsmm_order_id === null && order.apiowner_order_id === null && order.tiksta_order_id === null && order.smmraja_order_id === null && order.smmtake_order_id === null && order.quickmedia_order_id === null && order.dynamic_order_id === null) {
-              // No order IDs at all
-              return (
-                <div className="flex items-center gap-1">
-                  <AlertCircle className="w-4 h-4 text-orange-500" />
-                  <p className="text-xs text-orange-600 italic font-medium">Not sent</p>
-                </div>
-              );
             } else {
-              // Fallback - shouldn't reach here
+              // No provider id anywhere: say whether it was dispatched at all
+              const unrouted = getUnroutedState(order);
+              const tone = UNROUTED_TONE[unrouted.tone];
               return (
                 <div className="flex items-center gap-1">
-                  <AlertCircle className="w-4 h-4 text-orange-500" />
-                  <p className="text-xs text-orange-600 italic font-medium">Not sent</p>
+                  <AlertCircle className={`w-4 h-4 ${tone.icon}`} />
+                  <p className={`text-xs ${tone.text} italic font-medium`} title={order.last_provider_error || undefined}>{unrouted.text}</p>
                 </div>
               );
             }
@@ -857,10 +873,12 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                   );
                 }
 
+                const unrouted = getUnroutedState(order);
+                const tone = UNROUTED_TONE[unrouted.tone];
                 return (
                   <div className="flex items-center gap-1 min-w-[120px]">
-                    <AlertCircle className="w-4 h-4 text-orange-500" />
-                    <span className="text-xs text-orange-600 italic font-medium">Not sent</span>
+                    <AlertCircle className={`w-4 h-4 ${tone.icon}`} />
+                    <span className={`text-xs ${tone.text} italic font-medium`} title={order.last_provider_error || undefined}>{unrouted.text}</span>
                   </div>
                 );
               })()
@@ -1281,18 +1299,14 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                     <p className="text-xs text-blue-600 italic font-medium">Processed Reward</p>
                   </div>
                 );
-              } else if (order.smmcost_order_id === null && order.jbsmmpanel_order_id === null && order.smmgen_order_id === null && order.worldofsmm_order_id === null && order.g1618_order_id === null && order.oldsmm_order_id === null && order.apiowner_order_id === null && order.tiksta_order_id === null && order.smmraja_order_id === null && order.smmtake_order_id === null && order.quickmedia_order_id === null && order.dynamic_order_id === null) {
-                return (
-                  <div className="flex items-center gap-1 mt-1">
-                    <AlertCircle className="w-4 h-4 text-orange-500" />
-                    <p className="text-xs text-orange-600 italic font-medium">Not sent</p>
-                  </div>
-                );
               } else {
+                // No provider id anywhere: say whether it was dispatched at all
+                const unrouted = getUnroutedState(order);
+                const tone = UNROUTED_TONE[unrouted.tone];
                 return (
                   <div className="flex items-center gap-1 mt-1">
-                    <AlertCircle className="w-4 h-4 text-orange-500" />
-                    <p className="text-xs text-orange-600 italic font-medium">Not sent</p>
+                    <AlertCircle className={`w-4 h-4 ${tone.icon}`} />
+                    <p className={`text-xs ${tone.text} italic font-medium`} title={order.last_provider_error || undefined}>{unrouted.text}</p>
                   </div>
                 );
               }

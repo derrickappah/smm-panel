@@ -492,6 +492,15 @@ export default async function handler(req, res) {
 
         // ── STEP 7: Call Provider API(s) ──────────────────────────────────────
         if (combo_components.length > 0) {
+            // Write-ahead: record that dispatch has started before the provider call.
+            // If this function is killed (timeout / client disconnect) after the
+            // provider accepted the order, the row still shows it was handed off
+            // instead of looking like it was never sent.
+            await supabase.from('orders').update({
+                status: 'processing',
+                submitted_at: new Date().toISOString(),
+            }).eq('id', order_id);
+
             const componentResults = [];
             let someSuccess = false;
             let allFailed = true;
@@ -729,6 +738,7 @@ export default async function handler(req, res) {
         await supabase.from('orders').update({
             status: 'pending',
             submitted_at: new Date().toISOString(),
+            last_provider_error: 'No provider configured for this service',
         }).eq('id', order_id);
 
         return res.status(200).json({
