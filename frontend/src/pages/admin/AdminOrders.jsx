@@ -663,76 +663,61 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                 ))}
               </div>
             ) : (
-              <>
-                <div className="flex items-center gap-1.5 min-w-[120px]">
-                  <span className="text-xs text-gray-500 w-12">Gen:</span>
-                  {order.smmgen_order_id ? (
-                    order.smmgen_order_id === "order not placed at smm gen" ? (
+              // Show ONLY the single provider this order was actually placed to (priority order matches the Order No column)
+              (() => {
+                const isNotPlaced = (value) => String(value).toLowerCase().includes('not placed');
+                const isBlank = (value) => value === null || value === undefined || String(value).trim() === '' || String(value).trim() === '0';
+                const candidates = [
+                  { label: order.dynamic_provider || 'Dynamic', value: order.dynamic_order_id },
+                  { label: 'SMM Raja', value: order.smmraja_order_id },
+                  { label: 'SMM Take', value: order.smmtake_order_id },
+                  { label: 'QuickMedia', value: order.quickmedia_order_id },
+                  { label: 'Tiksta', value: order.tiksta_order_id },
+                  { label: 'ApiOwner', value: order.apiowner_order_id },
+                  { label: 'OldSMM', value: order.oldsmm_order_id },
+                  { label: 'G1618', value: order.g1618_order_id },
+                  { label: 'WorldOfSMM', value: order.worldofsmm_order_id },
+                  { label: 'SMMCost', value: order.smmcost_order_id },
+                  { label: 'JBSMMPanel', value: order.jbsmmpanel_order_id },
+                  { label: 'SMMGen', value: order.smmgen_order_id },
+                ];
+
+                const placed = candidates.find((c) => !isBlank(c.value) && !isNotPlaced(c.value));
+                if (placed) {
+                  return (
+                    <div className="flex items-center gap-1.5 min-w-[120px]">
+                      <span className="text-xs text-gray-500 whitespace-nowrap">{placed.label}:</span>
+                      <span className="text-xs font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">{placed.value}</span>
+                    </div>
+                  );
+                }
+
+                const failed = candidates.find((c) => !isBlank(c.value) && isNotPlaced(c.value));
+                if (failed) {
+                  return (
+                    <div className="flex items-center gap-1.5 min-w-[120px]">
+                      <span className="text-xs text-gray-500 whitespace-nowrap">{failed.label}:</span>
                       <span className="text-xs text-red-500 font-medium whitespace-normal">Not Placed</span>
-                    ) : (
-                      <span className="text-xs font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">{order.smmgen_order_id}</span>
-                    )
-                  ) : (
-                    <span className="text-xs text-gray-400 italic">None</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 min-w-[120px]">
-                  <span className="text-xs text-gray-500 w-12">Cost:</span>
-                  {order.smmcost_order_id ? (
-                    String(order.smmcost_order_id).toLowerCase().includes("not placed") ? (
-                      <span className="text-xs text-red-500 font-medium whitespace-normal">Not Placed</span>
-                    ) : (
-                      <span className="text-xs font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">{order.smmcost_order_id}</span>
-                    )
-                  ) : (
-                    <span className="text-xs text-gray-400 italic">None</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 min-w-[120px]">
-                  <span className="text-xs text-gray-500 w-12">JB:</span>
-                  {order.jbsmmpanel_order_id ? (
-                    <span className="text-xs font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">{order.jbsmmpanel_order_id}</span>
-                  ) : (
-                    <span className="text-xs text-gray-400 italic">None</span>
-                  )}
-                </div>
-                <div className="flex items-center gap-1.5 min-w-[120px]">
-                  <span className="text-xs text-gray-500 w-12">World:</span>
-                  {order.worldofsmm_order_id ? (
-                    order.worldofsmm_order_id === "order not placed at worldofsmm" ? (
-                      <span className="text-xs text-red-500 font-medium whitespace-normal">Not Placed</span>
-                    ) : (
-                      <span className="text-xs font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">{order.worldofsmm_order_id}</span>
-                    )
-                  ) : (
-                    <span className="text-xs text-gray-400 italic">None</span>
-                  )}
-                </div>
-                 <div className="flex items-center gap-1.5 min-w-[120px]">
-                   <span className="text-xs text-gray-500 w-12">G1618:</span>
-                   {order.g1618_order_id ? (
-                     order.g1618_order_id === "order not placed at g1618" ? (
-                       <span className="text-xs text-red-500 font-medium whitespace-normal">Not Placed</span>
-                     ) : (
-                       <span className="text-xs font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">{order.g1618_order_id}</span>
-                     )
-                   ) : (
-                     <span className="text-xs text-gray-400 italic">None</span>
-                   )}
-                 </div>
-                 <div className="flex items-center gap-1.5 min-w-[120px]">
-                   <span className="text-xs text-gray-500 w-12">OldSMM:</span>
-                   {order.oldsmm_order_id ? (
-                     order.oldsmm_order_id === "order not placed at oldsmm" ? (
-                       <span className="text-xs text-red-500 font-medium whitespace-normal">Not Placed</span>
-                     ) : (
-                       <span className="text-xs font-mono bg-gray-50 px-1.5 py-0.5 rounded border border-gray-100">{order.oldsmm_order_id}</span>
-                     )
-                   ) : (
-                     <span className="text-xs text-gray-400 italic">None</span>
-                   )}
-                 </div>
-              </>
+                    </div>
+                  );
+                }
+
+                if (order.is_reward) {
+                  return (
+                    <div className="flex items-center gap-1 min-w-[120px]">
+                      <CheckCircle2 className="w-4 h-4 text-blue-500" />
+                      <span className="text-xs text-blue-600 italic font-medium">Processed Reward</span>
+                    </div>
+                  );
+                }
+
+                return (
+                  <div className="flex items-center gap-1 min-w-[120px]">
+                    <AlertCircle className="w-4 h-4 text-orange-500" />
+                    <span className="text-xs text-orange-600 italic font-medium">Not sent</span>
+                  </div>
+                );
+              })()
             )}
             {order.provider_error_details && (
               <Button
@@ -1149,42 +1134,39 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
               }
             })()}
             {(() => {
-              const hasDynamic = order.dynamic_order_id && !String(order.dynamic_order_id).toLowerCase().includes("not placed");
-              const hasSmmraja = order.smmraja_order_id && String(order.smmraja_order_id).toLowerCase() !== "order not placed at smmraja";
-              const hasSmmtake = order.smmtake_order_id && String(order.smmtake_order_id).toLowerCase() !== "order not placed at smmtake";
-              const hasQuickmedia = order.quickmedia_order_id && String(order.quickmedia_order_id).toLowerCase() !== "order not placed at quickmedia";
-              const hasTiksta = order.tiksta_order_id && String(order.tiksta_order_id).toLowerCase() !== "order not placed at tiksta";
-              const hasApiowner = order.apiowner_order_id && String(order.apiowner_order_id).toLowerCase() !== "order not placed at apiowner";
-              const hasOldsmm = order.oldsmm_order_id && order.oldsmm_order_id !== "order not placed at oldsmm";
-              const hasG1618 = order.g1618_order_id && order.g1618_order_id !== "order not placed at g1618";
-              const hasWorldofsmm = order.worldofsmm_order_id && order.worldofsmm_order_id !== "order not placed at worldofsmm";
-              const hasSmmcost = order.smmcost_order_id && order.smmcost_order_id > 0;
-              const hasJbsmmpanel = order.jbsmmpanel_order_id && String(order.jbsmmpanel_order_id).toLowerCase() !== "order not placed at jbsmmpanel";
-              const hasSmmgen = order.smmgen_order_id && order.smmgen_order_id !== "order not placed at smm gen";
+              const isNotPlaced = (value) => String(value).toLowerCase().includes("not placed");
+              const isBlank = (value) => value === null || value === undefined || String(value).trim() === "" || String(value).trim() === "0";
 
-              const panelIds = [];
-              if (hasDynamic) panelIds.push(`${order.dynamic_provider || 'Dynamic'}: ${order.dynamic_order_id}`);
-              if (hasSmmraja) panelIds.push(`SMM Raja: ${order.smmraja_order_id}`);
-              if (hasSmmtake) panelIds.push(`SMM Take: ${order.smmtake_order_id}`);
-              if (hasQuickmedia) panelIds.push(`QuickMedia: ${order.quickmedia_order_id}`);
-              if (hasTiksta) panelIds.push(`Tiksta: ${order.tiksta_order_id}`);
-              if (hasApiowner) panelIds.push(`ApiOwner: ${order.apiowner_order_id}`);
-              if (hasOldsmm) panelIds.push(`OldSMM: ${order.oldsmm_order_id}`);
-              if (hasG1618) panelIds.push(`G1618: ${order.g1618_order_id}`);
-              if (hasWorldofsmm) panelIds.push(`WorldOfSMM: ${order.worldofsmm_order_id}`);
-              if (hasSmmcost) panelIds.push(`SMMCost: ${order.smmcost_order_id}`);
-              if (hasJbsmmpanel) panelIds.push(`JBSMMPanel: ${order.jbsmmpanel_order_id}`);
-              if (hasSmmgen) panelIds.push(`SMMGen: ${order.smmgen_order_id}`);
+              const candidates = [
+                { label: order.dynamic_provider || 'Dynamic', value: order.dynamic_order_id },
+                { label: 'SMM Raja', value: order.smmraja_order_id },
+                { label: 'SMM Take', value: order.smmtake_order_id },
+                { label: 'QuickMedia', value: order.quickmedia_order_id },
+                { label: 'Tiksta', value: order.tiksta_order_id },
+                { label: 'ApiOwner', value: order.apiowner_order_id },
+                { label: 'OldSMM', value: order.oldsmm_order_id },
+                { label: 'G1618', value: order.g1618_order_id },
+                { label: 'WorldOfSMM', value: order.worldofsmm_order_id },
+                { label: 'SMMCost', value: order.smmcost_order_id },
+                { label: 'JBSMMPanel', value: order.jbsmmpanel_order_id },
+                { label: 'SMMGen', value: order.smmgen_order_id },
+              ];
 
-              if (panelIds.length > 0) {
+              // Only the single provider this order was actually placed to
+              const placed = candidates.find((c) => !isBlank(c.value) && !isNotPlaced(c.value));
+              if (placed) {
                 return (
-                  <div className="text-xs text-gray-600 mt-1">
-                    {panelIds.map((id, index) => (
-                      <p key={index}>{id}</p>
-                    ))}
-                  </div>
+                  <p className="text-xs text-gray-600 mt-1">{placed.label}: {placed.value}</p>
                 );
               }
+
+              const failed = candidates.find((c) => !isBlank(c.value) && isNotPlaced(c.value));
+              if (failed) {
+                return (
+                  <p className="text-xs text-red-500 mt-1">{failed.label}: Not Placed</p>
+                );
+              }
+
               return null;
             })()}
           </div>
