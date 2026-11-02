@@ -295,13 +295,25 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
     return data?.data || [];
   }, [data]);
 
+  // Remember the last total the server reported so a response that omits the count cannot
+  // collapse the pager back to a single page.
+  const lastKnownTotalRef = useRef(0);
+  useEffect(() => {
+    lastKnownTotalRef.current = 0;
+  }, [debouncedSearch, searchType, statusFilter, dateFilter]);
+
   // Get total count from server response
   const totalCount = useMemo(() => {
-    return data?.total || 0;
+    const serverTotal = data?.total;
+    if (typeof serverTotal === 'number' && serverTotal > 0) {
+      lastKnownTotalRef.current = serverTotal;
+      return serverTotal;
+    }
+    return lastKnownTotalRef.current || serverTotal || 0;
   }, [data]);
 
-  // Calculate total pages from server-provided total count
-  const totalPages = Math.ceil(totalCount / ITEMS_PER_PAGE);
+  // Calculate total pages from server-provided total count (never below 1 so the pager stays usable)
+  const totalPages = Math.max(1, Math.ceil(totalCount / ITEMS_PER_PAGE));
   const displayTotal = totalCount;
 
   const handleOrderStatusUpdate = useCallback(async (orderId, newStatus) => {

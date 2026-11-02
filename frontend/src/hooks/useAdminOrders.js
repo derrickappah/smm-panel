@@ -124,7 +124,9 @@ const fetchOrders = async ({
   const from = pageParam * PAGE_SIZE;
   const to = from + PAGE_SIZE - 1;
 
-  const selectOptions = pageParam === 0 ? (searchTerm?.trim() ? { count: 'estimated' } : { count: 'exact' }) : undefined;
+  // Always request a count: the pager derives total pages from `total`, so dropping the count on
+  // later pages collapsed `total` to the page size and made pages 2+ unreachable.
+  const selectOptions = searchTerm?.trim() ? { count: 'estimated' } : { count: 'exact' };
   let query = supabase
     .from('orders')
     .select('id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, component_provider_order_ids, created_at, completed_at, refund_status, last_status_check, services(name, platform, service_type, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo), promotion_packages(name, platform, service_type, smmgen_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo), profiles(name, email, phone_number)', selectOptions)

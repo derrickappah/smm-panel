@@ -68,6 +68,8 @@ export default async function handler(req, res) {
 
     // Helper to build base query with status, date, and search filters
     const buildBaseOrdersQuery = () => {
+      // Always request a count: the client derives total pages from `total`, so dropping the count
+      // on page > 0 made `total` collapse to the page size and hid pages 2+ from the pager.
       let q = supabase
         .from('orders')
         .select(`
@@ -85,7 +87,7 @@ export default async function handler(req, res) {
           profiles (
             name, email, phone_number
           )
-        `, pageNum === 0 ? (searchTerm?.trim() ? { count: 'estimated' } : { count: 'exact' }) : undefined);
+        `, searchTerm?.trim() ? { count: 'estimated' } : { count: 'exact' });
 
       // Apply status filter
       if (statusFilter && statusFilter !== 'all') {
