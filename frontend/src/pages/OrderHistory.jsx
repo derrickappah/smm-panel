@@ -2,10 +2,28 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getCurrentUser } from '@/lib/currentUser';
 import { checkOrdersStatusBatch } from '@/lib/orderStatusCheck';
+import { cancelOrders, getCancelResult } from '@/lib/orderCancel';
 import Navbar from '@/components/Navbar';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger
+} from '@/components/ui/dropdown-menu';
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle
+} from '@/components/ui/alert-dialog';
 import { 
   Clock, 
   CheckCircle, 
@@ -18,7 +36,8 @@ import {
   ChevronRight, 
   Tag, 
   Gift, 
-  Layers
+  Layers,
+  MoreVertical
 } from 'lucide-react';
 import SEO from '@/components/SEO';
 import PlatformIcon from '@/components/PlatformIcon';
@@ -29,6 +48,8 @@ const OrderHistory = ({ user, onLogout }) => {
   const [services, setServices] = useState([]);
   const [loading, setLoading] = useState(true);
   const [checkingStatus, setCheckingStatus] = useState({});
+  const [cancelingStatus, setCancelingStatus] = useState({});
+  const [cancelTarget, setCancelTarget] = useState(null);
 
   // Search and filter states
   const [orderSearch, setOrderSearch] = useState('');
@@ -348,6 +369,55 @@ const OrderHistory = ({ user, onLogout }) => {
     }
   }, [checkingStatus, fetchData]);
 
+  // Orders can only be cancelled while the provider can still stop them
+  const isCancelable = useCallback((order) => {
+    const status = String(order?.status || '').toLowerCase();
+    return ['pending', 'processing', 'in progress'].includes(status);
+  }, []);
+
+  const confirmCancelOrder = useCallback(async () => {
+    const order = cancelTarget;
+    if (!order) return;
+
+    setCancelingStatus(prev => ({ ...prev, [order.id]: true }));
+
+    try {
+      const payload = await cancelOrders(order.id);
+      const result = getCancelResult(payload, order.id);
+      const refundAmount = Number(result?.refund_amount || 0);
+
+      if (result?.status === 'canceled' || result?.status === 'partially_canceled') {
+        if (refundAmount > 0) {
+          toast.success(`Order cancelled. ₵${refundAmount.toFixed(2)} refunded to your wallet.`);
+        } else {
+          toast.success(result?.message || 'Order cancelled');
+        }
+        setCancelTarget(null);
+        fetchData();
+      } else if (result?.status === 'rejected') {
+        toast.error(result.message || 'The provider could not cancel this order');
+        setCancelTarget(null);
+      } else if (result?.status === 'skipped') {
+        toast.info(result.message || 'This order can no longer be cancelled');
+        setCancelTarget(null);
+      } else {
+        toast.error(result?.message || 'Unable to cancel this order right now');
+        setCancelTarget(null);
+      }
+    } catch (error) {
+      console.error(`Error cancelling order ${order.id}:`, error);
+      const message = error.message || '';
+      if (message.includes('Load failed') || message.includes('Failed to fetch') || message.includes('NetworkError')) {
+        toast.error('Network connection issue. Please try again.');
+      } else {
+        toast.error(message || 'Unable to cancel this order right now');
+      }
+      setCancelTarget(null);
+    } finally {
+      setCancelingStatus(prev => ({ ...prev, [order.id]: false }));
+    }
+  }, [cancelTarget, fetchData]);
+
   // Periodic status checking (every 2 minutes, only when tab is visible and user has active orders)
   const hasActiveOrders = useMemo(() => {
     return orders.some(o => ['pending', 'processing', 'in progress'].includes(String(o.status || '').toLowerCase()));
@@ -602,25 +672,43 @@ const OrderHistory = ({ user, onLogout }) => {
 
                               {/* Actions */}
                               <div className="flex justify-center">
-                                <Button
-                                  size="sm"
-                                  variant="outline"
-                                  onClick={() => checkOrderStatus(order)}
-                                  disabled={checkingStatus[order.id]}
-                                  className="text-xs h-8 px-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                                >
-                                  {checkingStatus[order.id] ? (
-                                    <>
-                                      <Loader className="w-3 h-3 mr-1 animate-spin" />
-                                      Checking...
-                                    </>
-                                  ) : (
-                                    <>
-                                      <RefreshCw className="w-3 h-3 mr-1" />
-                                      Check
-                                    </>
-                                  )}
-                                </Button>
+                                <DropdownMenu>
+                                  <DropdownMenuTrigger asChild>
+                                    <Button
+                                      size="sm"
+                                      variant="outline"
+                                      aria-label="Order actions"
+                                      data-testid={`order-actions-${order.id}`}
+                                      disabled={checkingStatus[order.id] || cancelingStatus[order.id]}
+                                      className="h-8 w-8 p-0 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                    >
+                                      {checkingStatus[order.id] || cancelingStatus[order.id] ? (
+                                        <Loader className="w-3.5 h-3.5 animate-spin" />
+                                      ) : (
+                                        <MoreVertical className="w-4 h-4" />
+                                      )}
+                                    </Button>
+                                  </DropdownMenuTrigger>
+                                  <DropdownMenuContent align="end" className="w-48">
+                                    <DropdownMenuItem
+                                      onClick={() => checkOrderStatus(order)}
+                                      disabled={!!checkingStatus[order.id]}
+                                      className="cursor-pointer"
+                                    >
+                                      <RefreshCw className="w-3.5 h-3.5 mr-2" />
+                                      Check order status
+                                    </DropdownMenuItem>
+                                    <DropdownMenuSeparator />
+                                    <DropdownMenuItem
+                                      onClick={() => setCancelTarget(order)}
+                                      disabled={!isCancelable(order) || !!cancelingStatus[order.id]}
+                                      className="cursor-pointer text-red-600 focus:text-red-700"
+                                    >
+                                      <XCircle className="w-3.5 h-3.5 mr-2" />
+                                      Cancel order
+                                    </DropdownMenuItem>
+                                  </DropdownMenuContent>
+                                </DropdownMenu>
                               </div>
                             </div>
                           </div>
@@ -692,6 +780,53 @@ const OrderHistory = ({ user, onLogout }) => {
             )}
           </div>
         )}
+
+        <AlertDialog
+          open={!!cancelTarget}
+          onOpenChange={(open) => {
+            if (!open && !(cancelTarget && cancelingStatus[cancelTarget.id])) setCancelTarget(null);
+          }}
+        >
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Cancel this order?</AlertDialogTitle>
+              <AlertDialogDescription className="space-y-2">
+                <span className="block">
+                  {cancelTarget?.service_name || 'This order'}
+                  {cancelTarget?.display_order_id ? ` (${cancelTarget.display_order_id})` : ''} will be cancelled at the provider.
+                </span>
+                {Number(cancelTarget?.total_cost || 0) > 0 && (
+                  <span className="block font-medium text-gray-900">
+                    ₵{Number(cancelTarget.total_cost).toFixed(2)} will be refunded to your wallet if the provider accepts.
+                  </span>
+                )}
+                <span className="block text-xs text-gray-500">This cannot be undone.</span>
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={!!(cancelTarget && cancelingStatus[cancelTarget.id])}>
+                Keep order
+              </AlertDialogCancel>
+              <AlertDialogAction
+                onClick={(event) => {
+                  event.preventDefault();
+                  confirmCancelOrder();
+                }}
+                disabled={!!(cancelTarget && cancelingStatus[cancelTarget.id])}
+                className="bg-red-600 hover:bg-red-700 focus:ring-red-600"
+              >
+                {cancelTarget && cancelingStatus[cancelTarget.id] ? (
+                  <>
+                    <Loader className="w-4 h-4 mr-2 animate-spin" />
+                    Cancelling...
+                  </>
+                ) : (
+                  'Yes, cancel order'
+                )}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </div>
     </div>
   );

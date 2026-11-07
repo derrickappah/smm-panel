@@ -1316,6 +1316,17 @@ app.post('/api/admin/user-transactions-search', async (req, res) => {
   }
 });
 
+// Cancel Order Endpoint (user-initiated cancellation + refund)
+app.post('/api/order/cancel', async (req, res) => {
+  try {
+    const handler = (await import('../api/order/cancel.js')).default;
+    await handler(req, res);
+  } catch (error) {
+    console.error('Error in /api/order/cancel endpoint:', error);
+    res.status(500).json({ error: 'Server action failed', message: error.message });
+  }
+});
+
 // Check Combo Orders Status Endpoint
 app.post('/api/order/check-combo-status', async (req, res) => {
   try {

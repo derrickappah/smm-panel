@@ -1335,5 +1335,204 @@ async function placeQuickMediaOrder(service, link, quantity, comments) {
     return await response.json();
 }
 
+/* ------------------------------------------------------------------------- *
+ * Order cancellation
+ *
+ * Every upstream panel we integrate with implements the standard SMM API
+ * "cancel" action:
+ *
+ *   key    - provider API key
+ *   action - "cancel"
+ *   orders - provider order IDs, comma separated (up to 100 per call)
+ *
+ * The panel answers with an array of `{ order, cancel }` entries where
+ * `cancel: 1` means the cancellation was accepted and
+ * `cancel: { error: "..." }` means it was rejected.
+ * ------------------------------------------------------------------------- */
+
+const PROVIDER_CANCEL_ENDPOINTS = {
+    smmgen: { defaultUrl: 'https://smmgen.com/api/v2', json: true },
+    smmcost: { defaultUrl: 'https://api.smmcost.com', json: true },
+    jbsmmpanel: { defaultUrl: 'https://jbsmmpanel.com/api/v2' },
+    worldofsmm: { defaultUrl: 'https://worldofsmm.com/api/v2' },
+    g1618: { defaultUrl: 'https://g1618.com/api/v2' },
+    oldsmm: { defaultUrl: 'https://oldsmm.com/api/v2' },
+    apiowner: { defaultUrl: 'https://apiowner.com/api/v2' },
+    tiksta: { defaultUrl: 'https://tiksta.com/api/v2' },
+    smmraja: { defaultUrl: 'https://www.smmraja.com/api/v3' },
+    smmtake: { defaultUrl: 'https://smmtake.com/api/v2' },
+    quickmedia: { defaultUrl: 'https://thequickmediasoft.com/api/v2' }
+};
+
+/**
+ * Whether the provider exposes the standard cancel action.
+ */
+export function providerSupportsCancel(provider) {
+    return Object.prototype.hasOwnProperty.call(PROVIDER_CANCEL_ENDPOINTS, String(provider || '').toLowerCase());
+}
+
+/**
+ * Sends a cancel request for one or more orders to a provider.
+ *
+ * @param {string} provider - Provider slug
+ * @param {Array<string|number>} providerOrderIds - Provider order IDs (max 100)
+ * @returns {Promise<any>} Raw parsed provider payload
+ */
+export async function cancelProviderOrders(provider, providerOrderIds) {
+    const slug = String(provider || '').toLowerCase();
+    const ids = (Array.isArray(providerOrderIds) ? providerOrderIds : [providerOrderIds])
+        .map(id => String(id).trim())
+        .filter(Boolean)
+        .slice(0, 100);
+
+    if (ids.length === 0) throw new Error('No provider order IDs supplied');
+
+    const endpoint = PROVIDER_CANCEL_ENDPOINTS[slug];
+    let apiUrl;
+    let apiKey;
+
+    if (endpoint) {
+        const credentials = await getProviderCredentials(slug, endpoint.defaultUrl);
+        apiUrl = credentials.url;
+        apiKey = credentials.key;
+    } else {
+        // Dynamic (database managed) providers
+        const { getDynamicProviderBySlug } = await import('./dynamicProviderClient.js');
+        const dynamicProvider = await getDynamicProviderBySlug(slug);
+        if (!dynamicProvider || dynamicProvider.status !== 'active') {
+            throw new Error(`Unsupported cancel provider: ${provider}`);
+        }
+        apiUrl = dynamicProvider.api_url;
+        apiKey = dynamicProvider.api_key;
+    }
+
+    if (!apiKey || String(apiKey).includes('PLACEHOLDER')) {
+        throw new Error(`${provider} API key not configured`);
+    }
+
+    const payload = {
+        key: apiKey,
+        action: 'cancel',
+        orders: ids.join(',')
+    };
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+
+    try {
+        const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': endpoint?.json ? 'application/json' : 'application/x-www-form-urlencoded' },
+            body: endpoint?.json ? JSON.stringify(payload) : new URLSearchParams(payload).toString(),
+            signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        let data = null;
+        try {
+            data = await response.json();
+        } catch (jsonError) {
+            data = null;
+        }
+
+        if (!response.ok) {
+            const error = new Error(data?.error || data?.message || `${provider} cancel failed with status ${response.status}`);
+            error.providerDetails = data;
+            error.providerStatus = response.status;
+            throw error;
+        }
+
+        if (!data) {
+            throw new Error(`${provider} returned an empty cancel response`);
+        }
+
+        return data;
+    } catch (error) {
+        clearTimeout(timeoutId);
+        if (error.name === 'AbortError') {
+            const timeoutError = new Error(`${provider} cancel request timed out`);
+            timeoutError.timeout = true;
+            throw timeoutError;
+        }
+        throw error;
+    }
+}
+
+/**
+ * Normalizes the many shapes a panel may answer a cancel request with into
+ * `Map<providerOrderId, { accepted, error }>`.
+ *
+ * Handles: `[{ order, cancel }]`, `{ "<id>": { cancel } }`, `{ order, cancel }`
+ * and a bare `{ cancel: 1 }` / `{ error: "..." }` for single-order requests.
+ *
+ * @param {any} payload - Raw provider payload
+ * @param {Array<string|number>} requestedIds - IDs that were sent to the provider
+ * @returns {Map<string, {accepted: boolean, error: string|null}>}
+ */
+export function normalizeCancelResponse(payload, requestedIds = []) {
+    const ids = (requestedIds || []).map(id => String(id).trim()).filter(Boolean);
+    const results = new Map();
+    const onlyId = ids.length === 1 ? ids[0] : null;
+
+    const readValue = (value) => {
+        if (value === undefined || value === null) {
+            return { accepted: false, error: 'Provider did not return a cancel result' };
+        }
+        if (typeof value === 'object') {
+            if (value.error) return { accepted: false, error: String(value.error) };
+            if (value.message && value.cancel === undefined) return { accepted: false, error: String(value.message) };
+            if (value.cancel !== undefined) return readValue(value.cancel);
+            if (value.status !== undefined) return readValue(value.status);
+            if (value.success !== undefined) return readValue(value.success);
+            return { accepted: false, error: 'Unexpected cancel response from provider' };
+        }
+        const text = String(value).trim();
+        const lowered = text.toLowerCase();
+        if (['1', 'true', 'yes', 'success', 'accepted', 'queued', 'ok'].includes(lowered)) {
+            return { accepted: true, error: null };
+        }
+        if (['0', 'false', 'no', 'rejected'].includes(lowered)) {
+            return { accepted: false, error: 'Cancel rejected by provider' };
+        }
+        return { accepted: false, error: text || 'Cancel rejected by provider' };
+    };
+
+    const assign = (rawId, rawValue) => {
+        const key = rawId !== undefined && rawId !== null && String(rawId).trim() !== ''
+            ? String(rawId).trim()
+            : onlyId;
+        if (!key) return;
+        results.set(key, readValue(rawValue));
+    };
+
+    if (Array.isArray(payload)) {
+        payload.forEach(entry => {
+            if (entry && typeof entry === 'object') {
+                assign(entry.order ?? entry.id ?? entry.order_id, entry.cancel !== undefined ? entry.cancel : entry);
+            } else {
+                assign(null, entry);
+            }
+        });
+    } else if (payload && typeof payload === 'object') {
+        const hasEntryShape = payload.cancel !== undefined || payload.error !== undefined;
+        if (hasEntryShape) {
+            assign(payload.order ?? payload.id ?? null, payload.cancel !== undefined ? payload.cancel : payload.error);
+        } else {
+            Object.entries(payload).forEach(([key, value]) => {
+                if (ids.length === 0 || ids.includes(key)) assign(key, value);
+            });
+        }
+    } else {
+        assign(null, payload);
+    }
+
+    // Any requested ID the panel did not answer for is treated as unresolved.
+    ids.forEach(id => {
+        if (!results.has(id)) results.set(id, { accepted: false, error: 'Provider did not return a cancel result' });
+    });
+
+    return results;
+}
 
 
