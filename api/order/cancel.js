@@ -14,9 +14,12 @@
  * Behaviour:
  *  - Only orders owned by the caller (admins may cancel any order) are touched.
  *  - Only orders that are pending / processing / in progress can be cancelled.
- *  - Orders that never reached a provider are cancelled locally and refunded.
- *  - Accepted cancellations are refunded automatically (full, or proportional
- *    for combo packages where only some components were accepted).
+ *  - An accepted cancellation does NOT refund straight away. The request is
+ *    recorded and the order keeps its status; the status sync (user "Check",
+ *    background sync or the cron) is what flips the order to Canceled and
+ *    releases the refund through the existing automatic-refund path.
+ *  - Orders that never reached a provider cannot be flipped by anyone, so
+ *    those are cancelled locally and refunded immediately.
  *  - Rejected cancellations leave the order untouched and the reason is returned.
  *
  * Body: { order_ids: string[] } or { order_id: string }
@@ -24,7 +27,7 @@
 
 import { verifyAuth, getServiceRoleClient, getUserRole } from '../utils/auth.js';
 import { cancelProviderOrders, normalizeCancelResponse } from '../utils/providers.js';
-import { calculatePackageComboRefund, processComboBuilderRefund } from '../utils/comboRefundHelper.js';
+import { processComboBuilderRefund } from '../utils/comboRefundHelper.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 
 const MAX_ORDERS_PER_REQUEST = 100;
@@ -52,6 +55,7 @@ const ORDER_COLUMNS = [
     'quantity',
     'total_cost',
     'refund_status',
+    'reconciliation_log',
     'component_provider_order_ids',
     'dynamic_provider',
     'dynamic_order_id',
@@ -157,12 +161,48 @@ async function markOrderCancelled(supabase, order, extra = {}) {
         .eq('id', order.id);
 }
 
+/**
+ * Records an accepted cancellation without touching the order status.
+ *
+ * The provider has only queued the cancel at this point — the order stays
+ * pending/processing until the status sync sees the panel report "Canceled",
+ * which is also what releases the refund.
+ */
+async function markCancelRequested(supabase, order, acceptedTargets) {
+    const log = Array.isArray(order.reconciliation_log) ? order.reconciliation_log : [];
+    const entry = {
+        action: 'cancel_requested',
+        timestamp: new Date().toISOString(),
+        provider_orders: acceptedTargets.map(t => ({ provider: t.provider, id: t.provider_order_id }))
+    };
+
+    await supabase
+        .from('orders')
+        .update({ reconciliation_log: [...log, entry] })
+        .eq('id', order.id);
+}
+
+/**
+ * Clears a pending "cancel requested" marker when the provider says no.
+ */
+async function markCancelRejected(supabase, order, error) {
+    const log = Array.isArray(order.reconciliation_log) ? order.reconciliation_log : [];
+
+    await supabase
+        .from('orders')
+        .update({
+            reconciliation_log: [...log, { action: 'cancel_rejected', timestamp: new Date().toISOString(), error }]
+        })
+        .eq('id', order.id);
+}
+
 async function handleStandardOrder(supabase, order, targetResults) {
     const totalTargets = targetResults.length;
     const accepted = targetResults.filter(t => t.accepted);
     const rejected = targetResults.filter(t => !t.accepted);
 
-    // Nothing was ever submitted upstream: cancel locally and refund in full.
+    // Nothing was ever submitted upstream: no panel can flip these, so cancel
+    // locally and refund in full right away.
     if (totalTargets === 0) {
         if (!isCancellableStatus(order.status)) {
             if (['completed', 'refunded', 'partial'].includes(String(order.status || '').toLowerCase())) {
@@ -189,67 +229,23 @@ async function handleStandardOrder(supabase, order, targetResults) {
 
     if (accepted.length === 0) {
         const firstError = rejected[0]?.error || 'Provider rejected the cancellation';
+        await markCancelRejected(supabase, order, firstError);
         return { status: 'rejected', message: firstError, refunded: false, refund_amount: 0 };
     }
 
-    // Combo package: recalculate the proportional refund from the accepted components.
-    if (Array.isArray(order.component_provider_order_ids) && order.component_provider_order_ids.length > 0) {
-        const acceptedKeys = new Set(accepted.map(t => `${t.provider}:${t.provider_order_id}`));
-        const updatedComponents = order.component_provider_order_ids.map(component => {
-            if (!component) return component;
-            const key = `${String(component.provider || '').toLowerCase()}:${component.provider_order_id ?? component.id ?? component.order_id}`;
-            return acceptedKeys.has(key) ? { ...component, status: 'canceled' } : component;
-        });
-
-        const { refundAmount, refundType, newParentStatus, reason } =
-            calculatePackageComboRefund(order, updatedComponents);
-
-        const refund = refundAmount > 0
-            ? await refundOrder(supabase, order, refundAmount, refundType, reason)
-            : { success: false, error: null };
-
-        const componentUpdate = {
-            component_provider_order_ids: updatedComponents,
-            last_status_check: new Date().toISOString()
-        };
-
-        await supabase
-            .from('orders')
-            .update(refund.success ? componentUpdate : { ...componentUpdate, status: newParentStatus === 'completed' ? 'partial' : newParentStatus })
-            .eq('id', order.id);
-
-        return {
-            status: rejected.length === 0 ? 'canceled' : 'partially_canceled',
-            message: rejected.length === 0
-                ? (refund.success ? 'Order cancelled and refunded' : 'Order cancelled')
-                : `${accepted.length} of ${totalTargets} parts cancelled — ${rejected[0].error}`,
-            refunded: !!refund.success,
-            refund_amount: refund.success ? round2(refund.refund_amount ?? refund.amount_refunded ?? refundAmount) : 0,
-            refund_error: refund.success ? null : refund.error
-        };
-    }
-
-    // Single provider order
-    if (rejected.length > 0) {
-        return {
-            status: 'rejected',
-            message: rejected[0].error || 'Provider rejected the cancellation',
-            refunded: false,
-            refund_amount: 0
-        };
-    }
-
-    const refund = await refundOrder(supabase, order, order.total_cost, 'full', 'Cancelled by customer');
-    if (!refund.success) {
-        await markOrderCancelled(supabase, order);
-    }
+    // Provider accepted: record the request and wait for the status sync.
+    // Combo components keep their current status and flip individually as the
+    // panel reports them, so the proportional refund lands with each one.
+    await markCancelRequested(supabase, order, accepted);
 
     return {
-        status: 'canceled',
-        message: refund.success ? 'Order cancelled and refunded' : 'Cancel accepted, refund pending',
-        refunded: !!refund.success,
-        refund_amount: refund.success ? round2(refund.amount_refunded ?? order.total_cost) : 0,
-        refund_error: refund.success ? null : refund.error
+        status: 'cancel_requested',
+        message: rejected.length === 0
+            ? 'Cancel requested — we will refund once the provider confirms'
+            : `${accepted.length} of ${totalTargets} parts requested for cancellation — ${rejected[0].error}`,
+        refunded: false,
+        refund_amount: 0,
+        awaiting_provider: true
     };
 }
 
@@ -291,35 +287,64 @@ async function handleLegacyComboChild(supabase, child, ownerId) {
         return { status: 'rejected', message: message || 'Provider rejected the cancellation' };
     }
 
-    await supabase
-        .from('combo_child_orders')
-        .update({ status: 'canceled', completed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
-        .eq('id', child.id);
+    const logCancelRequested = async () => {
+        try {
+            await supabase.from('combo_logs').insert({
+                parent_order_id: child.parent_order_id,
+                child_order_id: child.id,
+                log_type: 'provider_request',
+                message: `Cancellation requested by customer for sub-order (${child.service_type || child.id.slice(0, 8)})`,
+                details: { provider: child.provider, provider_order_id: providerId, requested_by: ownerId }
+            });
+        } catch (logError) {
+            console.warn('[Cancel] combo_logs insert failed:', logError.message);
+        }
+    };
 
-    try {
-        await supabase.rpc('update_combo_parent_order_status', { p_parent_order_id: child.parent_order_id });
-    } catch (rpcError) {
-        console.warn(`[Cancel] Parent status recalculation failed for ${child.parent_order_id}:`, rpcError.message);
+    // Never made it upstream: nothing can flip it, so cancel locally and refund now.
+    if (!providerId) {
+        await supabase
+            .from('combo_child_orders')
+            .update({ status: 'canceled', completed_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+            .eq('id', child.id);
+
+        try {
+            await supabase.rpc('update_combo_parent_order_status', { p_parent_order_id: child.parent_order_id });
+        } catch (rpcError) {
+            console.warn(`[Cancel] Parent status recalculation failed for ${child.parent_order_id}:`, rpcError.message);
+        }
+
+        let refund = { success: false, error: null };
+        if (cost > 0 && ownerId) {
+            refund = await processComboBuilderRefund(supabase, {
+                parentOrderId: child.parent_order_id,
+                childOrderId: child.id,
+                userId: ownerId,
+                amount: cost,
+                refundType: 'full',
+                reason: 'Combo sub-order cancelled by customer'
+            });
+        }
+
+        return {
+            status: 'canceled',
+            message: refund.success ? 'Sub-order cancelled and refunded' : 'Sub-order cancelled',
+            refunded: !!refund.success,
+            refund_amount: refund.success ? cost : 0,
+            refund_error: refund.success ? null : refund.error
+        };
     }
 
-    let refund = { success: false, error: null };
-    if (cost > 0 && ownerId) {
-        refund = await processComboBuilderRefund(supabase, {
-            parentOrderId: child.parent_order_id,
-            childOrderId: child.id,
-            userId: ownerId,
-            amount: cost,
-            refundType: 'full',
-            reason: 'Combo sub-order cancelled by customer'
-        });
-    }
+    // Provider accepted: leave the child as-is so the status check flips it to
+    // canceled and releases the refund for that component.
+    await logCancelRequested();
 
     return {
-        status: 'canceled',
-        message: refund.success ? 'Sub-order cancelled and refunded' : 'Sub-order cancelled',
-        refunded: !!refund.success,
-        refund_amount: refund.success ? cost : 0,
-        refund_error: refund.success ? null : refund.error
+        status: 'cancel_requested',
+        message: 'Cancel requested — we will refund once the provider confirms',
+        refunded: false,
+        refund_amount: 0,
+        awaiting_provider: true
     };
 }
 
@@ -368,7 +393,7 @@ export default async function handler(req, res) {
         if (missingIds.length > 0) {
             const { data: childRows, error: childError } = await supabase
                 .from('combo_child_orders')
-                .select('id, parent_order_id, provider, provider_order_id, status, cost, combo_parent_orders!inner(user_id)')
+                .select('id, parent_order_id, provider, provider_order_id, service_type, status, cost, combo_parent_orders!inner(user_id)')
                 .in('id', missingIds);
 
             if (childError) {
@@ -452,13 +477,14 @@ export default async function handler(req, res) {
 
         const summary = {
             requested: orderIds.length,
-            canceled: results.filter(r => r.status === 'canceled' || r.status === 'partially_canceled').length,
+            cancel_requested: results.filter(r => r.status === 'cancel_requested').length,
+            canceled: results.filter(r => r.status === 'canceled').length,
             rejected: results.filter(r => r.status === 'rejected' || r.status === 'error').length,
             skipped: results.filter(r => r.status === 'skipped').length,
             refunded_total: round2(results.reduce((sum, r) => sum + (r.refund_amount || 0), 0))
         };
 
-        console.log(`[Cancel] User ${user.id} cancelled ${summary.canceled}/${summary.requested} orders (refunded ₵${summary.refunded_total})`);
+        console.log(`[Cancel] User ${user.id}: ${summary.cancel_requested} cancel request(s) sent, ${summary.canceled} cancelled locally, ${summary.rejected} rejected (refunded ₵${summary.refunded_total})`);
 
         return res.status(200).json({ success: true, results, summary });
     } catch (error) {

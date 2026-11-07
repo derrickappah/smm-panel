@@ -43,6 +43,21 @@ import SEO from '@/components/SEO';
 import PlatformIcon from '@/components/PlatformIcon';
 import { toast } from 'sonner';
 
+/**
+ * Timestamp of the latest unanswered cancellation request on an order.
+ * `cancel_rejected` entries clear it again.
+ */
+const getCancelRequestedAt = (log) => {
+  if (!Array.isArray(log)) return null;
+  let requestedAt = null;
+  log.forEach((entry) => {
+    if (!entry || !entry.action) return;
+    if (entry.action === 'cancel_requested') requestedAt = entry.timestamp || null;
+    if (entry.action === 'cancel_rejected') requestedAt = null;
+  });
+  return requestedAt;
+};
+
 const OrderHistory = ({ user, onLogout }) => {
   const [orders, setOrders] = useState([]);
   const [services, setServices] = useState([]);
@@ -66,7 +81,7 @@ const OrderHistory = ({ user, onLogout }) => {
       const [ordersRes, comboOrdersRes] = await Promise.all([
         supabase
           .from('orders')
-          .select('id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id, component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo, created_at, completed_at, refund_status, total_cost, last_status_check, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo), order_refunds(amount, type, remains)')
+          .select('id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id, component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo, created_at, completed_at, refund_status, total_cost, last_status_check, reconciliation_log, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo), order_refunds(amount, type, remains)')
           .eq('user_id', authUser.id)
           .order('created_at', { ascending: false }),
         supabase
@@ -142,6 +157,7 @@ const OrderHistory = ({ user, onLogout }) => {
           refund_amount: refundAmount,
           status: order.status,
           last_status_check: order.last_status_check,
+          cancel_requested_at: getCancelRequestedAt(order.reconciliation_log),
           component_provider_order_ids: order.component_provider_order_ids,
           created_at: order.created_at,
           smmgen_order_id: order.smmgen_order_id,
@@ -388,12 +404,16 @@ const OrderHistory = ({ user, onLogout }) => {
       const result = getCancelResult(payload, order.id);
       const refundAmount = Number(result?.refund_amount || 0);
 
-      if (result?.status === 'canceled' || result?.status === 'partially_canceled') {
+      if (result?.status === 'canceled') {
         if (refundAmount > 0) {
           toast.success(`Order cancelled. ₵${refundAmount.toFixed(2)} refunded to your wallet.`);
         } else {
           toast.success(result?.message || 'Order cancelled');
         }
+        setCancelTarget(null);
+        fetchData();
+      } else if (result?.status === 'cancel_requested') {
+        toast.success(result?.message || 'Cancel requested — we will refund once the provider confirms.');
         setCancelTarget(null);
         fetchData();
       } else if (result?.status === 'rejected') {
@@ -660,10 +680,24 @@ const OrderHistory = ({ user, onLogout }) => {
 
                               {/* Status */}
                               <div className="flex items-center justify-center gap-1.5">
-                                {getStatusIcon(order.status)}
-                                <span className={`text-xs px-2.5 py-1 rounded border font-medium capitalize whitespace-nowrap ${getStatusColor(order.status)}`}>
-                                  {getStatusLabel(order)}
-                                </span>
+                                {order.cancel_requested_at && isCancelable(order) ? (
+                                  <>
+                                    <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
+                                    <span
+                                      className="text-xs px-2.5 py-1 rounded border font-medium whitespace-nowrap bg-amber-100 text-amber-800 border-amber-200"
+                                      title="Waiting for the provider to confirm the cancellation"
+                                    >
+                                      Cancel requested
+                                    </span>
+                                  </>
+                                ) : (
+                                  <>
+                                    {getStatusIcon(order.status)}
+                                    <span className={`text-xs px-2.5 py-1 rounded border font-medium capitalize whitespace-nowrap ${getStatusColor(order.status)}`}>
+                                      {getStatusLabel(order)}
+                                    </span>
+                                  </>
+                                )}
                               </div>
 
                               {/* Date */}
@@ -703,11 +737,11 @@ const OrderHistory = ({ user, onLogout }) => {
                                     <DropdownMenuSeparator />
                                     <DropdownMenuItem
                                       onClick={() => setCancelTarget(order)}
-                                      disabled={!isCancelable(order) || !!cancelingStatus[order.id]}
+                                      disabled={!isCancelable(order) || !!cancelingStatus[order.id] || !!order.cancel_requested_at}
                                       className="cursor-pointer text-red-600 focus:text-red-700"
                                     >
                                       <XCircle className="w-3.5 h-3.5 mr-2" />
-                                      Cancel order
+                                      {order.cancel_requested_at ? 'Cancel requested' : 'Cancel order'}
                                     </DropdownMenuItem>
                                   </DropdownMenuContent>
                                 </DropdownMenu>
@@ -799,10 +833,12 @@ const OrderHistory = ({ user, onLogout }) => {
                 </span>
                 {Number(cancelTarget?.total_cost || 0) > 0 && (
                   <span className="block font-medium text-gray-900">
-                    ₵{Number(cancelTarget.total_cost).toFixed(2)} will be refunded to your wallet if the provider accepts.
+                    ₵{Number(cancelTarget.total_cost).toFixed(2)} will be refunded once the provider confirms the cancellation.
                   </span>
                 )}
-                <span className="block text-xs text-gray-500">This cannot be undone.</span>
+                <span className="block text-xs text-gray-500">
+                  The refund lands automatically once the provider confirms. This cannot be undone.
+                </span>
               </AlertDialogDescription>
             </AlertDialogHeader>
             <AlertDialogFooter>
