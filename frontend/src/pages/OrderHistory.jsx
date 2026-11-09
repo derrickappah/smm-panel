@@ -58,6 +58,11 @@ const getCancelRequestedAt = (log) => {
   return requestedAt;
 };
 
+// Feature switch for customer self-service cancellations.
+// false = the actions column is the plain "Check" button again; the API
+// endpoint stays deployed so flipping this to true brings the menu straight back.
+const CANCEL_ORDERS_ENABLED = false;
+
 const OrderHistory = ({ user, onLogout }) => {
   const [orders, setOrders] = useState([]);
   const [services, setServices] = useState([]);
@@ -680,7 +685,7 @@ const OrderHistory = ({ user, onLogout }) => {
 
                               {/* Status */}
                               <div className="flex items-center justify-center gap-1.5">
-                                {order.cancel_requested_at && isCancelable(order) ? (
+                                {CANCEL_ORDERS_ENABLED && order.cancel_requested_at && isCancelable(order) ? (
                                   <>
                                     <Clock className="w-3.5 h-3.5 text-amber-600 shrink-0" />
                                     <span
@@ -708,43 +713,65 @@ const OrderHistory = ({ user, onLogout }) => {
 
                               {/* Actions */}
                               <div className="flex justify-center">
-                                <DropdownMenu>
-                                  <DropdownMenuTrigger asChild>
-                                    <Button
-                                      size="sm"
-                                      variant="outline"
-                                      aria-label="Order actions"
-                                      data-testid={`order-actions-${order.id}`}
-                                      disabled={checkingStatus[order.id] || cancelingStatus[order.id]}
-                                      className="h-8 w-8 p-0 focus:outline-none focus:ring-2 focus:ring-indigo-500"
-                                    >
-                                      {checkingStatus[order.id] || cancelingStatus[order.id] ? (
-                                        <Loader className="w-3.5 h-3.5 animate-spin" />
-                                      ) : (
-                                        <MoreVertical className="w-4 h-4" />
-                                      )}
-                                    </Button>
-                                  </DropdownMenuTrigger>
-                                  <DropdownMenuContent align="end" className="w-48">
-                                    <DropdownMenuItem
-                                      onClick={() => checkOrderStatus(order)}
-                                      disabled={!!checkingStatus[order.id]}
-                                      className="cursor-pointer"
-                                    >
-                                      <RefreshCw className="w-3.5 h-3.5 mr-2" />
-                                      Check order status
-                                    </DropdownMenuItem>
-                                    <DropdownMenuSeparator />
-                                    <DropdownMenuItem
-                                      onClick={() => setCancelTarget(order)}
-                                      disabled={!isCancelable(order) || !!cancelingStatus[order.id] || !!order.cancel_requested_at}
-                                      className="cursor-pointer text-red-600 focus:text-red-700"
-                                    >
-                                      <XCircle className="w-3.5 h-3.5 mr-2" />
-                                      {order.cancel_requested_at ? 'Cancel requested' : 'Cancel order'}
-                                    </DropdownMenuItem>
-                                  </DropdownMenuContent>
-                                </DropdownMenu>
+                                {CANCEL_ORDERS_ENABLED ? (
+                                  <DropdownMenu>
+                                    <DropdownMenuTrigger asChild>
+                                      <Button
+                                        size="sm"
+                                        variant="outline"
+                                        aria-label="Order actions"
+                                        data-testid={`order-actions-${order.id}`}
+                                        disabled={checkingStatus[order.id] || cancelingStatus[order.id]}
+                                        className="h-8 w-8 p-0 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                      >
+                                        {checkingStatus[order.id] || cancelingStatus[order.id] ? (
+                                          <Loader className="w-3.5 h-3.5 animate-spin" />
+                                        ) : (
+                                          <MoreVertical className="w-4 h-4" />
+                                        )}
+                                      </Button>
+                                    </DropdownMenuTrigger>
+                                    <DropdownMenuContent align="end" className="w-48">
+                                      <DropdownMenuItem
+                                        onClick={() => checkOrderStatus(order)}
+                                        disabled={!!checkingStatus[order.id]}
+                                        className="cursor-pointer"
+                                      >
+                                        <RefreshCw className="w-3.5 h-3.5 mr-2" />
+                                        Check order status
+                                      </DropdownMenuItem>
+                                      <DropdownMenuSeparator />
+                                      <DropdownMenuItem
+                                        onClick={() => setCancelTarget(order)}
+                                        disabled={!isCancelable(order) || !!cancelingStatus[order.id] || !!order.cancel_requested_at}
+                                        className="cursor-pointer text-red-600 focus:text-red-700"
+                                      >
+                                        <XCircle className="w-3.5 h-3.5 mr-2" />
+                                        {order.cancel_requested_at ? 'Cancel requested' : 'Cancel order'}
+                                      </DropdownMenuItem>
+                                    </DropdownMenuContent>
+                                  </DropdownMenu>
+                                ) : (
+                                  <Button
+                                    size="sm"
+                                    variant="outline"
+                                    onClick={() => checkOrderStatus(order)}
+                                    disabled={checkingStatus[order.id]}
+                                    className="text-xs h-8 px-3 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+                                  >
+                                    {checkingStatus[order.id] ? (
+                                      <>
+                                        <Loader className="w-3 h-3 mr-1 animate-spin" />
+                                        Checking...
+                                      </>
+                                    ) : (
+                                      <>
+                                        <RefreshCw className="w-3 h-3 mr-1" />
+                                        Check
+                                      </>
+                                    )}
+                                  </Button>
+                                )}
                               </div>
                             </div>
                           </div>
@@ -818,7 +845,7 @@ const OrderHistory = ({ user, onLogout }) => {
         )}
 
         <AlertDialog
-          open={!!cancelTarget}
+          open={CANCEL_ORDERS_ENABLED && !!cancelTarget}
           onOpenChange={(open) => {
             if (!open && !(cancelTarget && cancelingStatus[cancelTarget.id])) setCancelTarget(null);
           }}
