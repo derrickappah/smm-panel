@@ -153,7 +153,7 @@ export default async function handler(req, res) {
     // 3. Build paginated query
     let query = supabase
       .from('transactions')
-      .select('id, user_id, amount, type, status, created_at, paystack_status, paystack_reference, manual_reference, korapay_reference, moolre_id, moolre_reference, deposit_method, payment_proof_url, profiles!transactions_user_id_fkey(name, email, phone_number)', { count: 'exact' })
+      .select('id, user_id, amount, type, status, created_at, paystack_status, paystack_reference, manual_reference, korapay_reference, moolre_id, moolre_reference, expresspay_token, expresspay_order_id, deposit_method, payment_proof_url, profiles!transactions_user_id_fkey(name, email, phone_number)', { count: 'exact' })
       .eq('type', 'deposit')
       .gt('amount', minThreshold)
       .order('created_at', { ascending: false });

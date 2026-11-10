@@ -559,7 +559,15 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
   const handleVerifyExpressPayDeposit = useCallback(async (deposit) => {
     setVerifyingDeposit(deposit.id);
     try {
-      const { data: { session } } = await supabase.auth.getSession();
+      // Get fresh JWT token for API authentication
+      let { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token || (session.expires_at && Date.now() / 1000 >= session.expires_at - 60)) {
+        const { data: refreshData, error: refreshErr } = await supabase.auth.refreshSession();
+        if (!refreshErr && refreshData?.session) {
+          session = refreshData.session;
+        }
+      }
+
       if (!session?.access_token) {
         throw new Error('Please log in again as admin.');
       }
@@ -580,6 +588,15 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
       const data = await response.json();
 
       if (!response.ok) {
+        if (response.status === 401) {
+          toast.error('Your admin session has expired. Please log in again.');
+          return;
+        }
+        // Payment isn't settled on expressPay's side yet (common for expired checkouts)
+        if (data.status === 'pending') {
+          toast.info(data.message || 'expressPay reports this payment is still pending.');
+          return;
+        }
         throw new Error(data.error || data.message || 'Failed to verify expressPay deposit');
       }
 
@@ -1047,6 +1064,17 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                   {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Hubtel'}
                 </Button>
               )}
+              {isExpressPay && (
+                <Button
+                  onClick={() => handleVerifyExpressPayDeposit(deposit)}
+                  disabled={verifyingDeposit === deposit.id || approvingDeposit === deposit.id}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs min-h-[36px] border-orange-500 text-orange-600 hover:bg-orange-50"
+                >
+                  {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with expressPay'}
+                </Button>
+              )}
               {(isMoolre || isMoolreWeb) && (
                 <Button
                   onClick={() => handleVerifyExpiredMoolreDeposit(deposit)}
@@ -1284,6 +1312,17 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                 className="w-full border-orange-500 text-orange-600 hover:bg-orange-50 min-h-[44px]"
               >
                 {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Hubtel'}
+              </Button>
+            )}
+            {isExpressPay && (
+              <Button
+                onClick={() => handleVerifyExpressPayDeposit(deposit)}
+                disabled={verifyingDeposit === deposit.id || approvingDeposit === deposit.id}
+                variant="outline"
+                size="sm"
+                className="w-full border-orange-500 text-orange-600 hover:bg-orange-50 min-h-[44px]"
+              >
+                {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with expressPay'}
               </Button>
             )}
             {(isMoolre || isMoolreWeb) && (
