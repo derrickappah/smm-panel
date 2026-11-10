@@ -196,9 +196,11 @@ const PricingPreview = () => {
       return data || [];
     },
     enabled: currentUserRole !== null,
-    staleTime: 5 * 60 * 1000, // 5 minutes
+    staleTime: 2 * 60 * 1000, // catalog is invalidated by admin edits; this is the safety net
     gcTime: 10 * 60 * 1000, // 10 minutes
-    refetchOnWindowFocus: false,
+    refetchInterval: 5 * 60 * 1000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
     retry: 1
   });
 

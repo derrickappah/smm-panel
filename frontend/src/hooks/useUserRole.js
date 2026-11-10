@@ -11,7 +11,14 @@ const ROLE_QUERY_KEY = ['user', 'role'];
 const fetchUserRole = async () => {
   const { data: { session } } = await supabase.auth.getSession();
   if (!session?.user) {
-    throw new Error('Not authenticated');
+    // Guests are treated exactly like regular users (same catalog visibility).
+    // Returning instead of throwing keeps this query from erroring/retrying on
+    // every public page visit.
+    return {
+      userId: null,
+      role: 'user',
+      isAdmin: false,
+    };
   }
 
   const { data: userProfile, error } = await supabase

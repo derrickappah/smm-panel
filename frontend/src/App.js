@@ -21,6 +21,9 @@ import UserPresenceTracker from "@/components/UserPresenceTracker";
 import MetaPixelTracker from "@/components/MetaPixelTracker";
 import PostHogTracker from "@/components/PostHogTracker";
 
+// Identifies which account the persisted React Query cache belongs to.
+const CACHE_OWNER_KEY = "boostup_query_cache_owner";
+
 
 // Lazy load all page components for code splitting
 const LandingPage = lazy(() => import("@/pages/LandingPage"));
@@ -129,6 +132,17 @@ function App() {
       }
 
       if (session?.user) {
+        // Drop cached query data when a DIFFERENT account signs in on this
+        // browser. Catalog queries are role-scoped and the persisted cache would
+        // otherwise serve the previous account's catalog (and role) for minutes.
+        try {
+          const cacheOwner = localStorage.getItem(CACHE_OWNER_KEY);
+          if (cacheOwner !== session.user.id) {
+            queryClient.clear();
+            localStorage.setItem(CACHE_OWNER_KEY, session.user.id);
+          }
+        } catch {}
+
         if (identifiedUserId.current && identifiedUserId.current !== session.user.id) {
           posthog?.reset?.();
           identifiedUserId.current = null;
@@ -169,6 +183,14 @@ function App() {
           posthog?.reset?.();
           identifiedUserId.current = null;
         }
+
+        // Signed out: never let the next visitor read the previous account's data.
+        try {
+          if (localStorage.getItem(CACHE_OWNER_KEY)) {
+            queryClient.clear();
+            localStorage.removeItem(CACHE_OWNER_KEY);
+          }
+        } catch {}
 
         loadedProfileUserId = null;
         setUser(null);
@@ -291,6 +313,8 @@ function App() {
     setUser(null);
     try {
       sessionStorage.removeItem('boostup_cached_user_profile');
+      queryClient.clear();
+      localStorage.removeItem(CACHE_OWNER_KEY);
     } catch {}
   }, []);
 

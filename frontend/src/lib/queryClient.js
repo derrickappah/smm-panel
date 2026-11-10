@@ -33,8 +33,9 @@ if (typeof window !== 'undefined') {
       rawCache &&
       (rawCache.includes('"status":"pending"') ||
         rawCache.includes('"promise":{') ||
+        rawCache.includes('"buster":"v1"') ||
         rawCache.includes('"buster":"v2"') ||
-        rawCache.includes('"buster":"v1"'))
+        rawCache.includes('"buster":"v3"'))
     ) {
       window.localStorage.removeItem('REACT_QUERY_OFFLINE_CACHE');
     }
@@ -65,7 +66,7 @@ if (typeof window !== 'undefined') {
     queryClient,
     persister: localStoragePersister,
     maxAge: 1000 * 60 * 60 * 24, // 24 hours
-    buster: 'v3', // Cache buster bumped from v2 to v3 to invalidate poisoned cache
+    buster: 'v4', // v4: role-scoped catalog keys stored in the persisted cache
     dehydrateOptions: {
       shouldDehydrateQuery: (query) => {
         // MUST only dehydrate queries that succeeded.

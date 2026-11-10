@@ -3,40 +3,27 @@ import { useCallback, useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getCurrentUser } from '@/lib/currentUser';
 import { checkOrdersStatusBatch } from '@/lib/orderStatusCheck';
+import { ensureCatalogSync } from '@/lib/catalogSync';
+import { useUserRole } from './useUserRole';
 import { toast } from 'sonner';
 
-// Fetch services query function
-const fetchServices = async () => {
-  // Get current user role to filter services
-  const authUser = await getCurrentUser();
-  let userRole = 'user';
-
-  if (authUser) {
-    const cacheKey = `user_presence_profile_${authUser.id}`;
-    let cachedRole = null;
-    try {
-      const cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
-      if (cached?.role) cachedRole = cached.role;
-    } catch {
-      // Ignore storage errors
-    }
-
-    if (cachedRole) {
-      userRole = cachedRole;
-    } else {
-      const { data: profile } = await supabase
-        .from('profiles')
-        .select('role, name')
-        .eq('id', authUser.id)
-        .single();
-
-      if (profile) {
-        userRole = profile.role || 'user';
-        try {
-          sessionStorage.setItem(cacheKey, JSON.stringify({ name: profile.name || 'User', role: userRole }));
-        } catch {
-          // Ignore storage errors
+// Fetch services query function.
+// The role is passed in (instead of resolved here) so it can also participate in
+// the query key — otherwise admins, sellers and regular users would share one
+// cache slot and see each other's catalog.
+const fetchServices = async (userRole = 'guest') => {
+  // Warm the sessionStorage profile cache used by presence tracking.
+  if (userRole !== 'guest') {
+    const authUser = await getCurrentUser();
+    if (authUser) {
+      const cacheKey = `user_presence_profile_${authUser.id}`;
+      try {
+        const cached = JSON.parse(sessionStorage.getItem(cacheKey) || 'null');
+        if (!cached?.role) {
+          sessionStorage.setItem(cacheKey, JSON.stringify({ name: cached?.name || 'User', role: userRole }));
         }
+      } catch {
+        // Ignore storage errors
       }
     }
   }
@@ -342,67 +329,32 @@ const fetchAllPendingOrders = async () => {
   return orders;
 };
 
-// Shared module-level singleton channel so navigating between Dashboard and ServicesPage
-// does not repeatedly tear down and recreate Realtime subscriptions.
-let sharedServicesChannel = null;
-let sharedServicesBroadcastChannel = null;
-let sharedServicesQueryClient = null;
-
-const ensureServicesRealtimeSubscription = (queryClient) => {
-  sharedServicesQueryClient = queryClient;
-
-  if (!sharedServicesChannel) {
-    sharedServicesChannel = supabase
-      .channel('services-realtime-dashboard')
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'services'
-        },
-        () => {
-          sharedServicesQueryClient?.invalidateQueries({ queryKey: ['services'] });
-        }
-      )
-      .on(
-        'broadcast',
-        { event: 'services_changed' },
-        () => {
-          sharedServicesQueryClient?.invalidateQueries({ queryKey: ['services'] });
-        }
-      )
-      .subscribe();
-  }
-
-  if (!sharedServicesBroadcastChannel) {
-    try {
-      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-        sharedServicesBroadcastChannel = new BroadcastChannel('services_sync');
-        sharedServicesBroadcastChannel.onmessage = () => {
-          sharedServicesQueryClient?.invalidateQueries({ queryKey: ['services'] });
-        };
-      }
-    } catch {
-      // Ignore BroadcastChannel errors
-    }
-  }
-};
-
 export const useServices = () => {
   const queryClient = useQueryClient();
 
+  // Role is part of the cache identity. Without it, a seller logging in after a
+  // regular user (same browser) would reuse the other role's list for up to the
+  // full stale window, and vice versa for admins.
+  const { data: roleData, isLoading: roleLoading } = useUserRole();
+  const role = roleData?.role || (roleLoading ? null : 'user');
+
   useEffect(() => {
-    ensureServicesRealtimeSubscription(queryClient);
+    // Single shared subscription for services AND promotion packages, plus the
+    // cross-tab listeners. Idempotent, so every consumer can call it.
+    ensureCatalogSync(queryClient);
   }, [queryClient]);
 
   return useQuery({
-    queryKey: ['services'],
-    queryFn: fetchServices,
-    staleTime: 30 * 60 * 1000, // 30 minutes — realtime handles live sync
+    queryKey: ['services', role || 'pending'],
+    queryFn: () => fetchServices(role || 'guest'),
+    enabled: Boolean(role),
+    // Realtime/broadcast is the fast path; this is the safety net for dropped
+    // sockets, background tabs and clients that never received the broadcast.
+    staleTime: 2 * 60 * 1000,
     gcTime: 60 * 60 * 1000,
-    refetchInterval: false, // Realtime handles live sync
-    refetchOnWindowFocus: false,
+    refetchInterval: 5 * 60 * 1000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
     retry: 1,
     onError: (error) => {
       if (!error.message?.includes('500') && !error.message?.includes('Internal Server Error')) {

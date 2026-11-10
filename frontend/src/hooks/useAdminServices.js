@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useUserRole } from './useUserRole';
+import { broadcastCatalogChange, ensureCatalogSync, invalidateCatalogCaches } from '@/lib/catalogSync';
 import { toast } from 'sonner';
 
 // Fetch all services
@@ -33,6 +35,12 @@ const fetchServices = async () => {
 
 export const useAdminServices = (options = {}) => {
   const { enabled = true } = options;
+  const queryClient = useQueryClient();
+
+  // Keep the admin list live too, so a second admin sees changes immediately.
+  useEffect(() => {
+    ensureCatalogSync(queryClient);
+  }, [queryClient]);
 
   // Check role at hook level (cached)
   const { data: userRole, isLoading: roleLoading } = useUserRole();
@@ -52,20 +60,10 @@ export const useAdminServices = (options = {}) => {
 };
 
 const broadcastServicesChange = () => {
-  try {
-    if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-      const bc = new BroadcastChannel('services_sync');
-      bc.postMessage({ type: 'services_changed', timestamp: Date.now() });
-      bc.close();
-    }
-    supabase.channel('services-realtime-dashboard').send({
-      type: 'broadcast',
-      event: 'services_changed',
-      payload: { timestamp: Date.now() }
-    });
-  } catch (e) {
-    // Best effort broadcast
-  }
+  // Pushes a role-agnostic invalidation to this tab, the admin's other tabs and
+  // every other open client (see lib/catalogSync.js for why postgres_changes
+  // alone cannot deliver disable/seller_only changes).
+  broadcastCatalogChange('services');
 };
 
 export const useCreateService = () => {
@@ -98,7 +96,7 @@ export const useCreateService = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'services'] });
-      queryClient.invalidateQueries({ queryKey: ['services'] }); // Also invalidate user-facing services
+      invalidateCatalogCaches(queryClient); // user-facing catalog (all roles/surfaces)
       broadcastServicesChange();
       toast.success('Service created successfully');
     },
@@ -125,7 +123,7 @@ export const useUpdateService = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'services'] });
-      queryClient.invalidateQueries({ queryKey: ['services'] }); // Also invalidate user-facing services
+      invalidateCatalogCaches(queryClient); // user-facing catalog (all roles/surfaces)
       broadcastServicesChange();
       toast.success('Service updated successfully');
     },
@@ -149,7 +147,7 @@ export const useDeleteService = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'services'] });
-      queryClient.invalidateQueries({ queryKey: ['services'] }); // Also invalidate user-facing services
+      invalidateCatalogCaches(queryClient); // user-facing catalog (all roles/surfaces)
       broadcastServicesChange();
       toast.success('Service deleted successfully');
     },
@@ -191,7 +189,7 @@ export const useReorderServices = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'services'] });
-      queryClient.invalidateQueries({ queryKey: ['services'] }); // Also invalidate user-facing services
+      invalidateCatalogCaches(queryClient); // user-facing catalog (all roles/surfaces)
       broadcastServicesChange();
       toast.success('Services reordered successfully');
     },

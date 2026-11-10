@@ -1,6 +1,8 @@
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query';
+import { useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useUserRole } from './useUserRole';
+import { broadcastCatalogChange, ensureCatalogSync, invalidateCatalogCaches } from '@/lib/catalogSync';
 import { toast } from 'sonner';
 
 // Fetch all promotion packages
@@ -30,6 +32,12 @@ const fetchEnabledPromotionPackages = async () => {
 
 export const useAdminPromotionPackages = (options = {}) => {
   const { enabled = true } = options;
+  const queryClient = useQueryClient();
+
+  // Keep the admin list live too, so a second admin sees changes immediately.
+  useEffect(() => {
+    ensureCatalogSync(queryClient);
+  }, [queryClient]);
   
   // Check role at hook level (cached)
   const { data: userRole, isLoading: roleLoading } = useUserRole();
@@ -51,14 +59,24 @@ export const useAdminPromotionPackages = (options = {}) => {
 // Hook for fetching enabled packages (public, no admin check)
 export const usePromotionPackages = (options = {}) => {
   const { enabled = true } = options;
+  const queryClient = useQueryClient();
+
+  useEffect(() => {
+    // Starts the shared services + packages realtime/broadcast listeners.
+    // Previously packages had NO live sync at all despite being in the
+    // realtime publication, so admin package edits never reached open tabs.
+    ensureCatalogSync(queryClient);
+  }, [queryClient]);
 
   return useQuery({
     queryKey: ['promotion-packages'],
     queryFn: fetchEnabledPromotionPackages,
     enabled: enabled,
-    staleTime: 15 * 60 * 1000, // 15 minutes — packages change infrequently, admin mutations invalidate
-    gcTime: 30 * 60 * 1000, // 30 minutes
-    refetchOnWindowFocus: false,
+    staleTime: 2 * 60 * 1000, // realtime/broadcast is the fast path, this is the net
+    gcTime: 30 * 60 * 1000,
+    refetchInterval: 5 * 60 * 1000,
+    refetchIntervalInBackground: false,
+    refetchOnWindowFocus: true,
     placeholderData: (previousData) => previousData,
     retry: 1,
   });
@@ -80,7 +98,8 @@ export const useCreatePromotionPackage = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'promotion-packages'] });
-      queryClient.invalidateQueries({ queryKey: ['promotion-packages'] });
+      invalidateCatalogCaches(queryClient);
+      broadcastCatalogChange('promotion_packages');
       toast.success('Promotion package created successfully');
     },
     onError: (error) => {
@@ -106,7 +125,8 @@ export const useUpdatePromotionPackage = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'promotion-packages'] });
-      queryClient.invalidateQueries({ queryKey: ['promotion-packages'] });
+      invalidateCatalogCaches(queryClient);
+      broadcastCatalogChange('promotion_packages');
       toast.success('Promotion package updated successfully');
     },
     onError: (error) => {
@@ -129,7 +149,8 @@ export const useDeletePromotionPackage = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'promotion-packages'] });
-      queryClient.invalidateQueries({ queryKey: ['promotion-packages'] });
+      invalidateCatalogCaches(queryClient);
+      broadcastCatalogChange('promotion_packages');
       toast.success('Promotion package deleted successfully');
     },
     onError: (error) => {
@@ -169,18 +190,8 @@ export const useReorderPromotionPackages = () => {
     },
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'promotion-packages'] });
-      queryClient.invalidateQueries({ queryKey: ['promotion-packages'] });
-
-      // Broadcast update across tabs
-      try {
-        if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
-          const bc = new BroadcastChannel('promotion_packages_sync');
-          bc.postMessage({ type: 'packages_reordered', timestamp: Date.now() });
-          bc.close();
-        }
-      } catch (e) {
-        // Broadcast best effort
-      }
+      invalidateCatalogCaches(queryClient);
+      broadcastCatalogChange('promotion_packages');
 
       toast.success('Promotion packages reordered successfully');
     },
