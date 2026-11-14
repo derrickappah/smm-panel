@@ -81,21 +81,28 @@ export default async function handler(req, res) {
             return res.status(500).json({ error: 'Failed to generate API key' });
         }
 
-        // Invalidate old key in Redis and warm new key cache
+        // Invalidate old key in Redis, mark old key revoked, and warm new key cache
         if (oldApiKey) {
-            await deleteCached(`smm:apikey:${oldApiKey}`).catch(() => {});
+            await Promise.all([
+                deleteCached(`smm:apikey:${oldApiKey}`),
+                setCached(`smm:revoked_apikey:${oldApiKey}`, '1', 900)
+            ]).catch(() => {});
         }
 
-        await setCached(
-            `smm:apikey:${newApiKey}`,
-            {
-                id: profile.id,
-                email: profile.email,
-                name: profile.name,
-                role: profile.role || 'user'
-            },
-            300
-        ).catch(() => {});
+        await Promise.all([
+            setCached(
+                `smm:apikey:${newApiKey}`,
+                {
+                    id: profile.id,
+                    email: profile.email,
+                    name: profile.name,
+                    role: profile.role || 'user',
+                    api_key: newApiKey
+                },
+                30
+            ),
+            setCached(`smm:user:${profile.id}:active_apikey`, newApiKey, 300)
+        ]).catch(() => {});
 
         await logUserAction({
             user_id: user.id,

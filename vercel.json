@@ -71,7 +71,7 @@
       "destination": "/api/$1"
     },
     {
-      "source": "/((?!static/|favicon.ico|manifest.json|logo.*\\.png|sw.js|.*\\.(?:jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov)).*)",
+      "source": "/((?!api/|static/|favicon.ico|manifest.json|logo.*\\.png|sw.js|.*\\.(?:jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov)).*)",
       "destination": "/index.html"
     }
   ],

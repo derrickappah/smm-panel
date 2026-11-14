@@ -115,8 +115,8 @@ export async function getCached(key) {
       }
     }
 
-    // Populate in-memory cache for subsequent requests in this container
-    setMemoryCached(key, parsed, 60);
+    // Populate in-memory cache for subsequent requests in this container (short 5s L1 TTL so cross-instance invalidations propagate rapidly)
+    setMemoryCached(key, parsed, 5);
     return parsed;
   } catch (err) {
     console.error(`[REDIS ERROR] getCached(${key}):`, err.message);
@@ -131,8 +131,8 @@ export async function getCached(key) {
  * @param {number} ttlSeconds
  */
 export async function setCached(key, value, ttlSeconds = 300) {
-  // Always update in-memory cache so warm instances benefit immediately
-  setMemoryCached(key, value, Math.min(ttlSeconds, 300));
+  // Keep in-memory L1 cache short (max 5s) so cross-instance deletes/rotations take effect within seconds
+  setMemoryCached(key, value, Math.min(ttlSeconds, 5));
 
   if (!redis) return;
   try {

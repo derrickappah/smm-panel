@@ -1,7 +1,7 @@
 /**
  * Standard SMM Panel API v2 Endpoint
  *
- * Route: POST /api/v2 (also supports GET query parameters and form-urlencoded / JSON bodies)
+ * Route: POST /api/v2 (also supports GET, HEAD, and OPTIONS)
  * Currency: GHS
  *
  * Supported Actions:
@@ -45,13 +45,18 @@ import {
     mapSmmTakeStatus,
     mapQuickMediaStatus
 } from './utils/statusMapping.js';
-import { calculatePackageComboRefund } from './utils/comboRefundHelper.js';
 import { broadcastCommentOrder } from './utils/telegramBot.js';
 import { dispatchMotionOrder } from './utils/tiktokMotionDispatcher.js';
 import { redis, getCached, setCached } from './utils/redisClient.js';
 import { logUserAction } from './utils/activityLogger.js';
 
 const MAX_BULK_IDS = 100;
+const AUTH_FAIL_LIMIT_PER_MIN = 20;
+const GENERAL_RATE_LIMIT_PER_MIN = 120;
+const ORDER_RATE_LIMIT_PER_MIN = 30;
+
+// In-memory rate limit fallback buckets
+const localRateBuckets = new Map();
 
 export const STANDARD_ORDER_TYPES = [
     'Default',
@@ -73,6 +78,39 @@ export const STANDARD_ORDER_TYPES = [
 
 const VALID_SUBSCRIPTION_DELAYS = new Set([
     0, 5, 10, 15, 20, 30, 40, 50, 60, 90, 120, 150, 180, 210, 240, 270, 300, 360, 420, 480, 540, 600
+]);
+
+const KNOWN_SMM_API_PARAMS = new Set([
+    'key',
+    'action',
+    'service',
+    'link',
+    'quantity',
+    'runs',
+    'interval',
+    'comments',
+    'usernames',
+    'hashtags',
+    'hashtag',
+    'username',
+    'media',
+    'answer_number',
+    'groups',
+    'min',
+    'max',
+    'posts',
+    'old_posts',
+    'delay',
+    'expiry',
+    'country',
+    'device',
+    'type_of_traffic',
+    'google_keyword',
+    'referring_url',
+    'order',
+    'orders',
+    'refill',
+    'refills'
 ]);
 
 const PROVIDER_ID_FIELDS = {
@@ -104,51 +142,331 @@ const STATUS_MAPPERS = {
 };
 
 /**
- * Parse request parameters from body (JSON, urlencoded, or raw string) and query string.
+ * Extract client IP address from request headers.
  */
-function parseRequestParams(req) {
-    let bodyParams = {};
-    if (req.body) {
-        if (typeof req.body === 'object') {
-            bodyParams = req.body;
-        } else if (typeof req.body === 'string') {
-            const trimmed = req.body.trim();
-            if (trimmed.startsWith('{') || trimmed.startsWith('[')) {
-                try {
-                    bodyParams = JSON.parse(trimmed);
-                } catch {
-                    bodyParams = Object.fromEntries(new URLSearchParams(trimmed));
+function getClientIp(req) {
+    const cfIp = req.headers?.['cf-connecting-ip'];
+    if (cfIp && typeof cfIp === 'string') return cfIp.trim();
+    const xff = req.headers?.['x-forwarded-for'];
+    if (xff && typeof xff === 'string') return xff.split(',')[0].trim();
+    const realIp = req.headers?.['x-real-ip'];
+    if (realIp && typeof realIp === 'string') return realIp.trim();
+    return req.socket?.remoteAddress || 'unknown';
+}
+
+/**
+ * Check and increment a rate limit bucket (Redis with in-memory fallback).
+ */
+async function consumeRateLimit(bucketKey, limit, windowSeconds = 60) {
+    const nowSec = Math.floor(Date.now() / 1000);
+    const windowId = Math.floor(nowSec / windowSeconds);
+    const resetEpoch = (windowId + 1) * windowSeconds;
+    const retryAfter = Math.max(1, resetEpoch - nowSec);
+    const fullKey = `${bucketKey}:${windowId}`;
+
+    let count = 1;
+    let usedRedis = false;
+
+    if (redis) {
+        try {
+            const incrVal = await redis.incr(fullKey);
+            if (typeof incrVal === 'number' && incrVal >= 1) {
+                count = incrVal;
+                usedRedis = true;
+                if (count === 1) {
+                    await redis.expire(fullKey, windowSeconds + 5).catch(() => {});
                 }
-            } else {
-                bodyParams = Object.fromEntries(new URLSearchParams(trimmed));
             }
+        } catch {
+            usedRedis = false;
         }
     }
+
+    if (!usedRedis) {
+        // Prune expired local buckets occasionally
+        if (localRateBuckets.size > 1000) {
+            for (const [k, v] of localRateBuckets.entries()) {
+                if (v.resetEpoch <= nowSec) localRateBuckets.delete(k);
+            }
+        }
+        const entry = localRateBuckets.get(fullKey) || { count: 0, resetEpoch };
+        entry.count += 1;
+        localRateBuckets.set(fullKey, entry);
+        count = entry.count;
+    }
+
+    const remaining = Math.max(0, limit - count);
     return {
-        ...(req.query || {}),
-        ...bodyParams
+        allowed: count <= limit,
+        count,
+        limit,
+        remaining,
+        resetEpoch,
+        retryAfter
+    };
+}
+
+function setRateLimitHeaders(res, rl) {
+    if (!rl) return;
+    res.setHeader('RateLimit-Limit', String(rl.limit));
+    res.setHeader('RateLimit-Remaining', String(rl.remaining));
+    res.setHeader('RateLimit-Reset', String(rl.retryAfter));
+    res.setHeader('X-RateLimit-Limit', String(rl.limit));
+    res.setHeader('X-RateLimit-Remaining', String(rl.remaining));
+    res.setHeader('X-RateLimit-Reset', String(rl.resetEpoch));
+    if (!rl.allowed) {
+        res.setHeader('Retry-After', String(rl.retryAfter));
+    }
+}
+
+/**
+ * Coerce any parameter value to a safe scalar string (F-04, F-12).
+ * Arrays take their last element; plain objects coerce to '' so `.trim()` never throws.
+ */
+function coerceScalarString(val) {
+    if (val === undefined || val === null) return '';
+    if (Array.isArray(val)) {
+        if (val.length === 0) return '';
+        return coerceScalarString(val[val.length - 1]);
+    }
+    if (typeof val === 'object') {
+        return '';
+    }
+    return String(val);
+}
+
+/**
+ * Parse multipart/form-data body string or Buffer into key-value pairs (F-04).
+ */
+function parseMultipartFormData(rawBody, contentType) {
+    const match = /boundary=(?:"([^"]+)"|([^;,\s]+))/i.exec(contentType || '');
+    if (!match) return {};
+    const boundary = match[1] || match[2];
+    const text = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : String(rawBody || '');
+    const parts = text.split(`--${boundary}`);
+    const out = {};
+
+    for (const part of parts) {
+        if (!part || part === '--' || part.startsWith('--\r\n') || part.trim() === '--') continue;
+        const headerEndIdx = part.indexOf('\r\n\r\n');
+        const altHeaderEndIdx = headerEndIdx === -1 ? part.indexOf('\n\n') : -1;
+        const splitIdx = headerEndIdx !== -1 ? headerEndIdx : altHeaderEndIdx;
+        if (splitIdx === -1) continue;
+
+        const headerSection = part.slice(0, splitIdx);
+        const sepLen = headerEndIdx !== -1 ? 4 : 2;
+        let valueSection = part.slice(splitIdx + sepLen);
+        valueSection = valueSection.replace(/\r?\n$/, '');
+
+        const nameMatch = /name="([^"]+)"/i.exec(headerSection);
+        if (nameMatch) {
+            const rawKey = nameMatch[1].replace(/\[\]$/, '');
+            out[rawKey] = valueSection;
+        }
+    }
+    return out;
+}
+
+/**
+ * Parse urlencoded string while preserving unencoded `&query_param=val` inside `link=`
+ * when `<query_param>` is not a known SMM v2 API parameter (F-05, F-12).
+ */
+function parseFormUrlEncodedPreservingLink(rawStr) {
+    const out = {};
+    if (!rawStr || typeof rawStr !== 'string') return out;
+
+    const segments = rawStr.split('&');
+    let currentKey = null;
+
+    for (const seg of segments) {
+        if (seg === '') continue;
+        const eqIdx = seg.indexOf('=');
+        const rawKeyPart = eqIdx === -1 ? seg : seg.slice(0, eqIdx);
+        const rawValPart = eqIdx === -1 ? '' : seg.slice(eqIdx + 1);
+
+        let decodedKey = rawKeyPart;
+        try {
+            decodedKey = decodeURIComponent(rawKeyPart.replace(/\+/g, ' '));
+        } catch {
+            decodedKey = rawKeyPart;
+        }
+        const normalizedKey = decodedKey.trim().replace(/\[\]$/, '');
+
+        // If we are currently inside `link=` and the segment after `&` is NOT a known SMM API param,
+        // treat `&seg` as part of the unencoded URL query string inside `link`.
+        if (
+            currentKey === 'link' &&
+            normalizedKey &&
+            !KNOWN_SMM_API_PARAMS.has(normalizedKey.toLowerCase())
+        ) {
+            let decodedSeg = seg;
+            try {
+                decodedSeg = decodeURIComponent(seg.replace(/\+/g, ' '));
+            } catch {
+                decodedSeg = seg;
+            }
+            out.link = `${out.link}&${decodedSeg}`;
+            continue;
+        }
+
+        let decodedVal = rawValPart;
+        try {
+            decodedVal = decodeURIComponent(rawValPart.replace(/\+/g, ' '));
+        } catch {
+            decodedVal = rawValPart;
+        }
+
+        if (normalizedKey) {
+            out[normalizedKey] = decodedVal;
+            currentKey = normalizedKey.toLowerCase();
+        }
+    }
+
+    return out;
+}
+
+/**
+ * Normalize an object's keys (strip trailing `[]`) and coerce values to scalar strings.
+ */
+function normalizeParamBag(rawObj) {
+    const normalized = {};
+    if (!rawObj || typeof rawObj !== 'object' || Array.isArray(rawObj)) {
+        return normalized;
+    }
+    for (const [k, v] of Object.entries(rawObj)) {
+        const cleanKey = String(k).trim().replace(/\[\]$/, '');
+        if (!cleanKey) continue;
+        if (v !== undefined && v !== null && typeof v === 'object' && !Array.isArray(v)) {
+            // Non-scalar nested object (e.g. {"key": {"x": 1}}) -> mark invalid scalar
+            normalized[cleanKey] = '';
+        } else {
+            normalized[cleanKey] = coerceScalarString(v);
+        }
+    }
+    return normalized;
+}
+
+/**
+ * Parse request parameters from query and body (JSON, urlencoded, multipart) (F-04, F-05, F-12).
+ * Returns `{ params, parseError, isJsonClient }`.
+ */
+function parseRequestParams(req) {
+    const contentType = String(req.headers?.['content-type'] || '').toLowerCase();
+    const acceptHeader = String(req.headers?.['accept'] || '').toLowerCase();
+    const isJsonContent = contentType.includes('application/json');
+    const isMultipart = contentType.includes('multipart/form-data');
+    const isJsonClient = isJsonContent || acceptHeader.includes('application/json');
+
+    const queryParams = normalizeParamBag(req.query || {});
+    let bodyParams = {};
+
+    const rawBody = req.body;
+
+    if (isJsonContent) {
+        if (rawBody === undefined || rawBody === null || rawBody === '') {
+            if (req.method === 'POST') {
+                return { params: {}, parseError: 'Invalid JSON body', isJsonClient: true };
+            }
+        } else if (typeof rawBody === 'string' || Buffer.isBuffer(rawBody)) {
+            const text = Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody;
+            try {
+                const parsed = JSON.parse(text);
+                if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+                    return { params: {}, parseError: 'JSON body must be a JSON object', isJsonClient: true };
+                }
+                // Reject nested objects on required scalar fields
+                for (const [k, v] of Object.entries(parsed)) {
+                    if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+                        return { params: {}, parseError: `Invalid non-scalar parameter: ${k}`, isJsonClient: true };
+                    }
+                }
+                bodyParams = normalizeParamBag(parsed);
+            } catch {
+                return { params: {}, parseError: 'Malformed JSON in request body', isJsonClient: true };
+            }
+        } else if (typeof rawBody === 'object') {
+            if (Array.isArray(rawBody)) {
+                return { params: {}, parseError: 'JSON body must be a JSON object', isJsonClient: true };
+            }
+            for (const [k, v] of Object.entries(rawBody)) {
+                if (v !== null && typeof v === 'object' && !Array.isArray(v)) {
+                    return { params: {}, parseError: `Invalid non-scalar parameter: ${k}`, isJsonClient: true };
+                }
+            }
+            bodyParams = normalizeParamBag(rawBody);
+        }
+    } else if (isMultipart) {
+        if (typeof rawBody === 'string' || Buffer.isBuffer(rawBody)) {
+            bodyParams = normalizeParamBag(parseMultipartFormData(rawBody, req.headers?.['content-type']));
+        } else if (rawBody && typeof rawBody === 'object' && !Array.isArray(rawBody)) {
+            bodyParams = normalizeParamBag(rawBody);
+        }
+    } else if (rawBody !== undefined && rawBody !== null) {
+        if (typeof rawBody === 'string' || Buffer.isBuffer(rawBody)) {
+            const text = (Buffer.isBuffer(rawBody) ? rawBody.toString('utf8') : rawBody).trim();
+            if (text.startsWith('{') || text.startsWith('[')) {
+                try {
+                    const parsed = JSON.parse(text);
+                    if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+                        bodyParams = normalizeParamBag(parsed);
+                    }
+                } catch {
+                    bodyParams = parseFormUrlEncodedPreservingLink(text);
+                }
+            } else {
+                bodyParams = parseFormUrlEncodedPreservingLink(text);
+            }
+        } else if (typeof rawBody === 'object' && !Array.isArray(rawBody)) {
+            bodyParams = normalizeParamBag(rawBody);
+        }
+    }
+
+    return {
+        params: {
+            ...queryParams,
+            ...bodyParams
+        },
+        parseError: null,
+        isJsonClient
     };
 }
 
 /**
- * Authenticate user via API key (`key` parameter).
+ * Authenticate user via API key (`key` parameter) with instant revocation check (F-03).
  */
 async function authenticateApiKey(rawKey, supabase) {
-    if (!rawKey || typeof rawKey !== 'string' || rawKey.trim().length < 16) {
+    const keyStr = coerceScalarString(rawKey).trim();
+    // Standard keys are 48 hex chars (or testkey_ in test suites); reject short/malformed keys
+    if (!keyStr || keyStr.length < 16 || keyStr.length > 128) {
         return { error: 'Invalid API key' };
     }
-    const cleanKey = rawKey.trim();
-    const cacheKey = `smm:apikey:${cleanKey}`;
 
+    // Check explicit revocation marker first (set on key rotation)
+    const revokedFlag = await getCached(`smm:revoked_apikey:${keyStr}`);
+    if (revokedFlag) {
+        return { error: 'Invalid API key' };
+    }
+
+    const cacheKey = `smm:apikey:${keyStr}`;
     let cachedUser = await getCached(cacheKey);
+
+    if (cachedUser) {
+        // Verify against the user's active key pointer in Redis if present
+        const activeKey = await getCached(`smm:user:${cachedUser.id}:active_apikey`);
+        if (activeKey && activeKey !== keyStr) {
+            return { error: 'Invalid API key' };
+        }
+    }
+
     if (!cachedUser) {
         const { data: profile, error } = await supabase
             .from('profiles')
             .select('id, email, name, role, balance, api_key')
-            .eq('api_key', cleanKey)
+            .eq('api_key', keyStr)
             .maybeSingle();
 
-        if (error || !profile) {
+        // Case-sensitive exact comparison
+        if (error || !profile || profile.api_key !== keyStr) {
             return { error: 'Invalid API key' };
         }
 
@@ -156,9 +474,13 @@ async function authenticateApiKey(rawKey, supabase) {
             id: profile.id,
             email: profile.email,
             name: profile.name,
-            role: profile.role || 'user'
+            role: profile.role || 'user',
+            api_key: profile.api_key
         };
-        await setCached(cacheKey, cachedUser, 300);
+        await Promise.all([
+            setCached(cacheKey, cachedUser, 15),
+            setCached(`smm:user:${profile.id}:active_apikey`, keyStr, 300)
+        ]).catch(() => {});
     }
 
     // Check if user is banned
@@ -171,7 +493,7 @@ async function authenticateApiKey(rawKey, supabase) {
             .eq('user_id', cachedUser.id)
             .maybeSingle();
         isBanned = bannedEntry ? 'true' : 'false';
-        await setCached(banCacheKey, isBanned, 900);
+        await setCached(banCacheKey, isBanned, 300);
     }
 
     if (isBanned === true || isBanned === 'true') {
@@ -179,6 +501,89 @@ async function authenticateApiKey(rawKey, supabase) {
     }
 
     return { user: cachedUser };
+}
+
+/**
+ * Strip NUL bytes, C0 control characters, and script tags from user text inputs (F-08, N-01).
+ */
+function sanitizeTextInput(rawText, allowNewlines = true) {
+    if (rawText === undefined || rawText === null) return '';
+    let s = coerceScalarString(rawText);
+    // Remove NUL and C0 control chars (preserve \r and \n only when allowNewlines is true)
+    if (allowNewlines) {
+        s = s.replace(/[\x00-\x08\x0B\x0C\x0E-\x1F\x7F]/g, '');
+    } else {
+        s = s.replace(/[\x00-\x1F\x7F]/g, '');
+    }
+    // Strip <script> tags and angle brackets to prevent stored XSS in admin/user dashboards
+    s = s.replace(/<\s*\/?\s*script[^>]*>/gi, '');
+    return s.trim();
+}
+
+/**
+ * Validate and sanitize `link` parameter (F-05, F-08, N-01).
+ * Rejects NUL bytes, C0 control characters, angle brackets/script payloads, and links > 1000 chars.
+ * Preserves single quotes (`'`) in URL path segments so distinct links do not collide.
+ */
+function validateAndCleanApiLink(rawLink) {
+    if (rawLink === undefined || rawLink === null) {
+        return { valid: false, error: 'Missing required parameter: link' };
+    }
+    const str = coerceScalarString(rawLink).trim();
+    if (!str) {
+        return { valid: false, error: 'Missing required parameter: link' };
+    }
+    if (str.length > 1000) {
+        return { valid: false, error: 'Bad link' };
+    }
+    // Reject NUL bytes, C0 control characters, HTML angle brackets, or `(null)`
+    if (/[\x00-\x1F\x7F<>"]/.test(str) || /%00/i.test(str) || str.includes('(null)')) {
+        return { valid: false, error: 'Bad link' };
+    }
+
+    // Preserve single quotes inside URLs (do not split on `'`), while stripping whitespace
+    let cleaned = str.split(/\s+/)[0];
+    if (!/^https?:\/\//i.test(cleaned)) {
+        cleaned = `https://${cleaned}`;
+    }
+
+    try {
+        const parsed = new URL(cleaned);
+        if (!['http:', 'https:'].includes(parsed.protocol) || !parsed.hostname || !parsed.hostname.includes('.')) {
+            return { valid: false, error: 'Bad link' };
+        }
+    } catch {
+        // Fallback to cleanUrl if standard URL constructor fails
+        const fallback = cleanUrl(str);
+        if (!fallback) {
+            return { valid: false, error: 'Bad link' };
+        }
+        cleaned = fallback;
+    }
+
+    return { valid: true, link: cleaned };
+}
+
+/**
+ * Strictly parse a positive integer parameter, rejecting decimals (`1000.9`, `5.5`),
+ * scientific notation (`1e2`), signs, or non-digits (F-09).
+ */
+function parseStrictPositiveInt(rawVal) {
+    if (rawVal === undefined || rawVal === null) return null;
+    const str = coerceScalarString(rawVal).replace(/,/g, '').trim();
+    if (!/^\d+$/.test(str)) return null;
+    const num = Number(str);
+    if (!Number.isSafeInteger(num) || num <= 0) return null;
+    return num;
+}
+
+function parseStrictNonNegativeInt(rawVal) {
+    if (rawVal === undefined || rawVal === null) return null;
+    const str = coerceScalarString(rawVal).replace(/,/g, '').trim();
+    if (!/^\d+$/.test(str)) return null;
+    const num = Number(str);
+    if (!Number.isSafeInteger(num) || num < 0) return null;
+    return num;
 }
 
 /**
@@ -242,9 +647,6 @@ export function resolveServiceApiType(item, isPackage = false) {
     return 'Default';
 }
 
-/**
- * Format category label cleanly for `action=services`.
- */
 function formatCategoryName(item) {
     if (item.category && String(item.category).trim()) {
         return String(item.category).trim();
@@ -258,9 +660,6 @@ function formatCategoryName(item) {
     return `${platform} - ${serviceType}`;
 }
 
-/**
- * Format rate string cleanly without trailing zeros unless needed (e.g. "0.90", "8", "12.50").
- */
 function formatRateString(num) {
     const val = Number(num || 0);
     if (!Number.isFinite(val)) return '0.00';
@@ -273,9 +672,6 @@ function formatRateString(num) {
     return fixed4;
 }
 
-/**
- * Map internal DB order status to standard SMM v2 status string.
- */
 function formatSmmStatus(rawStatus) {
     const s = String(rawStatus || 'pending').toLowerCase().trim();
     switch (s) {
@@ -303,20 +699,14 @@ function formatSmmStatus(rawStatus) {
     }
 }
 
-/**
- * Count non-empty lines separated by \r\n or \n.
- */
 function countListLines(rawText) {
     if (!rawText) return 0;
-    const lines = Array.isArray(rawText)
-        ? rawText
-        : String(rawText).split(/\r?\n/);
+    const sanitized = sanitizeTextInput(rawText, true);
+    if (!sanitized) return 0;
+    const lines = sanitized.split(/\r?\n/);
     return lines.map(l => String(l).trim()).filter(Boolean).length;
 }
 
-/**
- * Resolve upstream provider for a service or package.
- */
 function resolveItemProvider(item, activeDynamicProviders = []) {
     if (!item) return { provider: null, provider_service_id: null };
 
@@ -357,9 +747,6 @@ function resolveItemProvider(item, activeDynamicProviders = []) {
     return { provider: null, provider_service_id: null };
 }
 
-/**
- * Extract the primary upstream provider and provider_order_id from an order row.
- */
 function resolveOrderUpstreamTarget(order) {
     if (!order) return null;
 
@@ -390,6 +777,8 @@ function resolveOrderUpstreamTarget(order) {
 
 /**
  * Fetch user orders by a list of raw IDs (supports integer api_order_id or UUID id).
+ * CRITICAL (F-01, F-02): Strictly scoped to `.eq('user_id', user.id)` for ALL callers,
+ * including admin-role API keys, so no API key can ever read, cancel, or refill another user's order.
  */
 async function fetchOrdersByFlexibleIds(supabase, user, rawIds) {
     const numericIds = [];
@@ -407,26 +796,37 @@ async function fetchOrdersByFlexibleIds(supabase, user, rawIds) {
         }
     }
 
-    const isAdmin = user.role === 'admin' || user.role === 'superadmin';
     const orderCols = 'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status, start_count, remains, refund_status, reconciliation_log, component_provider_order_ids, dynamic_provider, dynamic_order_id, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, last_status_check, created_at';
 
     const queries = [];
     if (numericIds.length > 0) {
-        let q1 = supabase.from('orders').select(orderCols).in('api_order_id', numericIds);
-        if (!isAdmin) q1 = q1.eq('user_id', user.id);
-        queries.push(q1);
+        queries.push(
+            supabase
+                .from('orders')
+                .select(orderCols)
+                .in('api_order_id', numericIds)
+                .eq('user_id', user.id)
+        );
     }
     if (uuidIds.length > 0) {
-        let q2 = supabase.from('orders').select(orderCols).in('id', uuidIds);
-        if (!isAdmin) q2 = q2.eq('user_id', user.id);
-        queries.push(q2);
+        queries.push(
+            supabase
+                .from('orders')
+                .select(orderCols)
+                .in('id', uuidIds)
+                .eq('user_id', user.id)
+        );
     }
+
+    if (queries.length === 0) return new Map();
 
     const results = await Promise.all(queries);
     const byRequestedId = new Map();
 
     for (const res of results) {
         for (const row of res.data || []) {
+            // Double-check ownership in application memory as defense-in-depth
+            if (row.user_id !== user.id) continue;
             if (row.api_order_id != null) {
                 byRequestedId.set(String(row.api_order_id), row);
             }
@@ -470,31 +870,39 @@ async function handleServicesAction(supabase, user) {
         const ratePerUnit = Number(s.rate || 0);
         const rateUnit = Number(s.rate_unit) || 1000;
         const normalizedRatePer1000 = (ratePerUnit * 1000) / rateUnit;
+        const resolvedType = resolveServiceApiType(s, false);
 
         responseList.push({
             service: Number(s.api_service_id),
             name: s.name,
-            type: resolveServiceApiType(s, false),
+            type: resolvedType,
             category: formatCategoryName(s),
             rate: formatRateString(normalizedRatePer1000),
             min: String(s.min_quantity || 10),
             max: String(s.max_quantity || 10000),
             refill: s.refill_enabled !== false,
-            cancel: s.cancel_enabled !== false
+            cancel: s.cancel_enabled !== false,
+            ...(resolvedType === 'Custom Comments' || resolvedType === 'Custom Comments Package'
+                ? { requires_comments: true }
+                : {})
         });
     }
 
     for (const p of packagesRes.data || []) {
+        const resolvedType = resolveServiceApiType(p, true);
         responseList.push({
             service: Number(p.api_service_id),
             name: p.name,
-            type: resolveServiceApiType(p, true),
+            type: resolvedType,
             category: `${p.platform ? p.platform.charAt(0).toUpperCase() + p.platform.slice(1) : 'Special'} - Promotion Packages`,
             rate: formatRateString(p.price),
             min: String(p.quantity || 1),
             max: String(p.quantity || 1),
             refill: p.refill_enabled === true,
-            cancel: p.cancel_enabled !== false
+            cancel: p.cancel_enabled !== false,
+            ...(resolvedType === 'Custom Comments' || resolvedType === 'Custom Comments Package'
+                ? { requires_comments: true }
+                : {})
         });
     }
 
@@ -505,19 +913,22 @@ async function handleServicesAction(supabase, user) {
  * ACTION 2: add (Supports all 15 SMM Order Types)
  * ========================================================================= */
 async function handleAddOrderAction(req, supabase, user, params) {
-    const rawServiceId = params.service;
-    if (rawServiceId === undefined || rawServiceId === null || String(rawServiceId).trim() === '') {
-        return { error: 'Missing service ID' };
+    const rawServiceId = coerceScalarString(params.service).trim();
+    if (!rawServiceId) {
+        return { error: 'Incorrect service ID', httpStatus: 400 };
     }
 
-    const serviceKey = String(rawServiceId).trim();
-    const isNumericService = /^\d+$/.test(serviceKey);
+    const isNumericService = /^\d+$/.test(rawServiceId);
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
     let serviceRecord = null;
     let packageRecord = null;
 
     if (isNumericService) {
-        const numId = parseInt(serviceKey, 10);
+        const numId = Number(rawServiceId);
+        if (!Number.isSafeInteger(numId) || numId <= 0) {
+            return { error: 'Incorrect service ID', httpStatus: 400 };
+        }
         const { data: svc } = await supabase
             .from('services')
             .select('*')
@@ -536,40 +947,39 @@ async function handleAddOrderAction(req, supabase, user, params) {
                 .maybeSingle();
             if (pkg) packageRecord = pkg;
         }
-    } else {
-        const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-        if (uuidRegex.test(serviceKey)) {
-            const { data: svc } = await supabase
-                .from('services')
+    } else if (uuidRegex.test(rawServiceId)) {
+        const { data: svc } = await supabase
+            .from('services')
+            .select('*')
+            .eq('id', rawServiceId)
+            .eq('enabled', true)
+            .maybeSingle();
+        if (svc) {
+            serviceRecord = svc;
+        } else {
+            const { data: pkg } = await supabase
+                .from('promotion_packages')
                 .select('*')
-                .eq('id', serviceKey)
+                .eq('id', rawServiceId)
                 .eq('enabled', true)
                 .maybeSingle();
-            if (svc) {
-                serviceRecord = svc;
-            } else {
-                const { data: pkg } = await supabase
-                    .from('promotion_packages')
-                    .select('*')
-                    .eq('id', serviceKey)
-                    .eq('enabled', true)
-                    .maybeSingle();
-                if (pkg) packageRecord = pkg;
-            }
+            if (pkg) packageRecord = pkg;
         }
+    } else {
+        return { error: 'Incorrect service ID', httpStatus: 400 };
     }
 
     if (!serviceRecord && !packageRecord) {
-        return { error: 'Incorrect service ID' };
+        return { error: 'Incorrect service ID', httpStatus: 404 };
     }
 
     // Enforce seller_only role check on services
     if (serviceRecord) {
         if (user.role === 'seller' && !serviceRecord.seller_only) {
-            return { error: 'Incorrect service ID' };
+            return { error: 'Incorrect service ID', httpStatus: 404 };
         }
         if (user.role !== 'seller' && user.role !== 'admin' && user.role !== 'superadmin' && serviceRecord.seller_only) {
-            return { error: 'Incorrect service ID' };
+            return { error: 'Incorrect service ID', httpStatus: 404 };
         }
     }
 
@@ -594,61 +1004,66 @@ async function handleAddOrderAction(req, supabase, user, params) {
             effectiveType = 'Mentions Hashtag';
         } else if (params.usernames !== undefined && params.hashtags !== undefined) {
             effectiveType = 'Mentions with Hashtags';
-        } else if (params.usernames !== undefined && params.quantity === undefined) {
+        } else if (params.usernames !== undefined && (params.quantity === undefined || params.quantity === '')) {
             effectiveType = 'Mentions Custom List';
         } else if (params.usernames !== undefined) {
             effectiveType = 'Mentions';
         } else if (params.username !== undefined && params.link !== undefined) {
             effectiveType = 'Comment Likes';
-        } else if (params.comments !== undefined && params.quantity === undefined) {
+        } else if (params.comments !== undefined && (params.quantity === undefined || params.quantity === '')) {
             effectiveType = 'Custom Comments';
         }
     }
 
-    // Validate required parameters per order type
-    let rawLink = params.link !== undefined && params.link !== null ? String(params.link).trim() : '';
-    let quantity = params.quantity !== undefined && params.quantity !== null && String(params.quantity).trim() !== ''
-        ? parseInt(String(params.quantity).replace(/,/g, '').trim(), 10)
-        : null;
+    // Strict integer validation for quantity if supplied (F-09: reject decimals like 1000.9 or 5.5)
+    const hasQuantityParam = params.quantity !== undefined && params.quantity !== null && coerceScalarString(params.quantity).trim() !== '';
+    let quantity = null;
+    if (hasQuantityParam) {
+        quantity = parseStrictPositiveInt(params.quantity);
+        if (quantity === null) {
+            return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+        }
+    }
 
     const extraOrderParams = {};
+    let rawLink = params.link !== undefined && params.link !== null ? coerceScalarString(params.link).trim() : '';
 
     switch (effectiveType) {
         case 'Subscriptions': {
-            const username = params.username ? String(params.username).trim() : '';
-            if (!username) return { error: 'Missing required parameter: username' };
-            const minVal = parseInt(params.min, 10);
-            const maxVal = parseInt(params.max, 10);
-            if (isNaN(minVal) || minVal <= 0) return { error: 'Invalid or missing parameter: min' };
-            if (isNaN(maxVal) || maxVal < minVal) return { error: 'Invalid or missing parameter: max' };
-            if (params.delay === undefined || params.delay === null || String(params.delay).trim() === '') {
-                return { error: 'Missing required parameter: delay' };
+            const username = sanitizeTextInput(params.username, false);
+            if (!username) return { error: 'Missing required parameter: username', httpStatus: 400 };
+            const minVal = parseStrictPositiveInt(params.min);
+            const maxVal = parseStrictPositiveInt(params.max);
+            if (minVal === null) return { error: 'Invalid or missing parameter: min', httpStatus: 400 };
+            if (maxVal === null || maxVal < minVal) return { error: 'Invalid or missing parameter: max', httpStatus: 400 };
+            if (params.delay === undefined || params.delay === null || coerceScalarString(params.delay).trim() === '') {
+                return { error: 'Missing required parameter: delay', httpStatus: 400 };
             }
-            const delayVal = parseInt(params.delay, 10);
-            if (isNaN(delayVal) || !VALID_SUBSCRIPTION_DELAYS.has(delayVal)) {
-                return { error: 'Invalid delay value' };
+            const delayVal = parseStrictNonNegativeInt(params.delay);
+            if (delayVal === null || !VALID_SUBSCRIPTION_DELAYS.has(delayVal)) {
+                return { error: 'Invalid delay value', httpStatus: 400 };
             }
             extraOrderParams.username = username;
             extraOrderParams.min = minVal;
             extraOrderParams.max = maxVal;
             extraOrderParams.delay = delayVal;
-            if (params.posts !== undefined && String(params.posts).trim() !== '') {
-                const postsVal = parseInt(params.posts, 10);
-                if (isNaN(postsVal) || postsVal <= 0) return { error: 'Invalid parameter: posts' };
+            if (params.posts !== undefined && coerceScalarString(params.posts).trim() !== '') {
+                const postsVal = parseStrictPositiveInt(params.posts);
+                if (postsVal === null) return { error: 'Invalid parameter: posts', httpStatus: 400 };
                 extraOrderParams.posts = postsVal;
             }
-            if (params.old_posts !== undefined && String(params.old_posts).trim() !== '') {
-                const oldPostsVal = parseInt(params.old_posts, 10);
-                if (isNaN(oldPostsVal) || oldPostsVal < 0) return { error: 'Invalid parameter: old_posts' };
+            if (params.old_posts !== undefined && coerceScalarString(params.old_posts).trim() !== '') {
+                const oldPostsVal = parseStrictNonNegativeInt(params.old_posts);
+                if (oldPostsVal === null) return { error: 'Invalid parameter: old_posts', httpStatus: 400 };
                 extraOrderParams.old_posts = oldPostsVal;
             }
-            if (params.expiry !== undefined && String(params.expiry).trim() !== '') {
-                extraOrderParams.expiry = String(params.expiry).trim();
+            if (params.expiry !== undefined && coerceScalarString(params.expiry).trim() !== '') {
+                extraOrderParams.expiry = sanitizeTextInput(params.expiry, false);
             }
             if (!rawLink) {
                 rawLink = username.startsWith('http') ? username : `https://instagram.com/${username.replace(/^@/, '')}`;
             }
-            if (!quantity || isNaN(quantity)) {
+            if (!quantity) {
                 const totalPosts = (extraOrderParams.posts || 1) + (extraOrderParams.old_posts || 0);
                 quantity = maxVal * Math.max(1, totalPosts);
             }
@@ -656,218 +1071,254 @@ async function handleAddOrderAction(req, supabase, user, params) {
         }
 
         case 'Package': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            quantity = isPackage ? Number(packageRecord.quantity || 1) : Number(serviceRecord.min_quantity || 1);
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            const fixedPackageQty = isPackage
+                ? Number(packageRecord.quantity || 1)
+                : Number(serviceRecord.min_quantity || 1);
+            // F-09: Enforce published min == max bounds on Package services if caller passes quantity
+            if (hasQuantityParam && quantity !== fixedPackageQty) {
+                if (quantity < fixedPackageQty) {
+                    return { error: `Quantity must be at least ${fixedPackageQty}`, httpStatus: 400 };
+                }
+                return { error: `Quantity cannot exceed ${fixedPackageQty}`, httpStatus: 400 };
+            }
+            quantity = fixedPackageQty;
             break;
         }
 
         case 'Custom Comments Package': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!params.comments || countListLines(params.comments) === 0) {
-                return { error: 'Missing required parameter: comments' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            const cleanComments = sanitizeTextInput(params.comments, true);
+            if (!cleanComments || countListLines(cleanComments) === 0) {
+                return { error: 'Missing required parameter: comments', httpStatus: 400 };
             }
-            extraOrderParams.comments = String(params.comments).trim();
-            quantity = isPackage
-                ? Number(packageRecord.quantity || countListLines(params.comments))
-                : Number(serviceRecord.min_quantity || countListLines(params.comments));
+            extraOrderParams.comments = cleanComments;
+            const fixedPkgQty = isPackage
+                ? Number(packageRecord.quantity || countListLines(cleanComments))
+                : Number(serviceRecord.min_quantity || countListLines(cleanComments));
+            if (hasQuantityParam && quantity !== fixedPkgQty) {
+                if (quantity < fixedPkgQty) {
+                    return { error: `Quantity must be at least ${fixedPkgQty}`, httpStatus: 400 };
+                }
+                return { error: `Quantity cannot exceed ${fixedPkgQty}`, httpStatus: 400 };
+            }
+            quantity = fixedPkgQty;
             break;
         }
 
         case 'Custom Comments': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            const commentCount = countListLines(params.comments);
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            const cleanComments = sanitizeTextInput(params.comments, true);
+            const commentCount = countListLines(cleanComments);
             if (commentCount === 0) {
-                return { error: 'Missing required parameter: comments' };
+                return { error: 'Missing required parameter: comments', httpStatus: 400 };
             }
-            extraOrderParams.comments = String(params.comments).trim();
-            if (!quantity || isNaN(quantity)) {
+            extraOrderParams.comments = cleanComments;
+            if (!quantity) {
                 quantity = commentCount;
             }
             break;
         }
 
         case 'Mentions Custom List': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            const usernamesCount = countListLines(params.usernames);
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            const cleanUsernames = sanitizeTextInput(params.usernames, true);
+            const usernamesCount = countListLines(cleanUsernames);
             if (usernamesCount === 0) {
-                return { error: 'Missing required parameter: usernames' };
+                return { error: 'Missing required parameter: usernames', httpStatus: 400 };
             }
-            extraOrderParams.usernames = String(params.usernames).trim();
-            if (!quantity || isNaN(quantity)) {
+            extraOrderParams.usernames = cleanUsernames;
+            if (!quantity) {
                 quantity = usernamesCount;
             }
             break;
         }
 
         case 'Mentions': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (!params.usernames || countListLines(params.usernames) === 0) {
-                return { error: 'Missing required parameter: usernames' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            const cleanUsernames = sanitizeTextInput(params.usernames, true);
+            if (countListLines(cleanUsernames) === 0) {
+                return { error: 'Missing required parameter: usernames', httpStatus: 400 };
             }
-            extraOrderParams.usernames = String(params.usernames).trim();
+            extraOrderParams.usernames = cleanUsernames;
             break;
         }
 
         case 'Mentions with Hashtags': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (!params.usernames || countListLines(params.usernames) === 0) {
-                return { error: 'Missing required parameter: usernames' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            const cleanUsernames = sanitizeTextInput(params.usernames, true);
+            const cleanHashtags = sanitizeTextInput(params.hashtags, true);
+            if (countListLines(cleanUsernames) === 0) {
+                return { error: 'Missing required parameter: usernames', httpStatus: 400 };
             }
-            if (!params.hashtags || countListLines(params.hashtags) === 0) {
-                return { error: 'Missing required parameter: hashtags' };
+            if (countListLines(cleanHashtags) === 0) {
+                return { error: 'Missing required parameter: hashtags', httpStatus: 400 };
             }
-            extraOrderParams.usernames = String(params.usernames).trim();
-            extraOrderParams.hashtags = String(params.hashtags).trim();
+            extraOrderParams.usernames = cleanUsernames;
+            extraOrderParams.hashtags = cleanHashtags;
             break;
         }
 
         case 'Mentions Hashtag': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (!params.hashtag || String(params.hashtag).trim() === '') {
-                return { error: 'Missing required parameter: hashtag' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            const cleanHashtag = sanitizeTextInput(params.hashtag, false);
+            if (!cleanHashtag) {
+                return { error: 'Missing required parameter: hashtag', httpStatus: 400 };
             }
-            extraOrderParams.hashtag = String(params.hashtag).trim();
+            extraOrderParams.hashtag = cleanHashtag;
             break;
         }
 
         case 'Mentions User Followers': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (!params.username || String(params.username).trim() === '') {
-                return { error: 'Missing required parameter: username' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            const cleanUsername = sanitizeTextInput(params.username, false);
+            if (!cleanUsername) {
+                return { error: 'Missing required parameter: username', httpStatus: 400 };
             }
-            extraOrderParams.username = String(params.username).trim();
+            extraOrderParams.username = cleanUsername;
             break;
         }
 
         case 'Mentions Media Likers': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (!params.media || String(params.media).trim() === '') {
-                return { error: 'Missing required parameter: media' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            const cleanMedia = sanitizeTextInput(params.media, false);
+            if (!cleanMedia) {
+                return { error: 'Missing required parameter: media', httpStatus: 400 };
             }
-            extraOrderParams.media = String(params.media).trim();
+            extraOrderParams.media = cleanMedia;
             break;
         }
 
         case 'Comment Likes': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (!params.username || String(params.username).trim() === '') {
-                return { error: 'Missing required parameter: username' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            const cleanUsername = sanitizeTextInput(params.username, false);
+            if (!cleanUsername) {
+                return { error: 'Missing required parameter: username', httpStatus: 400 };
             }
-            extraOrderParams.username = String(params.username).trim();
+            extraOrderParams.username = cleanUsername;
             break;
         }
 
         case 'Poll': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (params.answer_number === undefined || params.answer_number === null || String(params.answer_number).trim() === '') {
-                return { error: 'Missing required parameter: answer_number' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            const cleanAnswer = sanitizeTextInput(params.answer_number, false);
+            if (!cleanAnswer) {
+                return { error: 'Missing required parameter: answer_number', httpStatus: 400 };
             }
-            extraOrderParams.answer_number = String(params.answer_number).trim();
+            extraOrderParams.answer_number = cleanAnswer;
             break;
         }
 
         case 'Invites from Groups': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (!params.groups || countListLines(params.groups) === 0) {
-                return { error: 'Missing required parameter: groups' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            const cleanGroups = sanitizeTextInput(params.groups, true);
+            if (countListLines(cleanGroups) === 0) {
+                return { error: 'Missing required parameter: groups', httpStatus: 400 };
             }
-            extraOrderParams.groups = String(params.groups).trim();
+            extraOrderParams.groups = cleanGroups;
             break;
         }
 
         case 'Web Traffic': {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (!params.country || String(params.country).trim() === '') {
-                return { error: 'Missing required parameter: country' };
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            const cleanCountry = sanitizeTextInput(params.country, false);
+            if (!cleanCountry) {
+                return { error: 'Missing required parameter: country', httpStatus: 400 };
             }
-            const deviceVal = parseInt(params.device, 10);
-            if (isNaN(deviceVal) || deviceVal < 1 || deviceVal > 5) {
-                return { error: 'Invalid or missing parameter: device (must be 1..5)' };
+            const deviceVal = parseStrictPositiveInt(params.device);
+            if (deviceVal === null || deviceVal < 1 || deviceVal > 5) {
+                return { error: 'Invalid or missing parameter: device (must be 1..5)', httpStatus: 400 };
             }
-            const trafficType = parseInt(params.type_of_traffic, 10);
-            if (isNaN(trafficType) || trafficType < 1 || trafficType > 3) {
-                return { error: 'Invalid or missing parameter: type_of_traffic (must be 1..3)' };
+            const trafficType = parseStrictPositiveInt(params.type_of_traffic);
+            if (trafficType === null || trafficType < 1 || trafficType > 3) {
+                return { error: 'Invalid or missing parameter: type_of_traffic (must be 1..3)', httpStatus: 400 };
             }
-            if (trafficType === 1 && (!params.google_keyword || String(params.google_keyword).trim() === '')) {
-                return { error: 'Missing required parameter: google_keyword (required when type_of_traffic = 1)' };
+            const cleanKeyword = sanitizeTextInput(params.google_keyword, false);
+            const cleanReferrer = sanitizeTextInput(params.referring_url, false);
+            if (trafficType === 1 && !cleanKeyword) {
+                return { error: 'Missing required parameter: google_keyword (required when type_of_traffic = 1)', httpStatus: 400 };
             }
-            if (trafficType === 2 && (!params.referring_url || String(params.referring_url).trim() === '')) {
-                return { error: 'Missing required parameter: referring_url (required when type_of_traffic = 2)' };
+            if (trafficType === 2 && !cleanReferrer) {
+                return { error: 'Missing required parameter: referring_url (required when type_of_traffic = 2)', httpStatus: 400 };
             }
-            extraOrderParams.country = String(params.country).trim();
+            extraOrderParams.country = cleanCountry;
             extraOrderParams.device = deviceVal;
             extraOrderParams.type_of_traffic = trafficType;
-            if (params.google_keyword) extraOrderParams.google_keyword = String(params.google_keyword).trim();
-            if (params.referring_url) extraOrderParams.referring_url = String(params.referring_url).trim();
+            if (cleanKeyword) extraOrderParams.google_keyword = cleanKeyword;
+            if (cleanReferrer) extraOrderParams.referring_url = cleanReferrer;
             break;
         }
 
         case 'Default':
         default: {
-            if (!rawLink) return { error: 'Missing required parameter: link' };
-            if (!quantity || isNaN(quantity) || quantity <= 0) return { error: 'Missing or invalid parameter: quantity' };
-            if (params.comments) extraOrderParams.comments = String(params.comments).trim();
+            if (!rawLink) return { error: 'Missing required parameter: link', httpStatus: 400 };
+            if (!quantity) return { error: 'Missing or invalid parameter: quantity', httpStatus: 400 };
+            if (params.comments) {
+                const cleanComments = sanitizeTextInput(params.comments, true);
+                if (cleanComments) extraOrderParams.comments = cleanComments;
+            }
             break;
         }
     }
 
-    // Optional drip-feed runs & interval (for Default and Web Traffic)
+    // Optional drip-feed runs & interval (strictly validated as integers)
     let runs = null;
     let interval = null;
-    if (params.runs !== undefined && params.runs !== null && String(params.runs).trim() !== '') {
-        runs = parseInt(params.runs, 10);
-        if (isNaN(runs) || runs <= 0) return { error: 'Invalid parameter: runs' };
+    if (params.runs !== undefined && params.runs !== null && coerceScalarString(params.runs).trim() !== '') {
+        runs = parseStrictPositiveInt(params.runs);
+        if (runs === null) return { error: 'Invalid parameter: runs', httpStatus: 400 };
         extraOrderParams.runs = runs;
     }
-    if (params.interval !== undefined && params.interval !== null && String(params.interval).trim() !== '') {
-        interval = parseInt(params.interval, 10);
-        if (isNaN(interval) || interval < 0) return { error: 'Invalid parameter: interval' };
+    if (params.interval !== undefined && params.interval !== null && coerceScalarString(params.interval).trim() !== '') {
+        interval = parseStrictNonNegativeInt(params.interval);
+        if (interval === null) return { error: 'Invalid parameter: interval', httpStatus: 400 };
         extraOrderParams.interval = interval;
     }
 
-    // Clean and validate URL (unless Subscriptions where username was converted)
-    if (rawLink.includes('(null)')) {
-        return { error: 'Corrupted link provided' };
+    // Validate and sanitize link (F-05, F-08, N-01)
+    const linkCheck = validateAndCleanApiLink(rawLink);
+    if (!linkCheck.valid) {
+        return { error: linkCheck.error, httpStatus: 400 };
     }
-    const cleanedLink = cleanUrl(rawLink) || rawLink;
-    if (!cleanedLink) {
-        return { error: 'Invalid link format' };
-    }
+    const cleanedLink = linkCheck.link;
 
     const serviceUrlType = item.url_type || null;
     if (effectiveType !== 'Subscriptions' && serviceUrlType) {
         const urlValidation = validateUrlForService(cleanedLink, serviceUrlType);
         if (!urlValidation.valid) {
-            return { error: urlValidation.message };
+            return { error: urlValidation.message, httpStatus: 400 };
         }
     }
 
-    // Validate min/max quantity for non-Package services
-    const effectiveQuantity = runs && runs > 1 ? quantity * runs : quantity;
-    if (serviceRecord && effectiveType !== 'Package' && effectiveType !== 'Custom Comments Package' && effectiveType !== 'Subscriptions') {
-        const minQty = Number(serviceRecord.min_quantity || 0);
-        const maxQty = Number(serviceRecord.max_quantity || 0);
+    // Validate min/max quantity across all services (F-09)
+    const minQty = isPackage ? Number(packageRecord.quantity || 1) : Number(serviceRecord.min_quantity || 0);
+    const maxQty = isPackage ? Number(packageRecord.quantity || 1) : Number(serviceRecord.max_quantity || 0);
+
+    if (effectiveType !== 'Subscriptions') {
         if (minQty > 0 && quantity < minQty) {
-            return { error: `Quantity must be at least ${minQty}` };
+            return { error: `Quantity must be at least ${minQty}`, httpStatus: 400 };
         }
         if (maxQty > 0 && quantity > maxQty) {
-            return { error: `Quantity cannot exceed ${maxQty}` };
+            return { error: `Quantity cannot exceed ${maxQty}`, httpStatus: 400 };
         }
     }
+
+    const effectiveQuantity = runs && runs > 1 ? quantity * runs : quantity;
 
     // Calculate authoritative cost in GHS
     let calculatedTotalCost = 0;
     if (isPackage) {
-        calculatedTotalCost = Math.round(Number(packageRecord.price) * 100) / 100;
+        const basePkgPrice = Number(packageRecord.price);
+        calculatedTotalCost = Math.round(basePkgPrice * (runs && runs > 1 ? runs : 1) * 100) / 100;
     } else {
         const ratePerUnit = Number(serviceRecord.rate);
         const rateUnit = Number(serviceRecord.rate_unit) || 1000;
@@ -875,21 +1326,13 @@ async function handleAddOrderAction(req, supabase, user, params) {
     }
 
     if (isNaN(calculatedTotalCost) || calculatedTotalCost <= 0) {
-        return { error: 'Invalid calculated cost for service' };
+        return { error: 'Invalid calculated cost for service', httpStatus: 400 };
     }
 
-    // Rate limit check (max 30 API orders/min per user)
-    if (redis) {
-        try {
-            const rateKey = `smm:ratelimit:apiv2:orders:${user.id}`;
-            const count = await redis.incr(rateKey);
-            if (count === 1) await redis.expire(rateKey, 60);
-            if (count > 30) {
-                return { error: 'Too many requests. Please slow down.' };
-            }
-        } catch {
-            // Proceed if Redis unavailable
-        }
+    // Rate limit check for order placement (max 30 API orders/min per user)
+    const orderRl = await consumeRateLimit(`smm:ratelimit:apiv2:orders:${user.id}`, ORDER_RATE_LIMIT_PER_MIN, 60);
+    if (!orderRl.allowed) {
+        return { error: 'Too many requests. Please slow down.', httpStatus: 429, rateLimit: orderRl };
     }
 
     const hashData = `apiv2-${user.id}-${item.id}-${cleanedLink}-${effectiveQuantity}-${Math.floor(Date.now() / 15000)}`;
@@ -907,8 +1350,15 @@ async function handleAddOrderAction(req, supabase, user, params) {
     });
 
     if (rpcError || !rpcResult?.success) {
+        const rawErrMsg = rpcError?.message || rpcResult?.message || 'Failed to place order';
+        // Never leak raw PostgreSQL driver errors
+        const safeErrMsg = /unicode|syntax error|postgres|violates|relation/i.test(rawErrMsg)
+            ? 'Bad link'
+            : rawErrMsg;
+        const isConflict = /insufficient balance|duplicate order|active order/i.test(safeErrMsg);
         return {
-            error: rpcError?.message || rpcResult?.message || 'Failed to place order'
+            error: safeErrMsg,
+            httpStatus: isConflict ? 409 : 400
         };
     }
 
@@ -922,7 +1372,7 @@ async function handleAddOrderAction(req, supabase, user, params) {
     const serviceItemName = item.name || 'SMM Service';
     const commentsValue = extraOrderParams.comments || null;
 
-    // Persist API order metadata (service_name, runs, interval, comments, api_order_params)
+    // Persist API order metadata
     await supabase.from('orders').update({
         service_name: serviceItemName,
         comments: commentsValue,
@@ -933,7 +1383,7 @@ async function handleAddOrderAction(req, supabase, user, params) {
             order_type: effectiveType,
             ...extraOrderParams
         }
-    }).eq('id', order_id);
+    }).eq('id', order_id).eq('user_id', user.id);
 
     // Record transaction for the order
     try {
@@ -975,7 +1425,7 @@ async function handleAddOrderAction(req, supabase, user, params) {
             submitted_at: new Date().toISOString(),
             comments: pcAction,
             last_status_check: new Date().toISOString()
-        }).eq('id', order_id);
+        }).eq('id', order_id).eq('user_id', user.id);
 
         try {
             await dispatchMotionOrder({
@@ -1004,7 +1454,7 @@ async function handleAddOrderAction(req, supabase, user, params) {
             status: 'processing',
             submitted_at: new Date().toISOString(),
             last_status_check: new Date().toISOString()
-        }).eq('id', order_id);
+        }).eq('id', order_id).eq('user_id', user.id);
 
         try {
             await broadcastCommentOrder({
@@ -1063,7 +1513,7 @@ async function handleAddOrderAction(req, supabase, user, params) {
         await supabase.from('orders').update({
             status: 'processing',
             submitted_at: new Date().toISOString()
-        }).eq('id', order_id);
+        }).eq('id', order_id).eq('user_id', user.id);
 
         const componentResults = [];
         let someSuccess = false;
@@ -1143,7 +1593,7 @@ async function handleAddOrderAction(req, supabase, user, params) {
                 error: lastError,
                 details: lastErrorDetails
             };
-            await supabase.from('orders').update(updateData).eq('id', order_id);
+            await supabase.from('orders').update(updateData).eq('id', order_id).eq('user_id', user.id);
 
             // Auto-refund failed upstream placement
             await supabase.rpc('process_automatic_refund', {
@@ -1159,7 +1609,10 @@ async function handleAddOrderAction(req, supabase, user, params) {
                 })
             });
 
-            return { error: lastError || 'Failed to place order with upstream provider' };
+            return {
+                error: lastError || 'Failed to place order with upstream provider',
+                httpStatus: 400
+            };
         }
 
         const failedComponents = componentResults.filter(r => r.status === 'failed');
@@ -1180,7 +1633,7 @@ async function handleAddOrderAction(req, supabase, user, params) {
             updateData.status = 'processing';
         }
 
-        await supabase.from('orders').update(updateData).eq('id', order_id);
+        await supabase.from('orders').update(updateData).eq('id', order_id).eq('user_id', user.id);
     }
 
     await logUserAction({
@@ -1316,7 +1769,7 @@ async function syncOrderLiveStatus(supabase, order) {
         order.status = mappedStatus;
     }
 
-    await supabase.from('orders').update(updateFields).eq('id', order.id);
+    await supabase.from('orders').update(updateFields).eq('id', order.id).eq('user_id', order.user_id);
     return order;
 }
 
@@ -1339,34 +1792,38 @@ function buildOrderStatusPayload(order) {
 }
 
 async function handleStatusAction(supabase, user, params) {
-    const hasBulkOrders = params.orders !== undefined && params.orders !== null && String(params.orders).trim() !== '';
-    const hasSingleOrder = params.order !== undefined && params.order !== null && String(params.order).trim() !== '';
+    const ordersParamStr = coerceScalarString(params.orders).trim();
+    const orderParamStr = coerceScalarString(params.order).trim();
+    const hasBulkOrders = ordersParamStr !== '';
+    const hasSingleOrder = orderParamStr !== '';
 
     if (!hasBulkOrders && !hasSingleOrder) {
-        return { error: 'Incorrect order ID' };
+        return { error: 'Incorrect order ID', httpStatus: 400 };
     }
 
     if (hasBulkOrders) {
-        const requestedIds = String(params.orders)
+        const allIds = ordersParamStr
             .split(',')
             .map(s => s.trim())
-            .filter(Boolean)
-            .slice(0, MAX_BULK_IDS);
+            .filter(Boolean);
 
-        if (requestedIds.length === 0) {
-            return { error: 'Incorrect order ID' };
+        if (allIds.length === 0) {
+            return { error: 'Incorrect order ID', httpStatus: 400 };
+        }
+        // F-06: Reject batch requests exceeding 100 IDs instead of silently truncating
+        if (allIds.length > MAX_BULK_IDS) {
+            return { error: `Maximum ${MAX_BULK_IDS} IDs allowed per request`, httpStatus: 400 };
         }
 
-        const ordersMap = await fetchOrdersByFlexibleIds(supabase, user, requestedIds);
+        const ordersMap = await fetchOrdersByFlexibleIds(supabase, user, allIds);
         const uniqueOrders = [...new Set(ordersMap.values())];
 
-        // Sync active orders in parallel (bounded)
         await Promise.all(uniqueOrders.slice(0, 25).map(o => syncOrderLiveStatus(supabase, o)));
 
         const responseObj = {};
-        for (const reqId of requestedIds) {
+        for (const reqId of allIds) {
             const ord = ordersMap.get(reqId);
-            if (!ord) {
+            if (!ord || ord.user_id !== user.id) {
                 responseObj[reqId] = { error: 'Incorrect order ID' };
             } else {
                 responseObj[reqId] = buildOrderStatusPayload(ord);
@@ -1376,12 +1833,11 @@ async function handleStatusAction(supabase, user, params) {
     }
 
     // Single order status
-    const reqId = String(params.order).trim();
-    const ordersMap = await fetchOrdersByFlexibleIds(supabase, user, [reqId]);
-    const order = ordersMap.get(reqId);
+    const ordersMap = await fetchOrdersByFlexibleIds(supabase, user, [orderParamStr]);
+    const order = ordersMap.get(orderParamStr);
 
-    if (!order) {
-        return { error: 'Incorrect order ID' };
+    if (!order || order.user_id !== user.id) {
+        return { error: 'Incorrect order ID', httpStatus: 404 };
     }
 
     const syncedOrder = await syncOrderLiveStatus(supabase, order);
@@ -1392,8 +1848,8 @@ async function handleStatusAction(supabase, user, params) {
  * ACTION 4: refill (Single `order` & Multiple `orders`)
  * ========================================================================= */
 async function processSingleOrderRefill(supabase, user, order) {
-    if (!order) {
-        return { error: 'Incorrect order ID' };
+    if (!order || order.user_id !== user.id) {
+        return { error: 'Incorrect order ID', httpStatus: 404 };
     }
 
     const target = resolveOrderUpstreamTarget(order);
@@ -1405,11 +1861,11 @@ async function processSingleOrderRefill(supabase, user, order) {
             const normalized = normalizeRefillCreateResponse(rawResp, [target.provider_order_id]);
             const outcome = normalized.get(String(target.provider_order_id));
             if (outcome?.error) {
-                return { error: outcome.error };
+                return { error: outcome.error, httpStatus: 409 };
             }
             providerRefillId = outcome?.refillId || null;
         } catch (err) {
-            return { error: err.message || 'Refill is not available for this order' };
+            return { error: err.message || 'Refill is not available for this order', httpStatus: 409 };
         }
     }
 
@@ -1418,7 +1874,7 @@ async function processSingleOrderRefill(supabase, user, order) {
         .insert({
             order_id: order.id,
             api_order_id: order.api_order_id || null,
-            user_id: order.user_id || user.id,
+            user_id: user.id,
             provider: target?.provider || null,
             provider_order_id: target?.provider_order_id || null,
             provider_refill_id: providerRefillId,
@@ -1428,26 +1884,34 @@ async function processSingleOrderRefill(supabase, user, order) {
         .single();
 
     if (insertError || !refillRow) {
-        return { error: 'Failed to create refill' };
+        return { error: 'Failed to create refill', httpStatus: 400 };
     }
 
     return { refillId: refillRow.id };
 }
 
 async function handleRefillAction(supabase, user, params) {
-    const hasBulkOrders = params.orders !== undefined && params.orders !== null && String(params.orders).trim() !== '';
-    const hasSingleOrder = params.order !== undefined && params.order !== null && String(params.order).trim() !== '';
+    const ordersParamStr = coerceScalarString(params.orders).trim();
+    const orderParamStr = coerceScalarString(params.order).trim();
+    const hasBulkOrders = ordersParamStr !== '';
+    const hasSingleOrder = orderParamStr !== '';
 
     if (!hasBulkOrders && !hasSingleOrder) {
-        return { error: 'Incorrect order ID' };
+        return { error: 'Incorrect order ID', httpStatus: 400 };
     }
 
     if (hasBulkOrders) {
-        const requestedIds = String(params.orders)
+        const requestedIds = ordersParamStr
             .split(',')
             .map(s => s.trim())
-            .filter(Boolean)
-            .slice(0, MAX_BULK_IDS);
+            .filter(Boolean);
+
+        if (requestedIds.length === 0) {
+            return { error: 'Incorrect order ID', httpStatus: 400 };
+        }
+        if (requestedIds.length > MAX_BULK_IDS) {
+            return { error: `Maximum ${MAX_BULK_IDS} IDs allowed per request`, httpStatus: 400 };
+        }
 
         const ordersMap = await fetchOrdersByFlexibleIds(supabase, user, requestedIds);
         const results = [];
@@ -1455,7 +1919,7 @@ async function handleRefillAction(supabase, user, params) {
         for (const reqId of requestedIds) {
             const parsedOrderKey = /^\d+$/.test(reqId) ? Number(reqId) : reqId;
             const order = ordersMap.get(reqId);
-            if (!order) {
+            if (!order || order.user_id !== user.id) {
                 results.push({ order: parsedOrderKey, refill: { error: 'Incorrect order ID' } });
                 continue;
             }
@@ -1470,16 +1934,15 @@ async function handleRefillAction(supabase, user, params) {
     }
 
     // Single order refill
-    const reqId = String(params.order).trim();
-    const ordersMap = await fetchOrdersByFlexibleIds(supabase, user, [reqId]);
-    const order = ordersMap.get(reqId);
-    if (!order) {
-        return { error: 'Incorrect order ID' };
+    const ordersMap = await fetchOrdersByFlexibleIds(supabase, user, [orderParamStr]);
+    const order = ordersMap.get(orderParamStr);
+    if (!order || order.user_id !== user.id) {
+        return { error: 'Incorrect order ID', httpStatus: 404 };
     }
 
     const outcome = await processSingleOrderRefill(supabase, user, order);
     if (outcome.error) {
-        return { error: outcome.error };
+        return { error: outcome.error, httpStatus: outcome.httpStatus || 400 };
     }
 
     return { refill: String(outcome.refillId) };
@@ -1503,7 +1966,8 @@ async function syncRefillStatusIfNeeded(supabase, refillRow) {
                 await supabase
                     .from('order_refills')
                     .update({ status: newStatus, updated_at: new Date().toISOString() })
-                    .eq('id', refillRow.id);
+                    .eq('id', refillRow.id)
+                    .eq('user_id', refillRow.user_id);
                 return newStatus;
             }
         } catch {
@@ -1515,32 +1979,41 @@ async function syncRefillStatusIfNeeded(supabase, refillRow) {
 }
 
 async function handleRefillStatusAction(supabase, user, params) {
-    const hasBulkRefills = params.refills !== undefined && params.refills !== null && String(params.refills).trim() !== '';
-    const hasSingleRefill = params.refill !== undefined && params.refill !== null && String(params.refill).trim() !== '';
+    const refillsParamStr = coerceScalarString(params.refills).trim();
+    const refillParamStr = coerceScalarString(params.refill).trim();
+    const hasBulkRefills = refillsParamStr !== '';
+    const hasSingleRefill = refillParamStr !== '';
 
     if (!hasBulkRefills && !hasSingleRefill) {
-        return { error: 'Refill not found' };
+        return { error: 'Refill not found', httpStatus: 400 };
     }
 
-    const isAdmin = user.role === 'admin' || user.role === 'superadmin';
-
     if (hasBulkRefills) {
-        const requestedIds = String(params.refills)
+        const requestedIds = refillsParamStr
             .split(',')
             .map(s => s.trim())
-            .filter(Boolean)
-            .slice(0, MAX_BULK_IDS);
+            .filter(Boolean);
+
+        if (requestedIds.length === 0) {
+            return { error: 'Refill not found', httpStatus: 400 };
+        }
+        if (requestedIds.length > MAX_BULK_IDS) {
+            return { error: `Maximum ${MAX_BULK_IDS} IDs allowed per request`, httpStatus: 400 };
+        }
 
         const numericIds = requestedIds.filter(id => /^\d+$/.test(id)).map(id => Number(id));
         let rows = [];
         if (numericIds.length > 0) {
-            let query = supabase.from('order_refills').select('*').in('id', numericIds);
-            if (!isAdmin) query = query.eq('user_id', user.id);
-            const { data } = await query;
+            // Strictly scoped to user.id (F-01 / F-02)
+            const { data } = await supabase
+                .from('order_refills')
+                .select('*')
+                .in('id', numericIds)
+                .eq('user_id', user.id);
             rows = data || [];
         }
 
-        const byId = new Map(rows.map(r => [String(r.id), r]));
+        const byId = new Map(rows.filter(r => r.user_id === user.id).map(r => [String(r.id), r]));
         const responseArr = [];
 
         for (const reqId of requestedIds) {
@@ -1557,18 +2030,20 @@ async function handleRefillStatusAction(supabase, user, params) {
         return responseArr;
     }
 
-    // Single refill status
-    const reqId = String(params.refill).trim();
-    if (!/^\d+$/.test(reqId)) {
-        return { error: 'Refill not found' };
+    // Single refill status (strictly scoped to user.id)
+    if (!/^\d+$/.test(refillParamStr)) {
+        return { error: 'Refill not found', httpStatus: 404 };
     }
 
-    let query = supabase.from('order_refills').select('*').eq('id', Number(reqId));
-    if (!isAdmin) query = query.eq('user_id', user.id);
-    const { data: row } = await query.maybeSingle();
+    const { data: row } = await supabase
+        .from('order_refills')
+        .select('*')
+        .eq('id', Number(refillParamStr))
+        .eq('user_id', user.id)
+        .maybeSingle();
 
-    if (!row) {
-        return { error: 'Refill not found' };
+    if (!row || row.user_id !== user.id) {
+        return { error: 'Refill not found', httpStatus: 404 };
     }
 
     const liveStatus = await syncRefillStatusIfNeeded(supabase, row);
@@ -1578,32 +2053,48 @@ async function handleRefillStatusAction(supabase, user, params) {
 /* ========================================================================= *
  * ACTION 6: cancel (`orders` or `order`, up to 100 IDs)
  * ========================================================================= */
+function sanitizeProviderCancelError(errMsg) {
+    const str = String(errMsg || '').trim();
+    if (!str || /^\d+$/.test(str)) {
+        return 'Cancel unavailable. Try again later.';
+    }
+    // Strip any 5+ digit numbers so upstream order/ticket IDs are never disclosed (F-11)
+    return str.replace(/\b\d{5,}\b/g, '').replace(/\s{2,}/g, ' ').trim() || 'Cancel unavailable. Try again later.';
+}
+
 async function handleCancelAction(supabase, user, params) {
-    const rawOrdersParam = params.orders !== undefined ? params.orders : params.order;
-    if (rawOrdersParam === undefined || rawOrdersParam === null || String(rawOrdersParam).trim() === '') {
-        return { error: 'Incorrect order ID' };
+    const rawOrdersParam = params.orders !== undefined && coerceScalarString(params.orders).trim() !== ''
+        ? params.orders
+        : params.order;
+    const ordersParamStr = coerceScalarString(rawOrdersParam).trim();
+
+    if (!ordersParamStr) {
+        return { error: 'Incorrect order ID', httpStatus: 400 };
     }
 
-    const requestedIds = String(rawOrdersParam)
+    const requestedIds = ordersParamStr
         .split(',')
         .map(s => s.trim())
-        .filter(Boolean)
-        .slice(0, MAX_BULK_IDS);
+        .filter(Boolean);
 
     if (requestedIds.length === 0) {
-        return { error: 'Incorrect order ID' };
+        return { error: 'Incorrect order ID', httpStatus: 400 };
+    }
+    // F-06: Reject batch requests exceeding 100 IDs
+    if (requestedIds.length > MAX_BULK_IDS) {
+        return { error: `Maximum ${MAX_BULK_IDS} IDs allowed per request`, httpStatus: 400 };
     }
 
     const ordersMap = await fetchOrdersByFlexibleIds(supabase, user, requestedIds);
     const cancellableStatuses = new Set(['pending', 'processing', 'in progress']);
 
-    // Group upstream cancel targets by provider
+    // Group upstream cancel targets by provider (only for owned orders)
     const providerGroups = new Map();
     const orderTargetMap = new Map();
 
     for (const reqId of requestedIds) {
         const order = ordersMap.get(reqId);
-        if (!order) continue;
+        if (!order || order.user_id !== user.id) continue;
         const st = String(order.status || '').toLowerCase().trim();
         if (!cancellableStatuses.has(st)) continue;
 
@@ -1625,11 +2116,26 @@ async function handleCancelAction(supabase, user, params) {
                 const payload = await cancelProviderOrders(provider, uniqueIds);
                 const normalized = normalizeCancelResponse(payload, uniqueIds);
                 for (const id of uniqueIds) {
-                    providerOutcomes.set(`${provider}:${id}`, normalized.get(String(id)) || { accepted: false, error: 'Cannot cancel order' });
+                    const rawOutcome = normalized.get(String(id));
+                    // F-11: If upstream returned a positive numeric reference inside `error` (e.g. "804042", "15911665"),
+                    // treat it as an accepted cancellation (`cancel: 1`) and never expose the upstream reference ID.
+                    if (rawOutcome && !rawOutcome.accepted && rawOutcome.error && /^[1-9]\d*$/.test(String(rawOutcome.error).trim())) {
+                        providerOutcomes.set(`${provider}:${id}`, { accepted: true, error: null });
+                    } else if (rawOutcome?.accepted) {
+                        providerOutcomes.set(`${provider}:${id}`, { accepted: true, error: null });
+                    } else {
+                        providerOutcomes.set(`${provider}:${id}`, {
+                            accepted: false,
+                            error: sanitizeProviderCancelError(rawOutcome?.error)
+                        });
+                    }
                 }
             } catch (err) {
                 for (const id of uniqueIds) {
-                    providerOutcomes.set(`${provider}:${id}`, { accepted: false, error: err.message || 'Provider cancel failed' });
+                    providerOutcomes.set(`${provider}:${id}`, {
+                        accepted: false,
+                        error: sanitizeProviderCancelError(err.message)
+                    });
                 }
             }
         })
@@ -1641,7 +2147,7 @@ async function handleCancelAction(supabase, user, params) {
         const parsedKey = /^\d+$/.test(reqId) ? Number(reqId) : reqId;
         const order = ordersMap.get(reqId);
 
-        if (!order) {
+        if (!order || order.user_id !== user.id) {
             responseList.push({ order: parsedKey, cancel: { error: 'Incorrect order ID' } });
             continue;
         }
@@ -1665,10 +2171,14 @@ async function handleCancelAction(supabase, user, params) {
                     p_provider_error: 'Cancelled via SMM v2 API before upstream submission'
                 });
             } else {
-                await supabase.from('orders').update({
-                    status: 'canceled',
-                    last_status_check: new Date().toISOString()
-                }).eq('id', order.id);
+                await supabase
+                    .from('orders')
+                    .update({
+                        status: 'canceled',
+                        last_status_check: new Date().toISOString()
+                    })
+                    .eq('id', order.id)
+                    .eq('user_id', user.id);
             }
             responseList.push({ order: parsedKey, cancel: 1 });
             continue;
@@ -1677,23 +2187,27 @@ async function handleCancelAction(supabase, user, params) {
         const outcome = providerOutcomes.get(`${target.provider}:${target.provider_order_id}`);
         if (outcome?.accepted) {
             const log = Array.isArray(order.reconciliation_log) ? order.reconciliation_log : [];
-            await supabase.from('orders').update({
-                reconciliation_log: [
-                    ...log,
-                    {
-                        action: 'cancel_requested',
-                        source: 'api_v2',
-                        timestamp: new Date().toISOString(),
-                        provider_orders: [{ provider: target.provider, id: target.provider_order_id }]
-                    }
-                ]
-            }).eq('id', order.id);
+            await supabase
+                .from('orders')
+                .update({
+                    reconciliation_log: [
+                        ...log,
+                        {
+                            action: 'cancel_requested',
+                            source: 'api_v2',
+                            timestamp: new Date().toISOString(),
+                            provider_orders: [{ provider: target.provider, id: target.provider_order_id }]
+                        }
+                    ]
+                })
+                .eq('id', order.id)
+                .eq('user_id', user.id);
 
             responseList.push({ order: parsedKey, cancel: 1 });
         } else {
             responseList.push({
                 order: parsedKey,
-                cancel: { error: outcome?.error || 'Order cannot be canceled' }
+                cancel: { error: sanitizeProviderCancelError(outcome?.error) }
             });
         }
     }
@@ -1712,7 +2226,7 @@ async function handleBalanceAction(supabase, user) {
         .maybeSingle();
 
     if (error || !profile) {
-        return { error: 'Unable to fetch balance' };
+        return { error: 'Unable to fetch balance', httpStatus: 500 };
     }
 
     return {
@@ -1721,72 +2235,151 @@ async function handleBalanceAction(supabase, user) {
     };
 }
 
+/**
+ * Send JSON response with ETag / If-None-Match (304) and HEAD support (F-07, F-13).
+ */
+function sendApiResponse(req, res, payload, statusCode = 200) {
+    res.setHeader('Content-Type', 'application/json; charset=utf-8');
+    res.setHeader('Cache-Control', 'private, no-cache, must-revalidate');
+
+    const bodyStr = JSON.stringify(payload);
+    const etagHash = crypto.createHash('sha1').update(bodyStr).digest('hex').slice(0, 20);
+    const etag = `W/"${etagHash}"`;
+    res.setHeader('ETag', etag);
+
+    const ifNoneMatch = req.headers?.['if-none-match'];
+    if (
+        statusCode === 200 &&
+        ifNoneMatch &&
+        typeof ifNoneMatch === 'string' &&
+        ifNoneMatch.split(',').map(s => s.trim()).includes(etag)
+    ) {
+        return res.status(304).end();
+    }
+
+    if (req.method === 'HEAD') {
+        return res.status(statusCode).end();
+    }
+
+    return res.status(statusCode).json(payload);
+}
+
 /* ========================================================================= *
  * MAIN HANDLER
  * ========================================================================= */
 export default async function handler(req, res) {
-    // Public API CORS headers (supports server-to-server & browser clients)
     res.setHeader('Access-Control-Allow-Origin', '*');
-    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, OPTIONS');
-    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization');
+    res.setHeader('Access-Control-Allow-Methods', 'GET, POST, HEAD, OPTIONS');
+    res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, If-None-Match');
 
     if (req.method === 'OPTIONS') {
+        res.setHeader('Allow', 'GET, POST, HEAD, OPTIONS');
         return res.status(200).end();
     }
 
-    if (req.method !== 'POST' && req.method !== 'GET') {
+    if (req.method !== 'POST' && req.method !== 'GET' && req.method !== 'HEAD') {
+        res.setHeader('Allow', 'GET, POST, HEAD, OPTIONS');
         return res.status(405).json({ error: 'Method not allowed' });
     }
 
     try {
-        const params = parseRequestParams(req);
-        const supabase = getServiceRoleClient();
+        // 1. Parse and validate request body / query parameters (F-04, F-05, F-12)
+        const { params, parseError, isJsonClient } = parseRequestParams(req);
+        if (parseError) {
+            return sendApiResponse(req, res, { error: parseError }, 400);
+        }
 
-        // 1. Validate API Key
+        const supabase = getServiceRoleClient();
+        const clientIp = getClientIp(req);
+
+        // 2. Authenticate API key with per-IP failed auth rate limit (F-03, F-10)
         const authResult = await authenticateApiKey(params.key, supabase);
         if (authResult.error) {
-            return res.status(200).json({ error: authResult.error });
+            const failRl = await consumeRateLimit(`smm:ratelimit:apiv2:authfail:${clientIp}`, AUTH_FAIL_LIMIT_PER_MIN, 60);
+            setRateLimitHeaders(res, failRl);
+            if (!failRl.allowed) {
+                return sendApiResponse(
+                    req,
+                    res,
+                    { error: 'Too many failed authentication attempts. Please try again later.' },
+                    429
+                );
+            }
+            return sendApiResponse(
+                req,
+                res,
+                { error: authResult.error },
+                isJsonClient ? 401 : 200
+            );
         }
+
         const user = authResult.user;
 
-        // 2. Dispatch by action
-        const action = String(params.action || '').toLowerCase().trim();
-        if (!action) {
-            return res.status(200).json({ error: 'Missing action parameter' });
+        // 3. Per-key general request rate limit (F-10)
+        const generalRl = await consumeRateLimit(`smm:ratelimit:apiv2:req:${user.id}`, GENERAL_RATE_LIMIT_PER_MIN, 60);
+        setRateLimitHeaders(res, generalRl);
+        if (!generalRl.allowed) {
+            return sendApiResponse(
+                req,
+                res,
+                { error: 'Too many requests. Please slow down.' },
+                429
+            );
         }
 
-        switch (action) {
-            case 'services': {
-                const result = await handleServicesAction(supabase, user);
-                return res.status(200).json(result);
-            }
-            case 'add': {
-                const result = await handleAddOrderAction(req, supabase, user, params);
-                return res.status(200).json(result);
-            }
-            case 'status': {
-                const result = await handleStatusAction(supabase, user, params);
-                return res.status(200).json(result);
-            }
-            case 'refill': {
-                const result = await handleRefillAction(supabase, user, params);
-                return res.status(200).json(result);
-            }
-            case 'refill_status': {
-                const result = await handleRefillStatusAction(supabase, user, params);
-                return res.status(200).json(result);
-            }
-            case 'cancel': {
-                const result = await handleCancelAction(supabase, user, params);
-                return res.status(200).json(result);
-            }
-            case 'balance': {
-                const result = await handleBalanceAction(supabase, user);
-                return res.status(200).json(result);
-            }
-            default:
-                return res.status(200).json({ error: 'Invalid action' });
+        // 4. Dispatch by action
+        const action = coerceScalarString(params.action).toLowerCase().trim();
+        if (!action) {
+            return sendApiResponse(
+                req,
+                res,
+                { error: 'Missing action parameter' },
+                isJsonClient ? 400 : 200
+            );
         }
+
+        let result;
+        switch (action) {
+            case 'services':
+                result = await handleServicesAction(supabase, user);
+                break;
+            case 'add':
+                result = await handleAddOrderAction(req, supabase, user, params);
+                break;
+            case 'status':
+                result = await handleStatusAction(supabase, user, params);
+                break;
+            case 'refill':
+                result = await handleRefillAction(supabase, user, params);
+                break;
+            case 'refill_status':
+                result = await handleRefillStatusAction(supabase, user, params);
+                break;
+            case 'cancel':
+                result = await handleCancelAction(supabase, user, params);
+                break;
+            case 'balance':
+                result = await handleBalanceAction(supabase, user);
+                break;
+            default:
+                return sendApiResponse(
+                    req,
+                    res,
+                    { error: 'Invalid action' },
+                    isJsonClient ? 400 : 200
+                );
+        }
+
+        if (result && typeof result === 'object' && !Array.isArray(result) && result.error) {
+            if (result.rateLimit) {
+                setRateLimitHeaders(res, result.rateLimit);
+            }
+            const semanticStatus = result.httpStatus || 400;
+            const statusCode = semanticStatus === 429 ? 429 : (isJsonClient ? semanticStatus : 200);
+            return sendApiResponse(req, res, { error: result.error }, statusCode);
+        }
+
+        return sendApiResponse(req, res, result, 200);
     } catch (error) {
         console.error('[API v2] Unexpected error:', error);
         return res.status(500).json({ error: 'Internal server error' });

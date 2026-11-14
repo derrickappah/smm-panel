@@ -13,8 +13,9 @@ const ADD_ORDER_TYPES = [
       { name: 'key', description: 'Your API key' },
       { name: 'action', description: 'add' },
       { name: 'service', description: 'Service ID' },
-      { name: 'link', description: 'Link to page' },
+      { name: 'link', description: 'Link to page (URL-encode if link contains &)' },
       { name: 'quantity', description: 'Needed quantity' },
+      { name: 'comments (optional)', description: 'Comments list separated by \\r\\n or \\n (required for Custom Comments services)' },
       { name: 'runs (optional)', description: 'Runs to deliver' },
       { name: 'interval (optional)', description: 'Interval in minutes' }
     ]
