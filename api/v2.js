@@ -360,7 +360,14 @@ function parseRequestParams(req) {
     const queryParams = normalizeParamBag(req.query || {});
     let bodyParams = {};
 
-    const rawBody = req.body;
+    let rawBody;
+    try {
+        // In Vercel's Node runtime, req.body is a lazy getter that parses application/json
+        // and throws a synchronous error (`Invalid JSON`, statusCode: 400) if malformed.
+        rawBody = req.body;
+    } catch {
+        return { params: {}, parseError: 'Invalid JSON body', isJsonClient: true };
+    }
 
     if (isJsonContent) {
         if (rawBody === undefined || rawBody === null || rawBody === '') {
@@ -568,12 +575,14 @@ function validateAndCleanApiLink(rawLink) {
  * Strictly parse a positive integer parameter, rejecting decimals (`1000.9`, `5.5`),
  * scientific notation (`1e2`), signs, or non-digits (F-09).
  */
+const PG_INT4_MAX = 2147483647;
+
 function parseStrictPositiveInt(rawVal) {
     if (rawVal === undefined || rawVal === null) return null;
     const str = coerceScalarString(rawVal).replace(/,/g, '').trim();
     if (!/^\d+$/.test(str)) return null;
     const num = Number(str);
-    if (!Number.isSafeInteger(num) || num <= 0) return null;
+    if (!Number.isSafeInteger(num) || num <= 0 || num > PG_INT4_MAX) return null;
     return num;
 }
 
@@ -582,7 +591,7 @@ function parseStrictNonNegativeInt(rawVal) {
     const str = coerceScalarString(rawVal).replace(/,/g, '').trim();
     if (!/^\d+$/.test(str)) return null;
     const num = Number(str);
-    if (!Number.isSafeInteger(num) || num < 0) return null;
+    if (!Number.isSafeInteger(num) || num < 0 || num > PG_INT4_MAX) return null;
     return num;
 }
 
@@ -926,7 +935,7 @@ async function handleAddOrderAction(req, supabase, user, params) {
 
     if (isNumericService) {
         const numId = Number(rawServiceId);
-        if (!Number.isSafeInteger(numId) || numId <= 0) {
+        if (!Number.isSafeInteger(numId) || numId <= 0 || numId > PG_INT4_MAX) {
             return { error: 'Incorrect service ID', httpStatus: 400 };
         }
         const { data: svc } = await supabase
@@ -2001,7 +2010,10 @@ async function handleRefillStatusAction(supabase, user, params) {
             return { error: `Maximum ${MAX_BULK_IDS} IDs allowed per request`, httpStatus: 400 };
         }
 
-        const numericIds = requestedIds.filter(id => /^\d+$/.test(id)).map(id => Number(id));
+        const numericIds = requestedIds
+            .filter(id => /^\d+$/.test(id))
+            .map(id => Number(id))
+            .filter(n => Number.isSafeInteger(n) && n > 0 && n <= PG_INT4_MAX);
         let rows = [];
         if (numericIds.length > 0) {
             // Strictly scoped to user.id (F-01 / F-02)
@@ -2031,14 +2043,15 @@ async function handleRefillStatusAction(supabase, user, params) {
     }
 
     // Single refill status (strictly scoped to user.id)
-    if (!/^\d+$/.test(refillParamStr)) {
+    const singleRefillId = parseStrictPositiveInt(refillParamStr);
+    if (singleRefillId === null) {
         return { error: 'Refill not found', httpStatus: 404 };
     }
 
     const { data: row } = await supabase
         .from('order_refills')
         .select('*')
-        .eq('id', Number(refillParamStr))
+        .eq('id', singleRefillId)
         .eq('user_id', user.id)
         .maybeSingle();
 
@@ -2381,6 +2394,9 @@ export default async function handler(req, res) {
 
         return sendApiResponse(req, res, result, 200);
     } catch (error) {
+        if (error?.statusCode === 400 || error?.type === 'entity.parse.failed' || /Invalid JSON/i.test(error?.message || '')) {
+            return res.status(400).json({ error: 'Invalid JSON body' });
+        }
         console.error('[API v2] Unexpected error:', error);
         return res.status(500).json({ error: 'Internal server error' });
     }

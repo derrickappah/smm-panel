@@ -44,11 +44,20 @@ export default async function handler(req, res) {
     } = req.body;
 
     // Validate required fields
-    if (!amount || !email || !externalref) {
+    if (!amount || !externalref) {
       return res.status(400).json({
-        error: 'Missing required fields: amount, email, and externalref are required'
+        error: 'Missing required fields: amount and externalref are required'
       });
     }
+
+    // Sanitize and ensure a valid email address for Moolre API (some users register with phone or have invalid email strings)
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    const candidateEmail = String(email || user?.email || '').trim().replace(/\s+/g, '');
+    const safeEmail = emailRegex.test(candidateEmail)
+      ? candidateEmail
+      : (emailRegex.test(String(user?.email || '').trim())
+          ? String(user.email).trim()
+          : `user-${String(user?.id || 'customer').slice(0, 8)}@boostupgh.com`);
 
     // Get Moolre credentials from environment variables
     const moolreApiUser = process.env.MOOLRE_API_USER;
@@ -79,7 +88,7 @@ export default async function handler(req, res) {
     const moolreRequest = {
       type: 1,
       amount: amount.toString(),
-      email: email,
+      email: safeEmail,
       externalref: externalref,
       callback: callbackUrl,
       redirect: redirectUrl,
@@ -101,23 +110,29 @@ export default async function handler(req, res) {
       }
     });
 
-    // Make request to Moolre embed/link API
+    // Make request to Moolre embed/link API (with 1 retry on transient network failure)
     let moolreResponse;
+    const moolreFetchOpts = {
+      method: 'POST',
+      headers: {
+        'X-API-USER': moolreApiUser,
+        'X-API-PUBKEY': moolreApiPubkey,
+        'Content-Type': 'application/json'
+      },
+      body: JSON.stringify(moolreRequest)
+    };
     try {
-      moolreResponse = await fetch('https://api.moolre.com/embed/link', {
-        method: 'POST',
-        headers: {
-          'X-API-USER': moolreApiUser,
-          'X-API-PUBKEY': moolreApiPubkey,
-          'Content-Type': 'application/json'
-        },
-        body: JSON.stringify(moolreRequest)
-      });
+      try {
+        moolreResponse = await fetch('https://api.moolre.com/embed/link', moolreFetchOpts);
+      } catch {
+        await new Promise(r => setTimeout(r, 700));
+        moolreResponse = await fetch('https://api.moolre.com/embed/link', moolreFetchOpts);
+      }
     } catch (fetchError) {
-      console.error('Network error calling Moolre API:', fetchError);
-      return res.status(500).json({
+      console.warn('Network error calling Moolre API:', fetchError.message);
+      return res.status(502).json({
         success: false,
-        error: 'Failed to connect to Moolre API',
+        error: 'Failed to connect to Moolre API. Please try again in a moment.',
         message: fetchError.message
       });
     }

@@ -98,13 +98,17 @@ export async function runGhostOrderDetection() {
     }
 
     if (totalGhostOrders > 0) {
-        await supabase.rpc('log_system_event', {
-            p_type: 'ghost_orders_detected',
-            p_severity: 'critical',
-            p_source: 'ghost-detection-job',
-            p_description: `Detected ${totalGhostOrders} orders at providers with no local record.`,
-            p_metadata: { count: totalGhostOrders }
-        }).catch(err => console.warn('Failed to log system event:', err.message));
+        try {
+            await supabase.rpc('log_system_event', {
+                p_type: 'ghost_orders_detected',
+                p_severity: 'critical',
+                p_source: 'ghost-detection-job',
+                p_description: `Detected ${totalGhostOrders} orders at providers with no local record.`,
+                p_metadata: { count: totalGhostOrders }
+            });
+        } catch (err) {
+            console.warn('Failed to log system event:', err.message);
+        }
 
         await sendSecurityAlertEmail({
             subject: `Ghost Orders Detected: ${totalGhostOrders} Unlinked Orders`,

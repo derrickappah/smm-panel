@@ -1,4 +1,5 @@
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
+import { getCached, setCached } from '../utils/redisClient.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 
 export default async function handler(req, res) {
@@ -10,15 +11,30 @@ export default async function handler(req, res) {
 
     try {
         // 1. Verify Admin access
-        const { supabase, isAdmin } = await verifyAdmin(req);
+        const { supabase: userSupabase, isAdmin } = await verifyAdmin(req);
         if (!isAdmin) return res.status(403).json({ error: 'Unauthorized' });
 
-        const { action } = req.body;
+        let supabase;
+        try {
+            supabase = getServiceRoleClient();
+        } catch {
+            supabase = userSupabase;
+        }
+
+        const { action } = req.body || {};
 
         if (action === 'stats') {
+            const cacheKey = 'smm:admin:user-segmentation:stats';
+            const cachedStats = await getCached(cacheKey);
+            if (cachedStats) {
+                return res.status(200).json({ success: true, stats: cachedStats });
+            }
+
             // Get user segmentation dashboard counts
             const { data, error } = await supabase.rpc('get_admin_user_segmentation_stats');
             if (error) throw error;
+
+            await setCached(cacheKey, data, 120);
             return res.status(200).json({ success: true, stats: data });
 
         } else if (action === 'list') {
@@ -30,7 +46,7 @@ export default async function handler(req, res) {
                 offset = 0, 
                 sortField = 'created_at', 
                 sortOrder = 'desc' 
-            } = req.body;
+            } = req.body || {};
 
             const { data, error } = await supabase.rpc('get_users_by_segment', {
                 p_segment: segment,
@@ -44,11 +60,11 @@ export default async function handler(req, res) {
             if (error) throw error;
 
             // Extract total count from the first item if available
-            const total = data.length > 0 ? parseInt(data[0].total_count, 10) : 0;
+            const total = data && data.length > 0 ? parseInt(data[0].total_count, 10) : 0;
 
             return res.status(200).json({ 
                 success: true, 
-                users: data,
+                users: data || [],
                 total
             });
 

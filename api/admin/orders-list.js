@@ -68,10 +68,21 @@ export default async function handler(req, res) {
       supabase = authResult.supabase;
     }
 
-    // Helper to build base query with status, date, and search filters
-    const buildBaseOrdersQuery = async () => {
-      // Always request a count: the client derives total pages from `total`, so dropping the count
-      // on page > 0 made `total` collapse to the page size and hid pages 2+ from the pager.
+    // Helper to build and execute paginated query with status, date, and search filters
+    const executeOrdersQuery = async () => {
+      const hasSearch = Boolean(searchTerm && searchTerm.trim());
+      const hasStatus = Boolean(statusFilter && statusFilter !== 'all');
+      const hasDate = Boolean(dateFilter);
+      const hasOrderType = Boolean(orderTypeFilter && orderTypeFilter !== 'all');
+
+      // Use planned count when scanning the full orders table or apiOnly index without narrow filters
+      // to avoid full-table exact count timeouts on 400k+ rows while preserving pagination totals.
+      const countStrategy = hasSearch
+        ? 'estimated'
+        : (hasStatus || hasDate || hasOrderType)
+          ? 'exact'
+          : 'planned';
+
       let q = supabase
         .from('orders')
         .select(`
@@ -91,19 +102,19 @@ export default async function handler(req, res) {
           profiles (
             name, email, phone_number, role
           )
-        `, searchTerm?.trim() ? { count: 'estimated' } : { count: 'exact' });
+        `, { count: countStrategy });
 
       // Filter to API v2 orders only when requested
       if (apiOnly) {
         q = q.not('api_order_params', 'is', null);
       }
 
-      if (orderTypeFilter && orderTypeFilter !== 'all') {
+      if (hasOrderType) {
         q = q.contains('api_order_params', { order_type: orderTypeFilter });
       }
 
       // Apply status filter
-      if (statusFilter && statusFilter !== 'all') {
+      if (hasStatus) {
         if (statusFilter === 'refunded') {
           q = q.or('status.eq.refunded,refund_status.eq.succeeded');
         } else if (statusFilter === 'canceled') {
@@ -126,14 +137,14 @@ export default async function handler(req, res) {
       }
 
       // Apply date filter
-      if (dateFilter) {
+      if (hasDate) {
         const filterDate = new Date(dateFilter + 'T00:00:00.000Z');
         const filterDateEnd = new Date(dateFilter + 'T23:59:59.999Z');
         q = q.gte('created_at', filterDate.toISOString()).lte('created_at', filterDateEnd.toISOString());
       }
 
       // Apply search filter
-      if (searchTerm && searchTerm.trim()) {
+      if (hasSearch) {
         const trimmedSearch = searchTerm.trim();
         const searchPattern = `%${trimmedSearch}%`;
         const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(trimmedSearch);
@@ -182,12 +193,14 @@ export default async function handler(req, res) {
         q = q.or(conds.join(','));
       }
 
-      return q.order('created_at', { ascending: false });
+      // IMPORTANT: Attach .range(from, to) BEFORE returning from an async function!
+      // PostgrestBuilder is a Thenable (.then), so returning it from an async function
+      // awaits and executes the query immediately.
+      return await q.order('created_at', { ascending: false }).range(from, to);
     };
 
     // Execute paginated order query
-    const baseQuery = await buildBaseOrdersQuery();
-    const { data: orders, error: ordersError, count: totalCount } = await baseQuery.range(from, to);
+    const { data: orders, error: ordersError, count: totalCount } = await executeOrdersQuery();
 
     if (ordersError) {
       console.error('Server Action Orders List DB Error:', ordersError);

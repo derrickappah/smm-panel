@@ -210,16 +210,44 @@ if (isConfigured) {
     };
   }
 
-  // Deduplicate concurrent refreshSession() calls to prevent Refresh Token Rotation races
+  // Deduplicate concurrent refreshSession() calls and enforce a cooldown on failed refreshes
+  // to prevent /auth/v1/token?grant_type=refresh_token 429 storms and 401 expired-JWT loops.
   const originalRefreshSession = supabase.auth.refreshSession.bind(supabase.auth);
   let inflightRefreshPromise = null;
+  let lastRefreshFailureAtMs = 0;
+  let lastFailedAccessToken = null;
+  const REFRESH_FAILURE_COOLDOWN_MS = 30000;
+
   supabase.auth.refreshSession = async function(...args) {
     if (inflightRefreshPromise) {
       return inflightRefreshPromise;
     }
-    inflightRefreshPromise = originalRefreshSession(...args).finally(() => {
-      inflightRefreshPromise = null;
-    });
+    inflightRefreshPromise = originalRefreshSession(...args)
+      .then(async (res) => {
+        if (res?.error) {
+          lastRefreshFailureAtMs = Date.now();
+          const errMsg = String(res.error.message || res.error.code || '').toLowerCase();
+          const isTerminalRefreshError =
+            res.error.status === 400 ||
+            errMsg.includes('invalid refresh token') ||
+            errMsg.includes('refresh_token_not_found') ||
+            errMsg.includes('invalid_grant') ||
+            errMsg.includes('already used');
+
+          if (isTerminalRefreshError && typeof supabase.auth._removeSession === 'function') {
+            try {
+              await supabase.auth._removeSession();
+            } catch {}
+          }
+        } else if (res?.data?.session) {
+          lastRefreshFailureAtMs = 0;
+          lastFailedAccessToken = null;
+        }
+        return res;
+      })
+      .finally(() => {
+        inflightRefreshPromise = null;
+      });
     return inflightRefreshPromise;
   };
 
@@ -228,18 +256,30 @@ if (isConfigured) {
   supabase.auth.getSession = async function() {
     const result = await originalGetSession();
     let session = result?.data?.session;
-    
+
     // Only attempt refresh if an authenticated session actually exists and is expiring in less than 120 seconds
     if (isSessionExpiringWithin(session, 120)) {
-      try {
-        console.log('[Auth] Session expiring soon, attempting proactive refresh...');
-        const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession();
-        if (!refreshError && refreshData?.session) {
-          console.log('[Auth] Session refreshed successfully');
-          return { data: { session: refreshData.session }, error: null };
+      const nowMs = Date.now();
+      const onFailureCooldown =
+        lastRefreshFailureAtMs > 0 &&
+        nowMs - lastRefreshFailureAtMs < REFRESH_FAILURE_COOLDOWN_MS &&
+        (!lastFailedAccessToken || lastFailedAccessToken === session?.access_token);
+
+      if (!onFailureCooldown) {
+        try {
+          console.log('[Auth] Session expiring soon, attempting proactive refresh...');
+          const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession();
+          if (!refreshError && refreshData?.session) {
+            console.log('[Auth] Session refreshed successfully');
+            return { data: { session: refreshData.session }, error: null };
+          }
+          lastFailedAccessToken = session?.access_token || null;
+          lastRefreshFailureAtMs = Date.now();
+        } catch (err) {
+          lastFailedAccessToken = session?.access_token || null;
+          lastRefreshFailureAtMs = Date.now();
+          console.warn('[Auth] Failed to refresh session explicitly:', err);
         }
-      } catch (err) {
-        console.warn('[Auth] Failed to refresh session explicitly:', err);
       }
     }
     return result;

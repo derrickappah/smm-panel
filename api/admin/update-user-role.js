@@ -84,7 +84,7 @@ export default async function handler(req, res) {
       .from('profiles')
       .update({ role: newRole.toLowerCase(), updated_at: new Date().toISOString() })
       .eq('id', userId)
-      .select()
+      .select('id, name, email, role, balance, phone_number, referral_code, created_at, updated_at')
       .single();
 
     if (updateError) {

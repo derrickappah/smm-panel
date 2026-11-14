@@ -290,81 +290,78 @@ export default async function handler(req, res) {
       });
     }
 
-    // Check transaction time (strict: within 35 minutes to prevent matching wrong transactions)
-    const moolreTimestamp = moolreData.data?.timestamp || moolreData.data?.created_at || moolreData.data?.date;
-    if (moolreTimestamp) {
-      const moolreDate = new Date(moolreTimestamp);
-      const transactionDate = new Date(transaction.created_at);
-      const timeDiffMinutes = Math.abs(moolreDate - transactionDate) / (1000 * 60);
-      
-      // Strict: Only allow 35 minutes difference to prevent matching wrong transactions
-      if (timeDiffMinutes > 35) {
-        console.error('[MANUAL-VERIFY-MOOLRE-WEB] Time mismatch:', {
-          transactionId: transaction.id,
-          transactionTime: transactionDate.toISOString(),
-          moolreTime: moolreDate.toISOString(),
-          timeDiffMinutes: timeDiffMinutes.toFixed(2),
-          moolreId: moolreId
-        });
-        return res.status(400).json({
-          success: false,
-          error: `Transaction time mismatch: Moolre transaction time does not match deposit creation time (difference: ${timeDiffMinutes.toFixed(2)} minutes, maximum allowed: 35 minutes)`,
-          transactionTime: transactionDate.toISOString(),
-          moolreTime: moolreDate.toISOString(),
-          timeDiffMinutes: timeDiffMinutes.toFixed(2),
-          moolreId: moolreId
-        });
-      }
-    } else {
-      // If timestamp is missing from Moolre response, we can't validate time
-      // This is a security risk, so we require reference match
-      if (!transaction.moolre_reference || !moolreData.data?.externalref) {
-        console.error('[MANUAL-VERIFY-MOOLRE-WEB] Cannot validate: Missing timestamp and reference:', {
+    // Strict time & reference ownership checks only apply when paymentStatus === 'success'
+    // (For pending/failed payments, Moolre often returns minimal payloads without timestamp or externalref)
+    if (paymentStatus === 'success') {
+      const moolreTimestamp =
+        moolreData.data?.timestamp ||
+        moolreData.data?.created_at ||
+        moolreData.data?.date ||
+        moolreData.data?.ts ||
+        moolreData.data?.created ||
+        moolreData.data?.updated_at;
+
+      const matchedByOwnExternalRef =
+        idType === 1 &&
+        Boolean(transaction.moolre_reference) &&
+        moolreIdValue === transaction.moolre_reference;
+
+      if (moolreTimestamp) {
+        const moolreDate = new Date(moolreTimestamp);
+        const transactionDate = new Date(transaction.created_at);
+        const timeDiffMinutes = Math.abs(moolreDate - transactionDate) / (1000 * 60);
+
+        // Strict: Only allow 35 minutes difference when verifying via manual reference without externalref match
+        if (!isNaN(timeDiffMinutes) && timeDiffMinutes > 35 && !matchedByOwnExternalRef) {
+          console.error('[MANUAL-VERIFY-MOOLRE-WEB] Time mismatch:', {
+            transactionId: transaction.id,
+            transactionTime: transactionDate.toISOString(),
+            moolreTime: moolreDate.toISOString(),
+            timeDiffMinutes: timeDiffMinutes.toFixed(2),
+            moolreId: moolreId
+          });
+          return res.status(400).json({
+            success: false,
+            error: `Transaction time mismatch: Moolre transaction time does not match deposit creation time (difference: ${timeDiffMinutes.toFixed(2)} minutes, maximum allowed: 35 minutes)`,
+            transactionTime: transactionDate.toISOString(),
+            moolreTime: moolreDate.toISOString(),
+            timeDiffMinutes: timeDiffMinutes.toFixed(2),
+            moolreId: moolreId
+          });
+        }
+      } else if (!matchedByOwnExternalRef && (!transaction.moolre_reference || !moolreData.data?.externalref)) {
+        console.warn('[MANUAL-VERIFY-MOOLRE-WEB] Cannot validate: Missing timestamp and reference:', {
           transactionId: transaction.id,
           hasTransactionReference: !!transaction.moolre_reference,
           hasMoolreExternalref: !!moolreData.data?.externalref
         });
         return res.status(400).json({
           success: false,
-          error: 'Cannot verify: Moolre response is missing timestamp. Reference validation is required but reference is also missing.',
+          error: 'Cannot verify: Moolre response is missing timestamp. Reference validation is required.',
           transactionId: transaction.id,
           moolreId: moolreId
         });
       }
-    }
 
-    // CRITICAL: Verify externalref matches transaction's moolre_reference if available
-    // This is the primary security check to ensure the Moolre transaction belongs to this deposit
-    if (transaction.moolre_reference && moolreData.data?.externalref) {
-      // Both references exist - they MUST match
-      if (transaction.moolre_reference !== moolreData.data.externalref) {
-        console.error('[MANUAL-VERIFY-MOOLRE-WEB] Reference mismatch - security validation failed:', {
-          transactionId: transaction.id,
-          expectedReference: transaction.moolre_reference,
-          moolreReference: moolreData.data.externalref,
-          moolreId: moolreId,
-          isManualReference: isManualReference
-        });
-        return res.status(400).json({
-          success: false,
-          error: 'Security validation failed: The Moolre transaction reference does not match this deposit. This Moolre ID does not belong to this transaction.',
-          expectedReference: transaction.moolre_reference,
-          moolreReference: moolreData.data.externalref,
-          moolreId: moolreId
-        });
+      // CRITICAL: Verify externalref matches transaction's moolre_reference if both are present
+      if (transaction.moolre_reference && moolreData.data?.externalref) {
+        if (transaction.moolre_reference !== moolreData.data.externalref) {
+          console.error('[MANUAL-VERIFY-MOOLRE-WEB] Reference mismatch - security validation failed:', {
+            transactionId: transaction.id,
+            expectedReference: transaction.moolre_reference,
+            moolreReference: moolreData.data.externalref,
+            moolreId: moolreId,
+            isManualReference: isManualReference
+          });
+          return res.status(400).json({
+            success: false,
+            error: 'Security validation failed: The Moolre transaction reference does not match this deposit. This Moolre ID does not belong to this transaction.',
+            expectedReference: transaction.moolre_reference,
+            moolreReference: moolreData.data.externalref,
+            moolreId: moolreId
+          });
+        }
       }
-    } else if (!transaction.moolre_reference && !moolreData.data?.externalref) {
-      // Both references missing - rely on amount and strict time validation (35 minutes)
-      // This is acceptable if amount matches exactly and time is within 35 minutes
-      console.warn('[MANUAL-VERIFY-MOOLRE-WEB] Both transaction and Moolre response missing reference - relying on amount and strict time validation (35 minutes)');
-      // Time validation already done above, so if we reach here, time is valid
-    } else if (!transaction.moolre_reference && moolreData.data?.externalref) {
-      // Transaction missing reference but Moolre has it - store it for future use
-      // This is acceptable if amount and time match
-      console.log('[MANUAL-VERIFY-MOOLRE-WEB] Transaction missing reference but Moolre has externalref - will store it after validation');
-    } else if (transaction.moolre_reference && !moolreData.data?.externalref) {
-      // Transaction has reference but Moolre doesn't - this is unusual but acceptable if amount/time match
-      console.warn('[MANUAL-VERIFY-MOOLRE-WEB] Transaction has reference but Moolre response missing externalref - relying on amount and time validation');
     }
 
     console.log(`[MANUAL-VERIFY-MOOLRE-WEB] Moolre verification result:`, {

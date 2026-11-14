@@ -109,12 +109,19 @@ export default async function handler(req, res) {
 
     const supabase = getServiceRoleClient();
 
-    // 3. Lookup user profiles associated with this phone number
-    const { data: profiles, error: profileErr } = await supabase
-      .from('profiles')
-      .select('id, email, phone_number, created_at')
-      .or('phone_number.eq.' + normPhone + ',phone_number.eq.+233' + normPhone.substring(1) + ',phone_number.eq.233' + normPhone.substring(1))
-      .order('created_at', { ascending: false });
+    // 3. Lookup user profiles associated with this phone number (with 1 retry on transient fetch timeout)
+    const runProfileLookup = () =>
+      supabase
+        .from('profiles')
+        .select('id, email, phone_number, created_at')
+        .or('phone_number.eq.' + normPhone + ',phone_number.eq.+233' + normPhone.substring(1) + ',phone_number.eq.233' + normPhone.substring(1))
+        .order('created_at', { ascending: false });
+
+    let { data: profiles, error: profileErr } = await runProfileLookup();
+    if (profileErr && /fetch failed|timeout|ECONNRESET|ETIMEDOUT/i.test(profileErr.message || '')) {
+      await new Promise(r => setTimeout(r, 400));
+      ({ data: profiles, error: profileErr } = await runProfileLookup());
+    }
 
     if (profileErr || !profiles || profiles.length === 0) {
       // Record failed attempt to prevent timing-based user enumeration
@@ -135,15 +142,22 @@ export default async function handler(req, res) {
     for (const profile of profiles) {
       if (!profile.email) continue;
 
-      // 1. Attempt sign in with email and password first (verifies caller owns account)
-      const { data: authData, error: signInErr } = await anonSupabase.auth.signInWithPassword({
-        email: profile.email,
-        password: userPassword,
-        options: {
-          captchaToken: useCaptcha,
-          captcha_token: useCaptcha
-        }
-      });
+      // 1. Attempt sign in with email and password first (with 1 retry on transient network error)
+      const runSignIn = () =>
+        anonSupabase.auth.signInWithPassword({
+          email: profile.email,
+          password: userPassword,
+          options: {
+            captchaToken: useCaptcha,
+            captcha_token: useCaptcha
+          }
+        });
+
+      let { data: authData, error: signInErr } = await runSignIn();
+      if (signInErr && /fetch failed|timeout|ECONNRESET|ETIMEDOUT/i.test(signInErr.message || '')) {
+        await new Promise(r => setTimeout(r, 400));
+        ({ data: authData, error: signInErr } = await runSignIn());
+      }
 
       if (signInErr || !authData?.session) {
         authError = signInErr;

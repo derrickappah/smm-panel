@@ -1,4 +1,4 @@
-import { verifyAdmin } from '../utils/auth.js';
+import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
 import { getCached, setCached } from '../utils/redisClient.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 
@@ -15,7 +15,13 @@ export default async function handler(req, res) {
   }
 
   try {
-    const { user, supabase } = await verifyAdmin(req);
+    const authResult = await verifyAdmin(req);
+    let supabase;
+    try {
+      supabase = getServiceRoleClient();
+    } catch {
+      supabase = authResult.supabase;
+    }
 
     const body = req.body || {};
     const query = req.query || {};

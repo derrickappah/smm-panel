@@ -95,8 +95,9 @@ export default async function handler(req, res) {
       });
     }
 
-    // Verify payment directly with Moolre API
-    const moolreResponse = await fetch('https://api.moolre.com/open/transact/status', {
+    // Verify payment directly with Moolre API (with 1 retry on transient network error)
+    let moolreResponse;
+    const moolreReqOptions = {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
@@ -109,7 +110,14 @@ export default async function handler(req, res) {
         id: reference, // The externalref to check
         accountnumber: moolreAccountNumber
       })
-    });
+    };
+
+    try {
+      moolreResponse = await fetch('https://api.moolre.com/open/transact/status', moolreReqOptions);
+    } catch (firstErr) {
+      await new Promise(r => setTimeout(r, 800));
+      moolreResponse = await fetch('https://api.moolre.com/open/transact/status', moolreReqOptions);
+    }
 
     const moolreData = await moolreResponse.json();
 

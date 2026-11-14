@@ -116,7 +116,7 @@ export default async function handler(req, res) {
                         p_metadata: result,
                         p_entity_type: 'order',
                         p_entity_id: order.id
-                    }).catch(err => console.error('Failed to log recon event:', err));
+                    }).then(() => {}, err => console.error('Failed to log recon event:', err));
                 }
 
                 return result;

@@ -225,7 +225,7 @@ export default async function handler(req, res) {
 
         // Helper to update order in database
         const updateOrder = async (orderId, newStatus, provider) => {
-            const { error: updateError } = await dbClient
+            const { error: updateError } = await adminClient
                 .from('orders')
                 .update({
                     status: newStatus,
@@ -465,14 +465,19 @@ export default async function handler(req, res) {
             ...dynamicPromises
         ]);
 
-        // Single batched write for all orders whose status was unchanged (using service role to bypass RLS)
+        // Chunked batched write for all orders whose status was unchanged (using service role to bypass RLS)
         if (unchangedIds.length > 0) {
-            const { error: batchErr } = await adminClient
-                .from('orders')
-                .update({ last_status_check: new Date().toISOString() })
-                .in('id', unchangedIds);
-            if (batchErr) {
-                console.warn('[StatusCheck] Failed batched last_status_check update:', batchErr.message);
+            const nowIso = new Date().toISOString();
+            const BATCH_CHUNK_SIZE = 50;
+            for (let i = 0; i < unchangedIds.length; i += BATCH_CHUNK_SIZE) {
+                const idSlice = unchangedIds.slice(i, i + BATCH_CHUNK_SIZE);
+                const { error: batchErr } = await adminClient
+                    .from('orders')
+                    .update({ last_status_check: nowIso })
+                    .in('id', idSlice);
+                if (batchErr) {
+                    console.warn('[StatusCheck] Failed batched last_status_check update:', batchErr.message);
+                }
             }
         }
 

@@ -17,7 +17,7 @@ function logRateLimitViolation(ip, userId, count, limitType) {
             metadata: { ip, userId, count, limitType, timestamp: new Date().toISOString() },
             entity_type: limitType === 'user' ? 'user' : 'ip',
             entity_id: limitType === 'user' ? String(userId) : String(ip)
-        }).catch(() => {});
+        }).then(() => {}, () => {});
     } catch (e) {}
 }
 

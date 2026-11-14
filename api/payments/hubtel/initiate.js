@@ -157,18 +157,35 @@ export default async function handler(req, res) {
         console.log('Hubtel API Response Headers:', JSON.stringify(Object.fromEntries(response.headers.entries())));
 
 
-        // Try to parse JSON, providing better error if it fails
+        // Try to parse JSON, providing clean handling if Cloudflare/Hubtel proxy returns HTML (e.g. Error 1006 / 403)
         let hubtelData;
         const responseText = await response.text();
 
         try {
             hubtelData = JSON.parse(responseText);
         } catch (e) {
-            console.error('Failed to parse Hubtel response as JSON:', responseText);
-            return res.status(500).json({
-                error: 'Invalid response from Hubtel',
+            const isCloudflareBlock = /cloudflare|error\s*1006|access\s*denied/i.test(responseText);
+            console.warn('[Hubtel Initiate] Non-JSON response from Hubtel proxy:', {
                 status: response.status,
-                rawData: responseText.substring(0, 500) // Keep logs safe but useful
+                isCloudflareBlock,
+                snippet: responseText.replace(/\s+/g, ' ').slice(0, 180)
+            });
+
+            await supabase
+                .from('transactions')
+                .update({
+                    status: 'rejected',
+                    raw_initiate_response: {
+                        httpStatus: response.status,
+                        isCloudflareBlock,
+                        error: 'Non-JSON gateway response'
+                    }
+                })
+                .eq('id', transaction.id);
+
+            return res.status(503).json({
+                error: 'Hubtel payment gateway is temporarily unreachable. Please use another payment method (e.g., Moolre or Korapay).',
+                status: response.status
             });
         }
 

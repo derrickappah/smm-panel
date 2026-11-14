@@ -59,7 +59,7 @@ export default async function handler(req, res) {
 
     let query = supabase
       .from('profiles')
-      .select('*', { count: 'exact' })
+      .select('id, name, email, role, balance, phone_number, referral_code, referred_by, created_at, updated_at, last_seen_at, terms_accepted_at', { count: 'exact' })
       .order('created_at', { ascending: false })
       .limit(limit);
 

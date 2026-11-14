@@ -661,14 +661,25 @@ export default async function handler(req, res) {
 
             // ── Handle Total Failure & Auto-Refund ────────────────────────────
             if (allFailed) {
-                console.error('[ORDER] All providers failed for order:', {
-                    order_id,
-                    lastError,
-                    lastErrorDetails,
-                });
-
                 // Classify error
                 const errorType = classifyProviderError(lastError, lastErrorDetails);
+                const isUserLinkOrInputError =
+                    errorType === 'PROVIDER_INVALID_LINK' ||
+                    /active order with this link|bad link|invalid link|private account/i.test(String(lastError || ''));
+
+                if (isUserLinkOrInputError) {
+                    console.warn('[ORDER] Provider rejected order input/link:', {
+                        order_id,
+                        errorType,
+                        lastError,
+                    });
+                } else {
+                    console.error('[ORDER] All providers failed for order:', {
+                        order_id,
+                        lastError,
+                        lastErrorDetails,
+                    });
+                }
 
                 // Update order with classification
                 await supabase.from('orders').update({
@@ -711,19 +722,21 @@ export default async function handler(req, res) {
                         order_id,
                         refundError: refundResult.data?.error || refundResult.error,
                     });
-                    await supabase.rpc('log_system_event', {
-                        p_type:        'auto_refund_failed',
-                        p_severity:    'critical',
-                        p_source:      'order-create',
-                        p_description: `Auto-refund failed for order ${order_id}. MANUAL REFUND REQUIRED.`,
-                        p_metadata:    {
-                            order_id,
-                            user_id: user.id,
-                            amount: calculatedTotalCost,
-                            provider_error: lastError,
-                            refund_error: refundResult.data?.error,
-                        },
-                    }).catch(() => {});
+                    try {
+                        await supabase.rpc('log_system_event', {
+                            p_type:        'auto_refund_failed',
+                            p_severity:    'critical',
+                            p_source:      'order-create',
+                            p_description: `Auto-refund failed for order ${order_id}. MANUAL REFUND REQUIRED.`,
+                            p_metadata:    {
+                                order_id,
+                                user_id: user.id,
+                                amount: calculatedTotalCost,
+                                provider_error: lastError,
+                                refund_error: refundResult.data?.error,
+                            },
+                        });
+                    } catch {}
 
                     return res.status(502).json({
                         error: 'Provider temporarily unavailable.',

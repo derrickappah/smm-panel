@@ -469,7 +469,11 @@ const AdminServiceOrders = memo(() => {
           changed_by: session?.user?.id || null,
           created_at: new Date().toISOString()
         }));
-        await supabase.from('order_status_history').insert(historyEntries).catch(e => console.warn(e));
+        try {
+          await supabase.from('order_status_history').insert(historyEntries);
+        } catch (e) {
+          console.warn(e);
+        }
       }
 
       toast.success(`Successfully updated ${orderIds.length} orders to "${bulkTargetStatus}"`);

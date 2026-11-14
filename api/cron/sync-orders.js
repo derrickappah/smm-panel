@@ -282,7 +282,9 @@ export default async function handler(req, res) {
                         summary.errors.push({ provider: providerName, error: data?.error || 'No response data' });
                         const chunkOrderIds = chunk.map(o => o.id);
                         if (chunkOrderIds.length > 0) {
-                            await supabase.from('orders').update({ last_status_check: new Date().toISOString() }).in('id', chunkOrderIds).catch(() => {});
+                            try {
+                                await supabase.from('orders').update({ last_status_check: new Date().toISOString() }).in('id', chunkOrderIds);
+                            } catch {}
                         }
                         continue;
                     }
@@ -368,7 +370,9 @@ export default async function handler(req, res) {
                     summary.errors.push({ provider: providerName, error: chunkErr.message });
                     const chunkOrderIds = chunk.map(o => o.id);
                     if (chunkOrderIds.length > 0) {
-                        await supabase.from('orders').update({ last_status_check: new Date().toISOString() }).in('id', chunkOrderIds).catch(() => {});
+                        try {
+                            await supabase.from('orders').update({ last_status_check: new Date().toISOString() }).in('id', chunkOrderIds);
+                        } catch {}
                     }
                 }
             }
