@@ -59,12 +59,12 @@ const PhoneCollectionModal = ({ user, onComplete, onLogout }) => {
         return;
       }
 
-      // Update profile
+      // Update profile (explicit column list avoids restricted api_key columns)
       const { data: updated, error: updateErr } = await supabase
         .from('profiles')
         .update({ phone_number: phone })
         .eq('id', user.id)
-        .select('*')
+        .select('id, name, email, role, balance, phone_number, referral_code, created_at, updated_at')
         .maybeSingle();
 
       if (updateErr) throw updateErr;

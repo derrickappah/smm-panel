@@ -175,11 +175,11 @@ export default async function handler(req, res) {
         { count: zeroBalanceUsers },
         { count: recentActiveUsers }
       ] = await Promise.all([
-        serviceClient.from('profiles').select('*', { count: 'exact', head: true }),
-        serviceClient.from('profiles').select('*', { count: 'exact', head: true }).not('phone_number', 'is', null),
-        serviceClient.from('profiles').select('*', { count: 'exact', head: true }).gt('balance', 0),
-        serviceClient.from('profiles').select('*', { count: 'exact', head: true }).eq('balance', 0),
-        serviceClient.from('profiles').select('*', { count: 'exact', head: true }).gte('last_seen_at', new Date(Date.now() - 14 * 86400000).toISOString())
+        serviceClient.from('profiles').select('id', { count: 'exact', head: true }),
+        serviceClient.from('profiles').select('id', { count: 'exact', head: true }).not('phone_number', 'is', null),
+        serviceClient.from('profiles').select('id', { count: 'exact', head: true }).gt('balance', 0),
+        serviceClient.from('profiles').select('id', { count: 'exact', head: true }).eq('balance', 0),
+        serviceClient.from('profiles').select('id', { count: 'exact', head: true }).gte('last_seen_at', new Date(Date.now() - 14 * 86400000).toISOString())
       ]);
 
       return res.status(200).json({
@@ -314,7 +314,7 @@ export default async function handler(req, res) {
         { data: balanceAudits },
         { data: features }
       ] = await Promise.all([
-        serviceClient.from('profiles').select('*').eq('id', userId).single(),
+        serviceClient.from('profiles').select('id, name, email, role, balance, phone_number, referral_code, referred_by, created_at, updated_at, last_seen_at, terms_accepted_at').eq('id', userId).single(),
         serviceClient.from('transactions').select('*').eq('user_id', userId).eq('type', 'deposit').order('created_at', { ascending: false }).limit(20),
         serviceClient.from('orders').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
         serviceClient.from('activity_logs').select('*').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),

@@ -123,7 +123,7 @@ export default async function handler(req, res) {
       ticketsRes,
       activityRes
     ] = await Promise.all([
-      supabase.from('profiles').select('*').eq('id', targetUserId).single(),
+      supabase.from('profiles').select('id, name, email, role, balance, phone_number, referral_code, referred_by, created_at, updated_at, last_seen_at, terms_accepted_at').eq('id', targetUserId).single(),
       supabase.from('banned_users').select('*').eq('user_id', targetUserId).maybeSingle(),
       supabase.from('referral_wallets').select('*').eq('user_id', targetUserId).maybeSingle(),
       // Fetch 100% of transactions for this user

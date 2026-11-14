@@ -68,7 +68,7 @@ export default async function handler(req, res) {
 
     // Helper builder for profiles query
     const buildProfilesQuery = () => {
-      let q = supabase.from('profiles').select('*', { count: 'exact' });
+      let q = supabase.from('profiles').select('id, name, email, role, balance, phone_number, referral_code, referred_by, created_at, updated_at, last_seen_at, terms_accepted_at', { count: 'exact' });
       if (startDate) {
         q = q.gte(dateField, new Date(startDate).toISOString());
       }

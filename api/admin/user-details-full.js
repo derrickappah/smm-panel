@@ -56,7 +56,7 @@ export default async function handler(req, res) {
 
     // Parallel fetch profile, orders, transactions, tickets, banned status, referral wallet, devices
     const [profileRes, ordersRes, txRes, ticketsRes, banRes, refRes, devicesRes] = await Promise.all([
-      supabase.from('profiles').select('*').eq('id', userId).single(),
+      supabase.from('profiles').select('id, name, email, role, balance, phone_number, referral_code, referred_by, created_at, updated_at, last_seen_at, terms_accepted_at').eq('id', userId).single(),
       supabase.from('orders').select('id, link, quantity, total_cost, status, smmgen_order_id, jbsmmpanel_order_id, created_at, services(name)').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
       supabase.from('transactions').select('id, amount, type, status, description, created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(20),
       supabase.from('tickets').select('id, category, subcategory, order_id, status, created_at').eq('user_id', userId).order('created_at', { ascending: false }).limit(10),
