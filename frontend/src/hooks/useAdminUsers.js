@@ -166,7 +166,7 @@ export const useUpdateUser = () => {
         .from('profiles')
         .update(updates)
         .eq('id', userId)
-        .select()
+        .select('id, email, name, balance, role, phone_number, created_at')
         .single();
 
       if (error) throw error;
