@@ -507,13 +507,13 @@ const ApiDocsPage = ({ user, onLogout }) => {
               <table className="w-full text-sm text-left divide-y divide-gray-200">
                 <tbody className="divide-y divide-gray-200">
                   <tr>
-                    <td className="px-4 py-3 font-medium text-gray-700 bg-gray-50 w-40 sm:w-52">
+                    <td className="px-4 py-3 font-medium text-gray-800 bg-gray-100 w-40 sm:w-52">
                       HTTP Method
                     </td>
                     <td className="px-4 py-3 text-gray-900">POST</td>
                   </tr>
                   <tr>
-                    <td className="px-4 py-3 font-medium text-gray-700 bg-gray-50">
+                    <td className="px-4 py-3 font-medium text-gray-800 bg-gray-100">
                       API URL
                     </td>
                     <td className="px-4 py-3 text-gray-900 font-mono break-all">
@@ -521,7 +521,7 @@ const ApiDocsPage = ({ user, onLogout }) => {
                     </td>
                   </tr>
                   <tr>
-                    <td className="px-4 py-3 font-medium text-gray-700 bg-gray-50">
+                    <td className="px-4 py-3 font-medium text-gray-800 bg-gray-100">
                       API Key
                     </td>
                     <td className="px-4 py-3 text-gray-900">
@@ -573,7 +573,7 @@ const ApiDocsPage = ({ user, onLogout }) => {
                     </td>
                   </tr>
                   <tr>
-                    <td className="px-4 py-3 font-medium text-gray-700 bg-gray-50">
+                    <td className="px-4 py-3 font-medium text-gray-800 bg-gray-100">
                       Response format
                     </td>
                     <td className="px-4 py-3 text-gray-900">JSON</td>
@@ -611,12 +611,12 @@ const ApiDocsPage = ({ user, onLogout }) => {
 
                 <div className="border border-gray-200 rounded-md overflow-hidden">
                   <table className="w-full text-sm text-left divide-y divide-gray-200">
-                    <thead className="bg-gray-50">
+                    <thead className="bg-gray-200/80">
                       <tr>
-                        <th className="px-4 py-2.5 font-semibold text-gray-700 w-44 sm:w-56">
+                        <th className="px-4 py-2.5 font-semibold text-gray-800 w-44 sm:w-56">
                           Parameters
                         </th>
-                        <th className="px-4 py-2.5 font-semibold text-gray-700">
+                        <th className="px-4 py-2.5 font-semibold text-gray-800">
                           Description
                         </th>
                       </tr>
@@ -638,7 +638,7 @@ const ApiDocsPage = ({ user, onLogout }) => {
 
                 <div>
                   <p className="text-sm font-semibold text-gray-700 mb-1.5">Example response</p>
-                  <pre className="bg-gray-50 border border-gray-200 rounded-md p-3.5 text-xs sm:text-sm font-mono text-gray-800 overflow-x-auto leading-relaxed">
+                  <pre className="bg-gray-900 text-gray-100 rounded-md p-3.5 text-xs sm:text-sm font-mono overflow-x-auto leading-relaxed">
                     <code>{section.example}</code>
                   </pre>
                 </div>
