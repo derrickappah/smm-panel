@@ -495,18 +495,10 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
           return;
         }
 
-        // If session is expired or expiring in under 60 seconds, attempt explicit refresh
-        const nowSec = Date.now() / 1000;
-        if (session.expires_at && nowSec >= session.expires_at - 60) {
-          const { data: refreshData, error: refreshError } = await supabase.auth.refreshSession();
-          if (refreshError || !refreshData?.session?.access_token) {
-            console.warn('[Dashboard] Session expired and refresh failed on load, redirecting to login');
-            sessionStorage.removeItem('boostup_cached_user_profile');
-            if (onLogout) onLogout();
-            navigate('/auth?reason=session_expired', { replace: true });
-            return;
-          }
-        }
+        // Note: supabase.auth.getSession() already proactively refreshes expiring sessions
+        // in a clock-skew-safe and deduplicated manner. Avoid comparing raw Date.now() against
+        // session.expires_at here, as devices with skewed local clocks (e.g. +1 to +8 hours ahead)
+        // would falsely see a brand-new session as expired and force an immediate logout loop.
       } catch (err) {
         console.error('[Dashboard] Error verifying session validity:', err);
       }

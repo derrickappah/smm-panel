@@ -160,10 +160,26 @@ function App() {
         // Load user profile only when user changes or is explicitly updated (skip redundant DB hits on TOKEN_REFRESHED)
         if (loadedProfileUserId !== session.user.id || event === 'USER_UPDATED') {
           loadedProfileUserId = session.user.id;
-          loadUserProfile(session.user.id);
+          // Ensure loading is true if user is not yet populated (e.g. fresh login from /auth)
+          // so protected routes like /dashboard don't redirect back to /auth before loadUserProfile finishes.
+          setUser((currentUser) => {
+            if (!currentUser || currentUser.id !== session.user.id) {
+              setLoading(true);
+            }
+            return currentUser;
+          });
+          loadUserProfile(session.user.id, 0, session.user);
         } else {
-          clearTimeout(fallbackTimeout);
-          setLoading(false);
+          // Only clear loading if loadUserProfile has already populated user;
+          // otherwise a rapid TOKEN_REFRESHED event right after SIGNED_IN would clear loading
+          // while loadUserProfile is still in flight, bouncing /dashboard back to /auth!
+          setUser((currentUser) => {
+            if (currentUser && currentUser.id === session.user.id) {
+              clearTimeout(fallbackTimeout);
+              setLoading(false);
+            }
+            return currentUser;
+          });
         }
 
         // Verify device session only when token changes (avoids duplicate calls on mount/token refresh)
@@ -215,10 +231,11 @@ function App() {
     };
   }, []);
 
-  const loadUserProfile = useCallback(async (userId, retryCount = 0) => {
+  const loadUserProfile = useCallback(async (userId, retryCount = 0, sessionUser = null) => {
     if (!userId) return;
     
     console.log(`[PROFILE] Loading profile for: ${userId} (attempt ${retryCount + 1})`);
+    let isRetrying = false;
     try {
       const { data: profile, error } = await supabase
         .from("profiles")
@@ -228,10 +245,33 @@ function App() {
 
       if (error) {
         console.error("[PROFILE] Error loading profile:", error.message || error);
-        setUser(null);
-        try {
-          sessionStorage.removeItem('boostup_cached_user_profile');
-        } catch {}
+        if (retryCount < 2) {
+          isRetrying = true;
+          setTimeout(() => {
+            loadUserProfile(userId, retryCount + 1, sessionUser);
+          }, 500);
+          return;
+        }
+        // If a valid auth session exists, preserve existing user or use minimal session fallback
+        // rather than kicking an authenticated user back to /auth on transient network errors
+        if (sessionUser && sessionUser.id === userId) {
+          const fallbackName = sessionUser.user_metadata?.full_name ||
+                               sessionUser.user_metadata?.name ||
+                               (sessionUser.email ? sessionUser.email.split('@')[0] : 'User');
+          setUser((prev) => prev?.id === userId ? prev : {
+            id: sessionUser.id,
+            email: sessionUser.email,
+            name: fallbackName,
+            role: 'user',
+            balance: 0.0,
+            phone_number: sessionUser.user_metadata?.phone_number || null,
+          });
+        } else {
+          setUser(null);
+          try {
+            sessionStorage.removeItem('boostup_cached_user_profile');
+          } catch {}
+        }
       } else if (profile) {
         console.log(`[PROFILE] Profile loaded successfully for ${profile.email} (Role: ${profile.role})`);
         setUser(profile);
@@ -247,15 +287,17 @@ function App() {
       } else if (retryCount < 3) {
         // Retry shortly in case trigger on auth.users is slightly delayed during OAuth or initial signup
         console.log(`[PROFILE] Profile not yet found, retrying in 600ms (attempt ${retryCount + 1})...`);
+        isRetrying = true;
         setTimeout(() => {
-          loadUserProfile(userId, retryCount + 1);
+          loadUserProfile(userId, retryCount + 1, sessionUser);
         }, 600);
         return;
       } else {
         console.warn("[PROFILE] No profile found for user ID after retries, attempting fallback creation...");
         try {
-          const { data: authData } = await supabase.auth.getUser();
-          const authUser = authData?.user;
+          const authUser = (sessionUser && sessionUser.id === userId)
+            ? sessionUser
+            : (await supabase.auth.getUser())?.data?.user;
           if (authUser && authUser.id === userId) {
             const userName = authUser.user_metadata?.full_name ||
                              authUser.user_metadata?.name ||
@@ -290,16 +332,39 @@ function App() {
       }
     } catch (error) {
       console.error("[PROFILE] Exception in loadUserProfile:", error);
-      setUser(null);
+      if (retryCount < 2) {
+        isRetrying = true;
+        setTimeout(() => {
+          loadUserProfile(userId, retryCount + 1, sessionUser);
+        }, 500);
+        return;
+      }
+      if (sessionUser && sessionUser.id === userId) {
+        const fallbackName = sessionUser.user_metadata?.full_name ||
+                             sessionUser.user_metadata?.name ||
+                             (sessionUser.email ? sessionUser.email.split('@')[0] : 'User');
+        setUser((prev) => prev?.id === userId ? prev : {
+          id: sessionUser.id,
+          email: sessionUser.email,
+          name: fallbackName,
+          role: 'user',
+          balance: 0.0,
+          phone_number: sessionUser.user_metadata?.phone_number || null,
+        });
+      } else {
+        setUser(null);
+      }
     } finally {
-      setLoading(false);
+      if (!isRetrying) {
+        setLoading(false);
+      }
     }
   }, []);
 
   const refreshUser = useCallback(async () => {
     const { data: { session } } = await supabase.auth.getSession();
     if (session?.user) {
-      await loadUserProfile(session.user.id);
+      await loadUserProfile(session.user.id, 0, session.user);
     }
   }, [loadUserProfile]);
 
