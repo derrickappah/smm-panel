@@ -92,41 +92,123 @@ if (isConfigured) {
   // immediately in the past relative to `Date.now()`, causing @supabase/auth-js to fire an endless
   // refresh loop every 10 seconds and on every `getSession()` call until Refresh Token Rotation
   // invalidates the session and signs the user out (`SIGNED_OUT`).
+  const normalizeSessionExpiryInPlace = (session) => {
+    if (!session?.access_token) return session;
+    const nowClientSec = Math.round(Date.now() / 1000);
+    const jwtTimes = parseJwtTimestamps(session.access_token);
+    const expiresInSec = (typeof session.expires_in === 'number' && session.expires_in > 0)
+      ? session.expires_in
+      : (jwtTimes?.exp && jwtTimes?.iat && jwtTimes.exp > jwtTimes.iat)
+        ? (jwtTimes.exp - jwtTimes.iat)
+        : 3600;
+
+    // Detect if device clock is skewed relative to server JWT issuance time (`iat`)
+    // or if `session.expires_at` is already within GoTrue's 90s EXPIRY_MARGIN_MS on a newly saved session
+    const rawSkew = jwtTimes?.iat ? (nowClientSec - jwtTimes.iat) : 0;
+    const isFreshOrSkewed = Math.abs(rawSkew) > 90 ||
+      !session.expires_at ||
+      session.expires_at <= nowClientSec + 120;
+
+    if (isFreshOrSkewed) {
+      session.expires_in = expiresInSec;
+      session.expires_at = nowClientSec + expiresInSec;
+    }
+    return session;
+  };
+
   if (typeof supabase.auth._saveSession === 'function') {
     const originalSaveSession = supabase.auth._saveSession.bind(supabase.auth);
     supabase.auth._saveSession = async function(session) {
-      if (session?.access_token) {
-        const nowClientSec = Math.round(Date.now() / 1000);
-        const jwtTimes = parseJwtTimestamps(session.access_token);
-        const expiresInSec = (typeof session.expires_in === 'number' && session.expires_in > 0)
-          ? session.expires_in
-          : (jwtTimes?.exp && jwtTimes?.iat && jwtTimes.exp > jwtTimes.iat)
-            ? (jwtTimes.exp - jwtTimes.iat)
-            : 3600;
-
-        // Detect if device clock is skewed relative to server JWT issuance time (`iat`)
-        // or if `session.expires_at` is already in the past on a newly saved session
-        const rawSkew = jwtTimes?.iat ? (nowClientSec - jwtTimes.iat) : 0;
-        const isFreshOrSkewed = Math.abs(rawSkew) > 120 ||
-          (session.expires_at && session.expires_at <= nowClientSec + 60);
-
-        if (isFreshOrSkewed) {
-          session = {
-            ...session,
-            expires_in: expiresInSec,
-            expires_at: nowClientSec + expiresInSec,
-          };
-        }
-      }
+      normalizeSessionExpiryInPlace(session);
       return originalSaveSession(session);
     };
   }
 
-  // Also guard `setSession` (used by phone login `/api/auth/login-phone`) because
-  // GoTrueClient._setSession decodes `payload.exp` from the JWT and checks `payload.exp <= Date.now() / 1000`,
-  // which immediately triggers an unnecessary `_callRefreshToken` if the device clock is ahead.
-  // Even after `_setSession` finishes, ensure the saved session has a client-relative `expires_at`.
-  // (Handled automatically by `_saveSession` hook above!)
+  // Also guard `__loadSession` so any pre-existing session stored in localStorage with an
+  // unadjusted server `expires_at` (saved before this fix) is normalized before GoTrue checks
+  // `currentSession.expires_at * 1000 - Date.now() < EXPIRY_MARGIN_MS`.
+  const normalizedStoredTokens = new Set();
+  if (typeof supabase.auth.__loadSession === 'function' && supabase.auth.storage && supabase.auth.storageKey) {
+    const originalLoadSession = supabase.auth.__loadSession.bind(supabase.auth);
+    supabase.auth.__loadSession = async function() {
+      try {
+        const raw = supabase.auth.storage.getItem(supabase.auth.storageKey);
+        if (raw && typeof raw === 'string') {
+          const parsed = JSON.parse(raw);
+          if (parsed?.access_token && !normalizedStoredTokens.has(parsed.access_token)) {
+            normalizedStoredTokens.add(parsed.access_token);
+            const nowClientSec = Math.round(Date.now() / 1000);
+            const jwtTimes = parseJwtTimestamps(parsed.access_token);
+            // If the device clock is ahead of JWT `iat` by >90s and `expires_at` hasn't been normalized
+            // to client clock yet (`expires_at <= jwtTimes.exp + 60`), normalize it once in storage.
+            if (
+              jwtTimes?.iat &&
+              jwtTimes?.exp &&
+              jwtTimes.exp > jwtTimes.iat &&
+              nowClientSec - jwtTimes.iat > 90 &&
+              parsed.expires_at &&
+              parsed.expires_at <= jwtTimes.exp + 60
+            ) {
+              const ttl = jwtTimes.exp - jwtTimes.iat;
+              parsed.expires_in = ttl;
+              parsed.expires_at = nowClientSec + ttl;
+              supabase.auth.storage.setItem(supabase.auth.storageKey, JSON.stringify(parsed));
+            }
+          }
+        }
+      } catch {
+        // Ignore storage parse errors
+      }
+      return originalLoadSession();
+    };
+  }
+
+  // Also guard `_setSession` (used by phone login `/api/auth/login-phone`) because
+  // GoTrueClient._setSession decodes `payload.exp` from the JWT and checks `payload.exp <= Date.now() / 1000`
+  // BEFORE calling `_saveSession`, which immediately triggers an unnecessary `_callRefreshToken`
+  // on a brand-new token if the user's device clock is ahead of server UTC time.
+  if (typeof supabase.auth._setSession === 'function') {
+    const originalSetSession = supabase.auth._setSession.bind(supabase.auth);
+    supabase.auth._setSession = async function(currentSession) {
+      if (currentSession?.access_token && currentSession?.refresh_token) {
+        const jwtTimes = parseJwtTimestamps(currentSession.access_token);
+        const nowClientSec = Math.round(Date.now() / 1000);
+        // Whenever `currentSession.user` is already provided (from `/api/auth/login-phone`) or the
+        // device clock is skewed ahead of `iat` by >90s on a valid token (`exp > iat`), save directly
+        // with a client-relative `expires_at` without an extra `/auth/v1/user` or `/auth/v1/token` call.
+        if (
+          jwtTimes?.exp &&
+          jwtTimes?.iat &&
+          jwtTimes.exp > jwtTimes.iat &&
+          (currentSession.user || nowClientSec - jwtTimes.iat > 90 || jwtTimes.exp <= nowClientSec + 120)
+        ) {
+          let user = currentSession.user || null;
+          if (!user && typeof supabase.auth._getUser === 'function') {
+            const { data, error } = await supabase.auth._getUser(currentSession.access_token);
+            if (error) {
+              return { data: { session: null, user: null }, error };
+            }
+            user = data?.user || null;
+          }
+          const expiresInSec = jwtTimes.exp - jwtTimes.iat;
+          const session = {
+            access_token: currentSession.access_token,
+            refresh_token: currentSession.refresh_token,
+            user,
+            token_type: currentSession.token_type || 'bearer',
+            expires_in: expiresInSec,
+            expires_at: nowClientSec + expiresInSec,
+          };
+          await supabase.auth._saveSession(session);
+          if (typeof supabase.auth._notifyAllSubscribers === 'function') {
+            await supabase.auth._notifyAllSubscribers('SIGNED_IN', session);
+          }
+          return { data: { user: session.user, session }, error: null };
+        }
+      }
+      return originalSetSession(currentSession);
+    };
+  }
 
   // Deduplicate concurrent refreshSession() calls to prevent Refresh Token Rotation races
   const originalRefreshSession = supabase.auth.refreshSession.bind(supabase.auth);

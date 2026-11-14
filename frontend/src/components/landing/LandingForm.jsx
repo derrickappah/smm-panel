@@ -157,14 +157,14 @@ export const LandingForm = () => {
                         }
                         setCaptchaToken('');
                         const errorMsg = data.error || 'Login failed. Please check your credentials.';
-                        await logLoginAttempt({ success: false, email: cleanPhone, error: errorMsg });
                         toast.error(errorMsg);
                         return;
                     }
 
                     const { error: sessionError } = await supabase.auth.setSession({
                         access_token: data.session.access_token,
-                        refresh_token: data.session.refresh_token
+                        refresh_token: data.session.refresh_token,
+                        user: data.user
                     });
 
                     if (sessionError) {
@@ -208,7 +208,9 @@ export const LandingForm = () => {
                 }
 
                 if (authUser) {
-                    await logLoginAttempt({ success: true, email: authUser.email || loginIdentifier });
+                    if (!isPhone) {
+                        await logLoginAttempt({ success: true, email: authUser.email || loginIdentifier });
+                    }
                     toast.success('Welcome back!');
                     navigate('/dashboard');
                 }

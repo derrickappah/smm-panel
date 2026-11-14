@@ -111,20 +111,29 @@ export async function logUserActivity({
       });
 
     if (error) {
-      // Fallback to server endpoint if client-side insert hits 401/403/RLS failure
-      try {
-        await fetch('/api/auth/log-event', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            action_type,
-            description,
-            metadata: enrichedMetadata,
-            severity,
-            email: metadata?.email || user?.email || null
-          })
-        });
-      } catch {}
+      // Only fallback to unauthenticated server endpoint for pre-auth security events
+      const unauthAllowedActions = [
+        'login_failed',
+        'login_attempt',
+        'password_reset_requested',
+        'otp_failed',
+        'suspicious_activity_client'
+      ];
+      if (unauthAllowedActions.includes(action_type)) {
+        try {
+          await fetch('/api/auth/log-event', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              action_type,
+              description,
+              metadata: enrichedMetadata,
+              severity,
+              email: metadata?.email || user?.email || null
+            })
+          });
+        } catch {}
+      }
       return { success: false, error: error.message };
     }
 

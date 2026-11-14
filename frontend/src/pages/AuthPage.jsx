@@ -472,12 +472,6 @@ const AuthPage = () => {
             setCaptchaToken('');
             const errorMsg = data.error || 'Login failed. Please check your credentials.';
 
-            await logLoginAttempt({
-              success: false,
-              email: cleanPhone,
-              error: errorMsg
-            });
-
             toast.error(errorMsg);
             setLoading(false);
             return;
@@ -486,7 +480,8 @@ const AuthPage = () => {
           // Set Supabase session in browser client
           const { error: sessionError } = await supabase.auth.setSession({
             access_token: data.session.access_token,
-            refresh_token: data.session.refresh_token
+            refresh_token: data.session.refresh_token,
+            user: data.user
           });
 
           if (sessionError) {
@@ -551,11 +546,13 @@ const AuthPage = () => {
             login_method: isPhone ? 'phone' : 'email'
           });
 
-          // Log successful login (non-blocking)
-          logLoginAttempt({
-            success: true,
-            email: authUser.email || loginIdentifier
-          }).catch(() => {});
+          // Log successful login (non-blocking; phone login already logs server-side in /api/auth/login-phone)
+          if (!isPhone) {
+            logLoginAttempt({
+              success: true,
+              email: authUser.email || loginIdentifier
+            }).catch(() => {});
+          }
 
           toast.success('Welcome back!');
 
