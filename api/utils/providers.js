@@ -1536,3 +1536,302 @@ export function normalizeCancelResponse(payload, requestedIds = []) {
 }
 
 
+
+/* ------------------------------------------------------------------------- *
+ * Extended SMM v2 Order Placement (All 15 Order Types), Batch Status & Refill
+ * ------------------------------------------------------------------------- */
+
+const EXTRA_ORDER_PARAM_KEYS = [
+    'runs',
+    'interval',
+    'usernames',
+    'hashtags',
+    'hashtag',
+    'username',
+    'media',
+    'answer_number',
+    'groups',
+    'min',
+    'max',
+    'posts',
+    'old_posts',
+    'delay',
+    'expiry',
+    'country',
+    'device',
+    'type_of_traffic',
+    'google_keyword',
+    'referring_url'
+];
+
+/**
+ * Places an order with any built-in or dynamic provider, forwarding all
+ * standard and extended SMM v2 parameters across all 15 order types.
+ */
+export async function placeProviderOrderExtended(provider, params = {}) {
+    const slug = String(provider || '').toLowerCase().trim();
+    const hasExtra = EXTRA_ORDER_PARAM_KEYS.some(
+        k => params[k] !== undefined && params[k] !== null && String(params[k]).trim() !== ''
+    );
+
+    if (!hasExtra) {
+        return await placeProviderOrder(slug, params);
+    }
+
+    const endpoint = PROVIDER_CANCEL_ENDPOINTS[slug];
+    if (!endpoint) {
+        const { getDynamicProviderBySlug, placeDynamicOrder } = await import('./dynamicProviderClient.js');
+        const dynamicProvider = await getDynamicProviderBySlug(slug);
+        if (dynamicProvider && dynamicProvider.status === 'active') {
+            return await placeDynamicOrder(dynamicProvider, params);
+        }
+        throw new Error(`Unsupported provider: ${provider}`);
+    }
+
+    const { url: apiUrl, key: apiKey } = await getProviderCredentials(slug, endpoint.defaultUrl);
+    if (!apiKey || String(apiKey).includes('PLACEHOLDER')) {
+        throw new Error(`${provider} API key not configured`);
+    }
+
+    const payload = {
+        key: apiKey,
+        action: 'add',
+        service: String(params.service).trim()
+    };
+
+    if (params.link !== undefined && params.link !== null && String(params.link).trim() !== '') {
+        payload.link = String(params.link).trim();
+    }
+    if (params.quantity !== undefined && params.quantity !== null && String(params.quantity).trim() !== '') {
+        payload.quantity = endpoint.json ? parseInt(params.quantity, 10) : String(params.quantity);
+    }
+    if (params.comments !== undefined && params.comments !== null && String(params.comments).trim() !== '') {
+        payload.comments = Array.isArray(params.comments) ? params.comments.join('\n') : String(params.comments).trim();
+    }
+
+    for (const k of EXTRA_ORDER_PARAM_KEYS) {
+        const val = params[k];
+        if (val !== undefined && val !== null && String(val).trim() !== '') {
+            payload[k] = Array.isArray(val) ? val.join('\n') : String(val).trim();
+        }
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+
+    try {
+        const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': endpoint.json ? 'application/json' : 'application/x-www-form-urlencoded' },
+            body: endpoint.json ? JSON.stringify(payload) : new URLSearchParams(payload).toString(),
+            signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+
+        let data = null;
+        try {
+            data = await response.json();
+        } catch {
+            data = null;
+        }
+
+        if (!response.ok) {
+            const errorMessage = data?.error || data?.message || `${provider} API error: ${response.status}`;
+            const error = new Error(errorMessage);
+            error.providerDetails = data;
+            error.providerStatus = response.status;
+            throw error;
+        }
+
+        return data;
+    } catch (err) {
+        clearTimeout(timeoutId);
+        throw err;
+    }
+}
+
+/**
+ * Resolves API URL, API key, and JSON mode for any built-in or dynamic provider.
+ */
+export async function resolveProviderConnection(provider) {
+    const slug = String(provider || '').toLowerCase().trim();
+    const endpoint = PROVIDER_CANCEL_ENDPOINTS[slug];
+    if (endpoint) {
+        const { url, key } = await getProviderCredentials(slug, endpoint.defaultUrl);
+        return { slug, apiUrl: url, apiKey: key, isJson: !!endpoint.json };
+    }
+    const { getDynamicProviderBySlug } = await import('./dynamicProviderClient.js');
+    const dynamicProvider = await getDynamicProviderBySlug(slug);
+    if (!dynamicProvider || dynamicProvider.status !== 'active') {
+        throw new Error(`Unsupported provider: ${provider}`);
+    }
+    return {
+        slug,
+        apiUrl: dynamicProvider.api_url,
+        apiKey: dynamicProvider.api_key,
+        isJson: false
+    };
+}
+
+/**
+ * Creates a refill request at the upstream provider for one or more provider order IDs.
+ *
+ * @param {string} provider - Provider slug
+ * @param {Array<string|number>|string|number} providerOrderIds - Single ID or array of IDs (max 100)
+ * @returns {Promise<any>} Raw parsed provider response
+ */
+export async function createProviderRefill(provider, providerOrderIds) {
+    const isBulk = Array.isArray(providerOrderIds);
+    const ids = (isBulk ? providerOrderIds : [providerOrderIds])
+        .map(id => String(id).trim())
+        .filter(Boolean)
+        .slice(0, 100);
+
+    if (ids.length === 0) throw new Error('No provider order IDs supplied for refill');
+
+    const { apiUrl, apiKey, isJson } = await resolveProviderConnection(provider);
+    if (!apiKey || String(apiKey).includes('PLACEHOLDER')) {
+        throw new Error(`${provider} API key not configured`);
+    }
+
+    const payload = {
+        key: apiKey,
+        action: 'refill'
+    };
+
+    if (isBulk && ids.length > 1) {
+        payload.orders = ids.join(',');
+    } else {
+        payload.order = ids[0];
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+
+    try {
+        const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': isJson ? 'application/json' : 'application/x-www-form-urlencoded' },
+            body: isJson ? JSON.stringify(payload) : new URLSearchParams(payload).toString(),
+            signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+        const data = await response.json().catch(() => null);
+        if (!response.ok && !data) {
+            throw new Error(`${provider} refill failed with status ${response.status}`);
+        }
+        return data;
+    } catch (err) {
+        clearTimeout(timeoutId);
+        throw err;
+    }
+}
+
+/**
+ * Fetches refill status from the upstream provider for one or more provider refill IDs.
+ *
+ * @param {string} provider - Provider slug
+ * @param {Array<string|number>|string|number} providerRefillIds - Single ID or array of IDs (max 100)
+ * @returns {Promise<any>} Raw parsed provider response
+ */
+export async function fetchProviderRefillStatus(provider, providerRefillIds) {
+    const isBulk = Array.isArray(providerRefillIds);
+    const ids = (isBulk ? providerRefillIds : [providerRefillIds])
+        .map(id => String(id).trim())
+        .filter(Boolean)
+        .slice(0, 100);
+
+    if (ids.length === 0) throw new Error('No provider refill IDs supplied');
+
+    const { apiUrl, apiKey, isJson } = await resolveProviderConnection(provider);
+    if (!apiKey || String(apiKey).includes('PLACEHOLDER')) {
+        throw new Error(`${provider} API key not configured`);
+    }
+
+    const payload = {
+        key: apiKey,
+        action: 'refill_status'
+    };
+
+    if (isBulk && ids.length > 1) {
+        payload.refills = ids.join(',');
+    } else {
+        payload.refill = ids[0];
+    }
+
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
+
+    try {
+        const response = await fetch(apiUrl, {
+            method: 'POST',
+            headers: { 'Content-Type': isJson ? 'application/json' : 'application/x-www-form-urlencoded' },
+            body: isJson ? JSON.stringify(payload) : new URLSearchParams(payload).toString(),
+            signal: controller.signal
+        });
+
+        clearTimeout(timeoutId);
+        const data = await response.json().catch(() => null);
+        if (!response.ok && !data) {
+            throw new Error(`${provider} refill_status failed with status ${response.status}`);
+        }
+        return data;
+    } catch (err) {
+        clearTimeout(timeoutId);
+        throw err;
+    }
+}
+
+/**
+ * Normalizes upstream refill creation response into Map<providerOrderId, { refillId, error }>.
+ */
+export function normalizeRefillCreateResponse(payload, requestedIds = []) {
+    const ids = (requestedIds || []).map(id => String(id).trim()).filter(Boolean);
+    const results = new Map();
+    const onlyId = ids.length === 1 ? ids[0] : null;
+
+    const parseEntry = (val) => {
+        if (val === undefined || val === null) {
+            return { refillId: null, error: 'Refill not available' };
+        }
+        if (typeof val === 'object') {
+            if (val.error) return { refillId: null, error: String(val.error) };
+            if (val.refill !== undefined) return parseEntry(val.refill);
+            if (val.id !== undefined) return { refillId: String(val.id), error: null };
+            return { refillId: null, error: 'Refill rejected by provider' };
+        }
+        return { refillId: String(val).trim(), error: null };
+    };
+
+    if (Array.isArray(payload)) {
+        for (const item of payload) {
+            if (item && typeof item === 'object') {
+                const oid = String(item.order ?? item.order_id ?? item.id ?? onlyId ?? '').trim();
+                if (oid) {
+                    results.set(oid, parseEntry(item.refill !== undefined ? item.refill : item));
+                }
+            }
+        }
+    } else if (payload && typeof payload === 'object') {
+        if (payload.refill !== undefined || payload.error !== undefined) {
+            const oid = String(payload.order ?? onlyId ?? '').trim();
+            if (oid) {
+                results.set(oid, parseEntry(payload.error ? { error: payload.error } : payload.refill));
+            }
+        } else {
+            for (const [k, v] of Object.entries(payload)) {
+                results.set(String(k).trim(), parseEntry(v));
+            }
+        }
+    }
+
+    for (const id of ids) {
+        if (!results.has(id)) {
+            results.set(id, { refillId: null, error: 'Refill not available for this order' });
+        }
+    }
+
+    return results;
+}

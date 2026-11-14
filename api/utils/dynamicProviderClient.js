@@ -222,7 +222,32 @@ export async function fetchDynamicServices(provider) {
  * Place order with a dynamic provider
  */
 export async function placeDynamicOrder(provider, params) {
-    const { service, link, quantity, runs, interval, comments } = params;
+    const {
+        service,
+        link,
+        quantity,
+        runs,
+        interval,
+        comments,
+        usernames,
+        hashtags,
+        hashtag,
+        username,
+        media,
+        answer_number,
+        groups,
+        min,
+        max,
+        posts,
+        old_posts,
+        delay,
+        expiry,
+        country,
+        device,
+        type_of_traffic,
+        google_keyword,
+        referring_url
+    } = params;
 
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), REQUEST_TIMEOUT);
@@ -231,14 +256,36 @@ export async function placeDynamicOrder(provider, params) {
         const bodyParams = {
             key: provider.api_key,
             action: 'add',
-            service: String(service).trim(),
-            link: link.trim(),
-            quantity: String(quantity)
+            service: String(service).trim()
         };
 
-        if (runs) bodyParams.runs = String(runs);
-        if (interval) bodyParams.interval = String(interval);
+        if (link !== undefined && link !== null && String(link).trim() !== '') {
+            bodyParams.link = String(link).trim();
+        }
+        if (quantity !== undefined && quantity !== null && String(quantity).trim() !== '') {
+            bodyParams.quantity = String(quantity);
+        }
+        if (runs !== undefined && runs !== null && String(runs).trim() !== '') bodyParams.runs = String(runs);
+        if (interval !== undefined && interval !== null && String(interval).trim() !== '') bodyParams.interval = String(interval);
         if (comments) bodyParams.comments = Array.isArray(comments) ? comments.join('\n') : String(comments);
+        if (usernames) bodyParams.usernames = Array.isArray(usernames) ? usernames.join('\n') : String(usernames);
+        if (hashtags) bodyParams.hashtags = Array.isArray(hashtags) ? hashtags.join('\n') : String(hashtags);
+        if (hashtag !== undefined && hashtag !== null) bodyParams.hashtag = String(hashtag);
+        if (username !== undefined && username !== null) bodyParams.username = String(username);
+        if (media !== undefined && media !== null) bodyParams.media = String(media);
+        if (answer_number !== undefined && answer_number !== null) bodyParams.answer_number = String(answer_number);
+        if (groups) bodyParams.groups = Array.isArray(groups) ? groups.join('\n') : String(groups);
+        if (min !== undefined && min !== null) bodyParams.min = String(min);
+        if (max !== undefined && max !== null) bodyParams.max = String(max);
+        if (posts !== undefined && posts !== null) bodyParams.posts = String(posts);
+        if (old_posts !== undefined && old_posts !== null) bodyParams.old_posts = String(old_posts);
+        if (delay !== undefined && delay !== null) bodyParams.delay = String(delay);
+        if (expiry !== undefined && expiry !== null) bodyParams.expiry = String(expiry);
+        if (country !== undefined && country !== null) bodyParams.country = String(country);
+        if (device !== undefined && device !== null) bodyParams.device = String(device);
+        if (type_of_traffic !== undefined && type_of_traffic !== null) bodyParams.type_of_traffic = String(type_of_traffic);
+        if (google_keyword !== undefined && google_keyword !== null) bodyParams.google_keyword = String(google_keyword);
+        if (referring_url !== undefined && referring_url !== null) bodyParams.referring_url = String(referring_url);
 
         const formData = new URLSearchParams(bodyParams);
 

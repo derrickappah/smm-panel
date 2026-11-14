@@ -44,6 +44,10 @@
       "memory": 512,
       "maxDuration": 60
     },
+    "api/v2.js": {
+      "memory": 512,
+      "maxDuration": 60
+    },
     "api/reject-*.js": {
       "memory": 128,
       "maxDuration": 10

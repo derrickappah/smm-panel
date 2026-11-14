@@ -72,7 +72,8 @@ const ServicesPage = ({ user, onLogout }) => {
     if (searchQuery.trim() !== '') {
       const query = searchQuery.toLowerCase();
       result = result.filter(
-        s => (s.name || '').toLowerCase().includes(query) || 
+        s => String(s.api_service_id || '').includes(query) ||
+             (s.name || '').toLowerCase().includes(query) || 
              (s.description || '').toLowerCase().includes(query) ||
              (s.platform || '').toLowerCase().includes(query)
       );
@@ -88,7 +89,8 @@ const ServicesPage = ({ user, onLogout }) => {
     if (searchQuery.trim() !== '') {
       const query = searchQuery.toLowerCase();
       result = result.filter(
-        p => (p.name || '').toLowerCase().includes(query) || 
+        p => String(p.api_service_id || '').includes(query) ||
+             (p.name || '').toLowerCase().includes(query) || 
              (p.description || '').toLowerCase().includes(query) ||
              (p.platform || '').toLowerCase().includes(query)
       );
@@ -337,6 +339,11 @@ const ServicesPage = ({ user, onLogout }) => {
                       <span className="text-xs font-medium px-2.5 py-1 rounded border bg-purple-100 text-purple-700 border-purple-200">
                         {pkg.platform}
                       </span>
+                      {pkg.api_service_id && (
+                        <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-purple-200/70 text-purple-900">
+                          ID: {pkg.api_service_id}
+                        </span>
+                      )}
                     </div>
                     <div className="text-right">
                       <p className="text-lg sm:text-xl font-bold text-purple-600">{pkg.price} GHS</p>
@@ -441,6 +448,11 @@ const ServicesPage = ({ user, onLogout }) => {
                         <span className={`text-xs font-medium px-2.5 py-1 rounded border ${getPlatformBadgeColor()}`}>
                           {service.platform}
                         </span>
+                        {service.api_service_id && (
+                          <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200">
+                            ID: {service.api_service_id}
+                          </span>
+                        )}
                       </div>
                       <div className="text-right">
                         <p className="text-xl sm:text-2xl font-bold text-gray-900">₵{service.rate}</p>

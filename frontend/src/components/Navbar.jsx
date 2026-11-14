@@ -7,7 +7,7 @@ import {
   DropdownMenuItem,
   DropdownMenuTrigger,
 } from "@/components/ui/dropdown-menu";
-import { Home, Package, History, Shield, LogOut, Menu, X, User, HelpCircle, Headphones, Receipt, FileText, MessageCircleQuestion, Gift, MoreHorizontal, Activity } from 'lucide-react';
+import { Home, Package, History, Shield, LogOut, Menu, X, User, HelpCircle, Headphones, Receipt, FileText, MessageCircleQuestion, Gift, MoreHorizontal, Activity, Code } from 'lucide-react';
 // import AnnouncementBar from './AnnouncementBar';
 
 const Navbar = ({ user, onLogout }) => {
@@ -20,6 +20,7 @@ const Navbar = ({ user, onLogout }) => {
     { path: '/services', label: 'Services', icon: Package },
     { path: '/orders', label: 'Orders', icon: History },
     { path: '/transactions', label: 'Transactions', icon: Receipt },
+    { path: '/api-docs', label: 'API', icon: Code },
     { path: '/reward', label: 'Claim Reward', icon: Gift },
     { path: '/support', label: 'Support', icon: HelpCircle },
     { path: '/support?topic=drop', label: 'Drop Issues Support', icon: Headphones },

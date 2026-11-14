@@ -51,6 +51,7 @@ const DevDashboard = lazy(() => import("@/pages/admin/DevDashboard"));
 const AdminMonitoringDashboard = lazy(() => import("@/pages/admin/AdminMonitoringDashboard"));
 const HubtelSuccess = lazy(() => import("@/pages/payment/Success"));
 const HubtelCancelled = lazy(() => import("@/pages/payment/Cancelled"));
+const ApiDocsPage = lazy(() => import("@/pages/ApiDocsPage"));
 import RewardPage from "@/pages/RewardPage";
 const ReferralsPage = lazy(() => import("@/pages/ReferralsPage"));
 import DashboardSkeleton from "@/components/dashboard/DashboardSkeleton";
@@ -413,7 +414,10 @@ function App() {
                 <Routes>
                   {/* Public Routes */}
                   <Route path="/" element={<InitialRedirect />} />
-                  <Route path="/services" element={<ServicesPage />} />
+                  <Route path="/services" element={<ServicesPage user={user} onLogout={logout} />} />
+                  <Route path="/api-docs" element={<ApiDocsPage user={user} onLogout={logout} />} />
+                  <Route path="/account" element={<ApiDocsPage user={user} onLogout={logout} />} />
+                  <Route path="/api" element={<ApiDocsPage user={user} onLogout={logout} />} />
                   <Route path="/pricing" element={<PricingPage />} />
                   <Route path="/about" element={<AboutPage />} />
                   <Route path="/terms" element={<TermsPage />} />
