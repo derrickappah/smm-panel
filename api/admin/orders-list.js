@@ -51,7 +51,9 @@ export default async function handler(req, res) {
       statusFilter = 'all',
       dateFilter = '',
       searchTerm = '',
-      searchType = 'all'
+      searchType = 'all',
+      apiOnly = false,
+      orderTypeFilter = 'all'
     } = body;
 
     const pageNum = Math.max(0, parseInt(page, 10) || 0);
@@ -67,28 +69,38 @@ export default async function handler(req, res) {
     }
 
     // Helper to build base query with status, date, and search filters
-    const buildBaseOrdersQuery = () => {
+    const buildBaseOrdersQuery = async () => {
       // Always request a count: the client derives total pages from `total`, so dropping the count
       // on page > 0 made `total` collapse to the page size and hid pages 2+ from the pager.
       let q = supabase
         .from('orders')
         .select(`
-          id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status, 
-          smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, 
+          id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status,
+          start_count, remains, runs, interval, api_order_params,
+          smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id,
           component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo,
-          dynamic_provider, dynamic_order_id, comments,
+          dynamic_provider, dynamic_order_id, comments, last_provider_error, provider_error_details,
           created_at, completed_at, refund_status, last_status_check,
           services (
-            name, platform, service_type, send_to_telegram, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, 
-            worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, is_combo
+            id, api_service_id, name, platform, service_type, send_to_telegram, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, 
+            worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo
           ),
           promotion_packages (
-            name, platform, service_type, smmgen_service_id, oldsmm_service_id, apiowner_service_id, is_combo
+            id, api_service_id, name, platform, service_type, smmgen_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo
           ),
           profiles (
-            name, email, phone_number
+            name, email, phone_number, role
           )
         `, searchTerm?.trim() ? { count: 'estimated' } : { count: 'exact' });
+
+      // Filter to API v2 orders only when requested
+      if (apiOnly) {
+        q = q.not('api_order_params', 'is', null);
+      }
+
+      if (orderTypeFilter && orderTypeFilter !== 'all') {
+        q = q.contains('api_order_params', { order_type: orderTypeFilter });
+      }
 
       // Apply status filter
       if (statusFilter && statusFilter !== 'all') {
@@ -133,7 +145,13 @@ export default async function handler(req, res) {
           `worldofsmm_order_id.ilike.${searchPattern}`,
           `g1618_order_id.ilike.${searchPattern}`,
           `oldsmm_order_id.ilike.${searchPattern}`,
-          `apiowner_order_id.ilike.${searchPattern}`
+          `apiowner_order_id.ilike.${searchPattern}`,
+          `tiksta_order_id.ilike.${searchPattern}`,
+          `smmraja_order_id.ilike.${searchPattern}`,
+          `smmtake_order_id.ilike.${searchPattern}`,
+          `quickmedia_order_id.ilike.${searchPattern}`,
+          `dynamic_order_id.ilike.${searchPattern}`,
+          `service_name.ilike.${searchPattern}`
         ];
 
         if (searchType === 'link' || searchType === 'all') {
@@ -142,10 +160,23 @@ export default async function handler(req, res) {
 
         if (isUuid) {
           conds.push(`id.eq.${trimmedSearch}`);
+          conds.push(`user_id.eq.${trimmedSearch}`);
         }
 
         if (isNumeric) {
           conds.push(`jbsmmpanel_order_id.eq.${trimmedSearch}`);
+          conds.push(`api_order_id.eq.${trimmedSearch}`);
+        }
+
+        const { data: matchingProfiles } = await supabase
+          .from('profiles')
+          .select('id')
+          .or(`email.ilike.${searchPattern},name.ilike.${searchPattern}`)
+          .limit(30);
+
+        if (matchingProfiles && matchingProfiles.length > 0) {
+          const userIds = matchingProfiles.map(p => p.id).join(',');
+          conds.push(`user_id.in.(${userIds})`);
         }
 
         q = q.or(conds.join(','));
@@ -155,7 +186,8 @@ export default async function handler(req, res) {
     };
 
     // Execute paginated order query
-    const { data: orders, error: ordersError, count: totalCount } = await buildBaseOrdersQuery().range(from, to);
+    const baseQuery = await buildBaseOrdersQuery();
+    const { data: orders, error: ordersError, count: totalCount } = await baseQuery.range(from, to);
 
     if (ordersError) {
       console.error('Server Action Orders List DB Error:', ordersError);
