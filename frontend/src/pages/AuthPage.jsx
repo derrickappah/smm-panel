@@ -742,6 +742,35 @@ const AuthPage = () => {
 
         {/* Header: Guide Pill, Logo & Social Proof */}
         <div className="relative mx-auto w-full max-w-[360px] mb-4 animate-fadeIn">
+          <style>{`
+            @keyframes youtube-preview-pulse {
+              0% {
+                box-shadow: 0 0 0 0 rgba(220, 38, 38, 0.55), 0 2px 8px -2px rgba(220, 38, 38, 0.25);
+                transform: scale(1);
+              }
+              50% {
+                box-shadow: 0 0 0 6px rgba(220, 38, 38, 0.16), 0 6px 16px -2px rgba(220, 38, 38, 0.35);
+                transform: scale(1.06);
+              }
+              100% {
+                box-shadow: 0 0 0 11px rgba(220, 38, 38, 0), 0 2px 8px -2px rgba(220, 38, 38, 0.2);
+                transform: scale(1);
+              }
+            }
+            .youtube-preview-pulse {
+              animation: youtube-preview-pulse 1.8s ease-in-out infinite;
+              will-change: transform, box-shadow;
+            }
+            .youtube-preview-pulse:hover,
+            .youtube-preview-pulse:focus-visible {
+              animation-play-state: paused;
+            }
+            @media (prefers-reduced-motion: reduce) {
+              .youtube-preview-pulse {
+                animation: none;
+              }
+            }
+          `}</style>
           {/* How to Register & Use the Site Pill */}
           <div className="flex justify-center pr-8 sm:pr-10 mb-5">
             <a
@@ -832,7 +861,7 @@ const AuthPage = () => {
                 href="https://youtu.be/QopnbFUUvdM?si=Y1k_Xlc7OvLrvyqX"
                 target="_blank"
                 rel="noopener noreferrer"
-                className="relative block rounded-lg overflow-hidden shadow-sm border border-gray-200 group cursor-pointer bg-black"
+                className="youtube-preview-pulse relative block rounded-lg overflow-hidden shadow-sm border border-red-300/80 group cursor-pointer bg-black"
                 style={{ width: 70, height: 40 }}
                 title="Watch BoostUp GH Demo"
               >
@@ -843,11 +872,14 @@ const AuthPage = () => {
                   loading="lazy"
                 />
                 <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
-                  <div className="w-5 h-5 rounded-full bg-red-600/90 flex items-center justify-center shadow-sm">
-                    <svg className="w-2.5 h-2.5 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24">
-                      <path d="M8 5v14l11-7z" />
-                    </svg>
-                  </div>
+                  <span className="relative flex items-center justify-center w-5 h-5">
+                    <span className="absolute inset-0 rounded-full bg-red-500 opacity-60 animate-ping motion-reduce:animate-none" />
+                    <span className="relative w-5 h-5 rounded-full bg-red-600/95 flex items-center justify-center shadow-sm">
+                      <svg className="w-2.5 h-2.5 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                        <path d="M8 5v14l11-7z" />
+                      </svg>
+                    </span>
+                  </span>
                 </div>
               </a>
             </div>
