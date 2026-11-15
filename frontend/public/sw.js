@@ -1,6 +1,6 @@
 // Service Worker for offline support and caching
-const CACHE_NAME = 'boostup-gh-v4';
-const RUNTIME_CACHE = 'boostup-gh-runtime-v4';
+const CACHE_NAME = 'boostup-gh-v5';
+const RUNTIME_CACHE = 'boostup-gh-runtime-v5';
 
 // Assets to cache on install
 const PRECACHE_ASSETS = [
@@ -63,17 +63,18 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Strategy: Cache First for static assets, Network First for HTML
-  if (request.destination === 'document') {
-    // HTML: Network First, fallback to cache
+  // Strategy: Cache First for static assets, Network First (no HTTP cache) for HTML
+  if (request.destination === 'document' || request.mode === 'navigate') {
+    // HTML: Always bypass browser HTTP cache so new deployments resolve updated chunk hashes
     event.respondWith(
-      fetch(request)
+      fetch(request, { cache: 'no-store' })
         .then((response) => {
-          // Clone the response
-          const responseToCache = response.clone();
-          caches.open(RUNTIME_CACHE).then((cache) => {
-            cache.put(request, responseToCache);
-          });
+          if (response && response.status === 200) {
+            const responseToCache = response.clone();
+            caches.open(RUNTIME_CACHE).then((cache) => {
+              cache.put(request, responseToCache);
+            });
+          }
           return response;
         })
         .catch(() => {
@@ -102,17 +103,29 @@ self.addEventListener('fetch', (event) => {
       );
       return;
     }
-    
+
+    const isJsOrCss = url.pathname.endsWith('.js') || url.pathname.endsWith('.css');
+
     // Static assets: Cache First, fallback to network
     event.respondWith(
       caches.match(request)
         .then((cachedResponse) => {
           if (cachedResponse) {
-            return cachedResponse;
+            const cachedType = cachedResponse.headers.get('content-type') || '';
+            // Evict corrupted/404 text or HTML entries if accidentally cached for JS/CSS
+            if (isJsOrCss && (cachedType.includes('text/html') || cachedType.includes('text/plain'))) {
+              caches.open(RUNTIME_CACHE).then((cache) => cache.delete(request));
+            } else {
+              return cachedResponse;
+            }
           }
           return fetch(request).then((response) => {
-            // Don't cache if not a valid response
+            // Don't cache non-200 or non-basic responses
             if (!response || response.status !== 200 || response.type !== 'basic') {
+              return response;
+            }
+            const contentType = response.headers.get('content-type') || '';
+            if (isJsOrCss && (contentType.includes('text/html') || contentType.includes('text/plain'))) {
               return response;
             }
             const responseToCache = response.clone();
@@ -132,6 +145,12 @@ self.addEventListener('fetch', (event) => {
           }
         })
     );
+  }
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data && event.data.type === 'SKIP_WAITING') {
+    self.skipWaiting();
   }
 });
 

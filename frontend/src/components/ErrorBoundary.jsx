@@ -3,13 +3,14 @@ import { setupReactErrorHandler } from 'posthog-js/react';
 import { AlertTriangle, RefreshCw, Home } from 'lucide-react';
 import { Button } from '@/components/ui/button';
 import posthog from '@/lib/posthog';
+import { attemptChunkReload, clearRuntimeCaches, isChunkLoadError } from '@/lib/chunkRecovery';
 
 const captureReactError = setupReactErrorHandler(posthog);
 
 class ErrorBoundary extends React.Component {
   constructor(props) {
     super(props);
-    this.state = { hasError: false, error: null, errorInfo: null };
+    this.state = { hasError: false, error: null, errorInfo: null, isReloading: false };
   }
 
   static getDerivedStateFromError(error) {
@@ -20,12 +21,9 @@ class ErrorBoundary extends React.Component {
     console.error('[ErrorBoundary caught error]:', error, errorInfo);
     this.setState({ errorInfo });
 
-    const msg = String(error?.message || '');
-    if (msg.includes('Loading chunk') || msg.includes('ChunkLoadError')) {
-      const hasReloaded = sessionStorage.getItem('chunk_reload_attempted');
-      if (!hasReloaded) {
-        sessionStorage.setItem('chunk_reload_attempted', 'true');
-        window.location.reload();
+    if (isChunkLoadError(error)) {
+      if (attemptChunkReload()) {
+        this.setState({ isReloading: true });
       }
       return;
     }
@@ -34,8 +32,13 @@ class ErrorBoundary extends React.Component {
   }
 
   handleReset = () => {
-    this.setState({ hasError: false, error: null, errorInfo: null });
-    window.location.reload();
+    this.setState({ isReloading: true });
+    Promise.race([
+      clearRuntimeCaches(),
+      new Promise((resolve) => setTimeout(resolve, 600)),
+    ]).finally(() => {
+      window.location.reload();
+    });
   };
 
   handleGoHome = () => {
@@ -44,6 +47,17 @@ class ErrorBoundary extends React.Component {
   };
 
   render() {
+    if (this.state.isReloading) {
+      return (
+        <div className="min-h-screen bg-gray-50 flex items-center justify-center p-4">
+          <div className="flex flex-col items-center gap-3 text-gray-600">
+            <RefreshCw className="w-6 h-6 animate-spin text-indigo-600" />
+            <p className="text-sm font-medium">Updating to the latest version...</p>
+          </div>
+        </div>
+      );
+    }
+
     if (this.state.hasError) {
       if (this.props.fallback) {
         return this.props.fallback;

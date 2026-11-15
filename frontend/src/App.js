@@ -1,4 +1,5 @@
-import { useState, useEffect, lazy, Suspense, useCallback, useRef } from "react";
+import { useState, useEffect, Suspense, useCallback, useRef } from "react";
+import { lazyWithRetry } from "@/lib/chunkRecovery";
 import "@/App.css";
 import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
 import { HelmetProvider } from "react-helmet-async";
@@ -26,35 +27,35 @@ import PostHogTracker from "@/components/PostHogTracker";
 const CACHE_OWNER_KEY = "boostup_query_cache_owner";
 
 
-// Lazy load all page components for code splitting
-const LandingPage = lazy(() => import("@/pages/LandingPage"));
-const AuthPage = lazy(() => import("@/pages/AuthPage"));
-const ResetPasswordPage = lazy(() => import("@/pages/ResetPasswordPage"));
-const Dashboard = lazy(() => import("@/pages/Dashboard"));
-const ServicesPage = lazy(() => import("@/pages/ServicesPage"));
-const OrderHistory = lazy(() => import("@/pages/OrderHistory"));
-const AdminDashboard = lazy(() => import("@/pages/AdminDashboard"));
-const SupportPage = lazy(() => import("@/pages/SupportPage"));
-const AdminSupport = lazy(() => import("@/pages/admin/AdminSupport"));
-const AdminSupportAnalytics = lazy(() => import("@/pages/admin/AdminSupportAnalytics"));
-const TransactionsPage = lazy(() => import("@/pages/TransactionsPage"));
-const PaymentCallback = lazy(() => import("@/pages/PaymentCallback"));
-const ServiceLandingPage = lazy(() => import("@/pages/ServiceLandingPage"));
-const PlatformLandingPage = lazy(() => import("@/pages/PlatformLandingPage"));
-const BlogListPage = lazy(() => import("@/pages/blog/BlogListPage"));
-const BlogPostPage = lazy(() => import("@/pages/blog/BlogPostPage"));
-const GuidePage = lazy(() => import("@/pages/guides/GuidePage"));
-const AboutPage = lazy(() => import("@/pages/AboutPage"));
-const PricingPage = lazy(() => import("@/pages/PricingPage"));
-const TermsPage = lazy(() => import("@/pages/TermsPage"));
-const FAQPage = lazy(() => import("@/pages/FAQPage"));
-const DevDashboard = lazy(() => import("@/pages/admin/DevDashboard"));
-const AdminMonitoringDashboard = lazy(() => import("@/pages/admin/AdminMonitoringDashboard"));
-const HubtelSuccess = lazy(() => import("@/pages/payment/Success"));
-const HubtelCancelled = lazy(() => import("@/pages/payment/Cancelled"));
-const ApiDocsPage = lazy(() => import("@/pages/ApiDocsPage"));
+// Lazy load all page components for code splitting with chunk-error retry & cache recovery
+const LandingPage = lazyWithRetry(() => import("@/pages/LandingPage"));
+const AuthPage = lazyWithRetry(() => import("@/pages/AuthPage"));
+const ResetPasswordPage = lazyWithRetry(() => import("@/pages/ResetPasswordPage"));
+const Dashboard = lazyWithRetry(() => import("@/pages/Dashboard"));
+const ServicesPage = lazyWithRetry(() => import("@/pages/ServicesPage"));
+const OrderHistory = lazyWithRetry(() => import("@/pages/OrderHistory"));
+const AdminDashboard = lazyWithRetry(() => import("@/pages/AdminDashboard"));
+const SupportPage = lazyWithRetry(() => import("@/pages/SupportPage"));
+const AdminSupport = lazyWithRetry(() => import("@/pages/admin/AdminSupport"));
+const AdminSupportAnalytics = lazyWithRetry(() => import("@/pages/admin/AdminSupportAnalytics"));
+const TransactionsPage = lazyWithRetry(() => import("@/pages/TransactionsPage"));
+const PaymentCallback = lazyWithRetry(() => import("@/pages/PaymentCallback"));
+const ServiceLandingPage = lazyWithRetry(() => import("@/pages/ServiceLandingPage"));
+const PlatformLandingPage = lazyWithRetry(() => import("@/pages/PlatformLandingPage"));
+const BlogListPage = lazyWithRetry(() => import("@/pages/blog/BlogListPage"));
+const BlogPostPage = lazyWithRetry(() => import("@/pages/blog/BlogPostPage"));
+const GuidePage = lazyWithRetry(() => import("@/pages/guides/GuidePage"));
+const AboutPage = lazyWithRetry(() => import("@/pages/AboutPage"));
+const PricingPage = lazyWithRetry(() => import("@/pages/PricingPage"));
+const TermsPage = lazyWithRetry(() => import("@/pages/TermsPage"));
+const FAQPage = lazyWithRetry(() => import("@/pages/FAQPage"));
+const DevDashboard = lazyWithRetry(() => import("@/pages/admin/DevDashboard"));
+const AdminMonitoringDashboard = lazyWithRetry(() => import("@/pages/admin/AdminMonitoringDashboard"));
+const HubtelSuccess = lazyWithRetry(() => import("@/pages/payment/Success"));
+const HubtelCancelled = lazyWithRetry(() => import("@/pages/payment/Cancelled"));
+const ApiDocsPage = lazyWithRetry(() => import("@/pages/ApiDocsPage"));
 import RewardPage from "@/pages/RewardPage";
-const ReferralsPage = lazy(() => import("@/pages/ReferralsPage"));
+const ReferralsPage = lazyWithRetry(() => import("@/pages/ReferralsPage"));
 import DashboardSkeleton from "@/components/dashboard/DashboardSkeleton";
 
 // Loading fallback component - Skeleton loader

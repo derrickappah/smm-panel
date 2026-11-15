@@ -88,12 +88,13 @@ export default function UserPresenceTracker() {
     let channel = null;
 
     const setupPresence = async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!active || !session?.user) return; // Skip geolocation & realtime websocket channel for anonymous guests
+
       const geo = await getUserLocation();
       if (!active) return;
 
       const device = getDeviceDetails();
-      const { data: { session } } = await supabase.auth.getSession();
-      if (!active || !session?.user) return; // Skip opening realtime websocket channel for anonymous guests
 
       let trackerKey = '';
       let trackerPayload = {};
