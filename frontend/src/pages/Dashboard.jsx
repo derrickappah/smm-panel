@@ -12,6 +12,7 @@ import Navbar from '@/components/Navbar';
 import SEO from '@/components/SEO';
 // import ReferralPromoCard from '@/components/dashboard/ReferralPromoCard';
 import DashboardStats from '@/components/dashboard/DashboardStats';
+import VideoGuideAnnouncementBar from '@/components/dashboard/VideoGuideAnnouncementBar';
 import DashboardDeposit from '@/components/dashboard/DashboardDeposit';
 import DashboardOrderForm from '@/components/dashboard/DashboardOrderForm';
 import DashboardOrders from '@/components/dashboard/DashboardOrders';
@@ -3420,6 +3421,9 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
         {/* Stats Cards */}
         <DashboardStats user={displayUser} orderCount={totalOrderCount} />
+
+        {/* Video Guide Announcement Bar */}
+        <VideoGuideAnnouncementBar className="-mt-2 mb-5 sm:-mt-2 sm:mb-6" />
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-start w-full min-w-0">
           {/* Add Funds */}

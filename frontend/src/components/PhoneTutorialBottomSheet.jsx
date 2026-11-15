@@ -1,9 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
-import { Heart, Users, Wallet, ChevronRight, Headphones } from 'lucide-react';
+import { ChevronRight, Headphones } from 'lucide-react';
 import VideoModal from './VideoModal';
 import { trackMetaEvent } from '@/lib/metaPixel';
+import { PHONE_VIDEO_GUIDES } from '@/data/tutorialGuides';
 
 const PhoneTutorialBottomSheet = ({ onClose }) => {
   const navigate = useNavigate();
@@ -29,48 +30,10 @@ const PhoneTutorialBottomSheet = ({ onClose }) => {
   };
 
   const menuItems = [
-    {
-      id: 'likes',
-      icon: <Heart className="w-6 h-6 text-[#ff3b6c]" strokeWidth={2} />,
-      iconBg: 'bg-[#fff0f3]',
-      titlePrefix: 'I want to ',
-      highlightText: 'buy likes',
-      highlightColor: 'text-[#ff3b6c]',
-      titleSuffix: '',
-      subtitle: 'Get real likes for your TikTok videos.',
-      chevronColor: 'text-[#ff3b6c]',
-      borderColor: 'border-pink-100 hover:border-pink-300',
-      videoUrl: '/likes-and-views.mp4',
-      modalTitle: 'How to Buy Likes'
-    },
-    {
-      id: 'followers',
-      icon: <Users className="w-6 h-6 text-[#2563eb]" strokeWidth={2} />,
-      iconBg: 'bg-[#eff6ff]',
-      titlePrefix: 'I want to ',
-      highlightText: 'buy followers',
-      highlightColor: 'text-[#2563eb]',
-      titleSuffix: '',
-      subtitle: 'Grow your followers and get noticed.',
-      chevronColor: 'text-[#2563eb]',
-      borderColor: 'border-blue-100 hover:border-blue-300',
-      videoUrl: '/followers.mp4',
-      modalTitle: 'How to Buy Followers'
-    },
-    {
-      id: 'deposit',
-      icon: <Wallet className="w-6 h-6 text-[#16a34a]" strokeWidth={2} />,
-      iconBg: 'bg-[#f0fdf4]',
-      titlePrefix: 'I want to ',
-      highlightText: 'add money',
-      highlightColor: 'text-[#16a34a]',
-      titleSuffix: ' to my account',
-      subtitle: 'Add balance to your account easily.',
-      chevronColor: 'text-[#16a34a]',
-      borderColor: 'border-emerald-100 hover:border-emerald-300',
-      videoUrl: '/deposit.mp4',
-      modalTitle: 'How to Add Money (Deposit)'
-    },
+    ...PHONE_VIDEO_GUIDES.map(({ Icon, iconColor, ...guide }) => ({
+      ...guide,
+      icon: <Icon className={`w-6 h-6 ${iconColor}`} strokeWidth={2} />,
+    })),
     {
       id: 'drop_issue',
       icon: <Headphones className="w-6 h-6 text-[#7c3aed]" strokeWidth={2} />,
