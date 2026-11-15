@@ -44,9 +44,9 @@ export async function clearRuntimeCaches() {
             if (reg.waiting) {
               reg.waiting.postMessage({ type: 'SKIP_WAITING' });
             }
-            await reg.update();
+            await reg.unregister();
           } catch {
-            // Ignore SW update errors
+            // Ignore SW unregister errors
           }
         })
       );

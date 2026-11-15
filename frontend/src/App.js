@@ -27,9 +27,13 @@ import PostHogTracker from "@/components/PostHogTracker";
 const CACHE_OWNER_KEY = "boostup_query_cache_owner";
 
 
-// Lazy load all page components for code splitting with chunk-error retry & cache recovery
+// Eagerly import AuthPage so logging out or session expiry after a deploy never hits a stale chunk 404.
+import AuthPage from "@/pages/AuthPage";
+import RewardPage from "@/pages/RewardPage";
+import DashboardSkeleton from "@/components/dashboard/DashboardSkeleton";
+
+// Lazy load secondary page components for code splitting with chunk-error retry & cache recovery
 const LandingPage = lazyWithRetry(() => import("@/pages/LandingPage"));
-const AuthPage = lazyWithRetry(() => import("@/pages/AuthPage"));
 const ResetPasswordPage = lazyWithRetry(() => import("@/pages/ResetPasswordPage"));
 const Dashboard = lazyWithRetry(() => import("@/pages/Dashboard"));
 const ServicesPage = lazyWithRetry(() => import("@/pages/ServicesPage"));
@@ -54,9 +58,7 @@ const AdminMonitoringDashboard = lazyWithRetry(() => import("@/pages/admin/Admin
 const HubtelSuccess = lazyWithRetry(() => import("@/pages/payment/Success"));
 const HubtelCancelled = lazyWithRetry(() => import("@/pages/payment/Cancelled"));
 const ApiDocsPage = lazyWithRetry(() => import("@/pages/ApiDocsPage"));
-import RewardPage from "@/pages/RewardPage";
 const ReferralsPage = lazyWithRetry(() => import("@/pages/ReferralsPage"));
-import DashboardSkeleton from "@/components/dashboard/DashboardSkeleton";
 
 // Loading fallback component - Skeleton loader
 const PageLoader = () => <DashboardSkeleton />;

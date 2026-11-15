@@ -60,13 +60,14 @@ await test('sw.js bypasses HTTP cache for navigation documents and blocks cachin
   assert.ok(sw.includes("SKIP_WAITING"), 'sw.js should handle SKIP_WAITING message');
 });
 
-await test('App.js uses lazyWithRetry for route chunks and ErrorBoundary uses shared chunkRecovery helper', () => {
+await test('App.js eagerly loads AuthPage and uses lazyWithRetry for secondary route chunks', () => {
   const appPath = path.join(rootDir, 'frontend/src/App.js');
   const ebPath = path.join(rootDir, 'frontend/src/components/ErrorBoundary.jsx');
   const app = fs.readFileSync(appPath, 'utf8');
   const eb = fs.readFileSync(ebPath, 'utf8');
 
-  assert.ok(app.includes('lazyWithRetry(() => import("@/pages/AuthPage"))'), 'AuthPage must use lazyWithRetry');
+  assert.ok(app.includes('import AuthPage from "@/pages/AuthPage"'), 'AuthPage must be eagerly imported so logout never fails on a stale chunk');
+  assert.ok(app.includes('lazyWithRetry(() => import("@/pages/Dashboard"))'), 'Secondary routes must use lazyWithRetry');
   assert.equal(app.includes('= lazy('), false, 'App.js should not use bare React.lazy without retry');
   assert.ok(eb.includes('attemptChunkReload'), 'ErrorBoundary must use attemptChunkReload');
   assert.ok(eb.includes('clearRuntimeCaches'), 'ErrorBoundary must clear runtime caches on reset');
