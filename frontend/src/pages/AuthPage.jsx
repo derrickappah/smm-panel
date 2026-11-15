@@ -15,7 +15,7 @@ import { Turnstile } from '@/components/ui/turnstile';
 import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription } from '@/components/ui/dialog';
 import { InputOTP, InputOTPGroup, InputOTPSlot } from '@/components/ui/input-otp';
-import { ShieldCheck, Mail, RefreshCw, Eye, EyeOff } from 'lucide-react';
+import { ShieldCheck, Mail, RefreshCw, Eye, EyeOff, ChevronRight } from 'lucide-react';
 import { trackMetaEvent } from '@/lib/metaPixel';
 import { initDeviceSession, checkDeviceAllowed, checkLoginAllowed } from '@/lib/deviceSession';
 import posthog from '@/lib/posthog';
@@ -740,67 +740,117 @@ const AuthPage = () => {
       />
       <div className="w-full max-w-md">
 
-        {/* Logo */}
-        <div className="text-center mb-4 animate-fadeIn">
-          <div className="inline-flex items-center justify-center mb-1">
-            <img
-              src="/download.png"
-              alt="BoostUp GH Logo"
-              className="h-8 sm:h-10 max-w-full"
-            />
-          </div>
-          <p className="text-sm sm:text-base text-gray-600">Grow your social media presence</p>
-        </div>
-
-        {/* Trust Banner */}
-        <div className="mb-4 animate-fadeIn">
-          {/* Social Proof Row */}
-          <div className="flex items-center justify-center gap-4">
-            {/* Avatars + User Count */}
-            <div className="flex items-center gap-2">
-              <div className="flex -space-x-1.5">
-                <img src="/avatar_user_1_1771801032120.png" alt="User" className="w-6 h-6 rounded-full border-2 border-white object-cover" />
-                <img src="/avatar_user_2_1771801048478.png" alt="User" className="w-6 h-6 rounded-full border-2 border-white object-cover" />
-                <img src="/avatar_user_3_1771801061535.png" alt="User" className="w-6 h-6 rounded-full border-2 border-white object-cover" />
-              </div>
-              <div className="flex flex-col">
-                {/* Stars */}
-                <div className="flex gap-0">
-                  <span className="text-red-500 text-xs">★</span>
-                  <span className="text-orange-400 text-xs">★</span>
-                  <span className="text-yellow-400 text-xs">★</span>
-                  <span className="text-green-500 text-xs">★</span>
-                  <span className="text-green-600 text-xs">★</span>
-                </div>
-                <p className="text-xs text-gray-600" style={{ fontSize: '10px' }}>
-                  Trusted by <span className="font-bold text-gray-800">174K+</span> users
-                </p>
-              </div>
-            </div>
-
-            {/* YouTube Preview Link - opens video on click */}
+        {/* Header: Guide Pill, Logo & Social Proof */}
+        <div className="relative mx-auto w-full max-w-[360px] mb-4 animate-fadeIn">
+          {/* How to Register & Use the Site Pill */}
+          <div className="flex justify-center pr-8 sm:pr-10 mb-5">
             <a
               href="https://youtu.be/QopnbFUUvdM?si=Y1k_Xlc7OvLrvyqX"
               target="_blank"
               rel="noopener noreferrer"
-              className="relative block rounded-lg overflow-hidden shadow-sm border border-gray-200 group cursor-pointer bg-black"
-              style={{ width: 70, height: 40 }}
-              title="Watch BoostUp GH Demo"
+              className="group inline-flex items-center gap-2.5 sm:gap-3 pl-2 pr-4 py-1.5 sm:pl-2.5 sm:pr-5 sm:py-2 rounded-full bg-[#eef0ff] hover:bg-[#e4e7ff] border border-indigo-200/90 shadow-sm hover:shadow transition-all duration-200 max-w-full"
             >
+              <span className="w-8 h-8 sm:w-9 sm:h-9 rounded-full bg-gradient-to-br from-indigo-600 to-indigo-800 flex items-center justify-center shrink-0 shadow-sm group-hover:scale-105 transition-transform duration-200">
+                <svg className="w-3.5 h-3.5 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24" aria-hidden="true">
+                  <path d="M8 5v14l11-7z" />
+                </svg>
+              </span>
+              <span className="flex flex-col text-left leading-tight min-w-0">
+                <span className="text-[12.5px] sm:text-sm font-bold text-gray-900 whitespace-nowrap">
+                  How to Register &amp; Use the Site
+                </span>
+                <span className="inline-flex items-center gap-0.5 text-[11.5px] sm:text-xs font-semibold text-indigo-600 mt-0.5">
+                  Watch Video
+                  <ChevronRight className="w-3.5 h-3.5 transition-transform duration-200 group-hover:translate-x-0.5" strokeWidth={2.4} />
+                </span>
+              </span>
+            </a>
+          </div>
+
+          {/* Curved Arrow pointing from guide pill to YouTube preview */}
+          <svg
+            className="pointer-events-none absolute top-[22px] right-0.5 sm:right-1 w-[56px] sm:w-[62px] h-[112px] sm:h-[124px] text-indigo-600"
+            viewBox="0 0 64 120"
+            fill="none"
+            aria-hidden="true"
+          >
+            <path
+              d="M 10 8 C 54 14, 62 66, 12 108"
+              stroke="currentColor"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+            />
+            <path
+              d="M 16 96 L 11 108 L 23 106"
+              stroke="currentColor"
+              strokeWidth="3.2"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+
+          {/* Logo */}
+          <div className="text-center mb-4">
+            <div className="inline-flex items-center justify-center mb-1">
               <img
-                src="https://img.youtube.com/vi/QopnbFUUvdM/mqdefault.jpg"
-                alt="BoostUp GH Demo"
-                className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
-                loading="lazy"
+                src="/download.png"
+                alt="BoostUp GH Logo"
+                className="h-8 sm:h-10 max-w-full"
               />
-              <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
-                <div className="w-5 h-5 rounded-full bg-red-600/90 flex items-center justify-center shadow-sm">
-                  <svg className="w-2.5 h-2.5 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24">
-                    <path d="M8 5v14l11-7z" />
-                  </svg>
+            </div>
+            <p className="text-sm sm:text-base text-gray-600">Grow your social media presence</p>
+          </div>
+
+          {/* Trust Banner */}
+          <div>
+            {/* Social Proof Row */}
+            <div className="flex items-center justify-center gap-4">
+              {/* Avatars + User Count */}
+              <div className="flex items-center gap-2">
+                <div className="flex -space-x-1.5">
+                  <img src="/avatar_user_1_1771801032120.png" alt="User" className="w-6 h-6 rounded-full border-2 border-white object-cover" />
+                  <img src="/avatar_user_2_1771801048478.png" alt="User" className="w-6 h-6 rounded-full border-2 border-white object-cover" />
+                  <img src="/avatar_user_3_1771801061535.png" alt="User" className="w-6 h-6 rounded-full border-2 border-white object-cover" />
+                </div>
+                <div className="flex flex-col">
+                  {/* Stars */}
+                  <div className="flex gap-0">
+                    <span className="text-red-500 text-xs">★</span>
+                    <span className="text-orange-400 text-xs">★</span>
+                    <span className="text-yellow-400 text-xs">★</span>
+                    <span className="text-green-500 text-xs">★</span>
+                    <span className="text-green-600 text-xs">★</span>
+                  </div>
+                  <p className="text-xs text-gray-600" style={{ fontSize: '10px' }}>
+                    Trusted by <span className="font-bold text-gray-800">174K+</span> users
+                  </p>
                 </div>
               </div>
-            </a>
+
+              {/* YouTube Preview Link - opens video on click */}
+              <a
+                href="https://youtu.be/QopnbFUUvdM?si=Y1k_Xlc7OvLrvyqX"
+                target="_blank"
+                rel="noopener noreferrer"
+                className="relative block rounded-lg overflow-hidden shadow-sm border border-gray-200 group cursor-pointer bg-black"
+                style={{ width: 70, height: 40 }}
+                title="Watch BoostUp GH Demo"
+              >
+                <img
+                  src="https://img.youtube.com/vi/QopnbFUUvdM/mqdefault.jpg"
+                  alt="BoostUp GH Demo"
+                  className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-200"
+                  loading="lazy"
+                />
+                <div className="absolute inset-0 flex items-center justify-center bg-black/20 group-hover:bg-black/30 transition-colors">
+                  <div className="w-5 h-5 rounded-full bg-red-600/90 flex items-center justify-center shadow-sm">
+                    <svg className="w-2.5 h-2.5 text-white ml-0.5" fill="currentColor" viewBox="0 0 24 24">
+                      <path d="M8 5v14l11-7z" />
+                    </svg>
+                  </div>
+                </div>
+              </a>
+            </div>
           </div>
         </div>
 
