@@ -101,6 +101,17 @@ const DashboardSkeleton = () => {
           </div>
         </div>
 
+        {/* Video Guide Announcement Bar Skeleton */}
+        <div className="w-full rounded-2xl bg-[#f5f3ff]/80 border border-purple-200/70 p-1.5 shadow-sm -mt-2 mb-5 sm:-mt-2 sm:mb-6">
+          <div className="w-full bg-white rounded-xl px-3.5 py-2.5 sm:px-4 sm:py-3 flex items-center justify-between gap-3 border border-purple-100/80 shadow-xs">
+            <div className="flex items-center gap-3 min-w-0 flex-1">
+              <div className="w-9 h-9 rounded-xl bg-purple-100/80 shrink-0 animate-pulse" />
+              <div className="h-4 sm:h-5 w-44 sm:w-56 bg-gray-200 rounded animate-pulse" />
+            </div>
+            <div className="w-4 h-4 bg-purple-200/80 rounded shrink-0 animate-pulse" />
+          </div>
+        </div>
+
         {/* 2-Column Grid (Deposit + Quick Order) */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8 items-start w-full min-w-0">
           {/* Left: Deposit Card Skeleton */}
