@@ -19,12 +19,14 @@ import PromotionBanner from '@/components/dashboard/PromotionBanner';
 import ClaimRewardModal from '@/components/dashboard/ClaimRewardModal';
 import PhoneCollectionModal from '@/components/dashboard/PhoneCollectionModal';
 import PremiumNotificationPopup from '@/components/notifications/PremiumNotificationPopup';
+import MandatoryPostOrderVideoModal from '@/components/dashboard/MandatoryPostOrderVideoModal';
 import DashboardSkeleton from '@/components/dashboard/DashboardSkeleton';
 
 import { useDashboardData } from '@/hooks/useDashboardData';
 import { usePaymentMethods } from '@/hooks/usePaymentMethods';
 import { usePromotionPackages } from '@/hooks/useAdminPromotionPackages';
 import { useDepositPolling } from '@/hooks/useDepositPolling';
+import { usePostOrderVideo } from '@/hooks/usePostOrderVideo';
 import { trackMetaEvent } from '@/lib/metaPixel';
 import posthog, { triggerHighValueRecording } from '@/lib/posthog';
 import posthogLogger from '@/lib/posthogLogger';
@@ -43,6 +45,14 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
     fetchRecentOrders, 
     checkAllPendingOrdersStatus 
   } = useDashboardData();
+
+  const {
+    currentVideo: currentMandatoryVideo,
+    enqueuePendingVideo,
+    saveProgress: saveMandatoryVideoProgress,
+    dismissFailedVideo: dismissFailedMandatoryVideo,
+    completeAndClose: closeMandatoryVideo,
+  } = usePostOrderVideo(user?.id);
   const { data: promotionPackages = [], isLoading: isPromoLoading } = usePromotionPackages();
   const {
     depositMethod,
@@ -3307,6 +3317,11 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         setOptimisticBalance(result.new_balance);
       }
 
+      // Trigger mandatory post-order video immediately if returned for this order
+      if (result?.success !== false && result?.post_order_video) {
+        enqueuePendingVideo(result.post_order_video);
+      }
+
       // Clear form
       setOrderForm({ service_id: '', package_id: '', link: '', quantity: '', comments: '' });
 
@@ -3323,7 +3338,7 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       setIsSubmitting(false);
       setLoading(false);
     }
-  }, [orderForm, isSubmitting, onUpdateUser, fetchRecentOrders, services, promotionPackages, onLogout, navigate]);
+  }, [orderForm, isSubmitting, onUpdateUser, fetchRecentOrders, services, promotionPackages, onLogout, navigate, enqueuePendingVideo]);
 
   if (!displayUser) {
     return <DashboardSkeleton />;
@@ -3339,8 +3354,16 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
       />
       <Navbar user={displayUser} onLogout={onLogout} />
       
+      {/* Mandatory Post-Order Video (90% watch lock) */}
+      <MandatoryPostOrderVideoModal
+        watch={currentMandatoryVideo}
+        onSaveProgress={saveMandatoryVideoProgress}
+        onDismissFailed={dismissFailedMandatoryVideo}
+        onCompletedClose={closeMandatoryVideo}
+      />
+
       {/* Premium Targeted Notifications */}
-      <PremiumNotificationPopup user={user} />
+      {!currentMandatoryVideo && <PremiumNotificationPopup user={user} />}
 
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 md:pt-6 pb-6 sm:pb-8">

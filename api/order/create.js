@@ -17,6 +17,7 @@ import crypto from 'crypto';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { getOrCreateRequestId, logStructured, recordIncident } from '../utils/monitoring.js';
 import { redis, evalRateLimit } from '../utils/redisClient.js';
+import { resolveAndCreatePostOrderVideo } from '../utils/postOrderVideo.js';
 
 function resolveItemProvider(item, activeDynamicProviders = []) {
     if (!item) return { provider: null, provider_service_id: null };
@@ -440,11 +441,20 @@ export default async function handler(req, res) {
                 console.error('[ORDER] TikTok Motion dispatch error:', dispatchErr.message);
             }
 
+            const post_order_video = await resolveAndCreatePostOrderVideo({
+                supabase,
+                userId: user.id,
+                orderId: order_id,
+                serviceRecord: service_id ? serviceRecord : null,
+                packageRecord: package_id ? serviceRecord : null,
+            });
+
             return res.status(200).json({
                 success: true,
                 order_id,
                 new_balance: rpcResult.new_balance,
                 message: `Order placed successfully (${pcAction.toUpperCase()}) and routed to PC automation.`,
+                post_order_video,
             });
         }
 
@@ -482,11 +492,20 @@ export default async function handler(req, res) {
                 console.error('[ORDER] Telegram broadcast error:', broadcastErr.message);
             }
 
+            const post_order_video = await resolveAndCreatePostOrderVideo({
+                supabase,
+                userId: user.id,
+                orderId: order_id,
+                serviceRecord: service_id ? serviceRecord : null,
+                packageRecord: package_id ? serviceRecord : null,
+            });
+
             return res.status(200).json({
                 success: true,
                 order_id,
                 new_balance: rpcResult.new_balance,
                 message: 'Comment order placed successfully and routed to manual fulfillment workers.',
+                post_order_video,
             });
         }
 
@@ -651,11 +670,20 @@ export default async function handler(req, res) {
                     }
                 }
 
+                const post_order_video = await resolveAndCreatePostOrderVideo({
+                    supabase,
+                    userId: user.id,
+                    orderId: order_id,
+                    serviceRecord: service_id ? serviceRecord : null,
+                    packageRecord: package_id ? serviceRecord : null,
+                });
+
                 return res.status(200).json({
                     success: true,
                     order_id,
                     components: componentResults,
                     new_balance: currentBalance,
+                    post_order_video,
                 });
             }
 
@@ -754,11 +782,20 @@ export default async function handler(req, res) {
             last_provider_error: 'No provider configured for this service',
         }).eq('id', order_id);
 
+        const post_order_video = await resolveAndCreatePostOrderVideo({
+            supabase,
+            userId: user.id,
+            orderId: order_id,
+            serviceRecord: service_id ? serviceRecord : null,
+            packageRecord: package_id ? serviceRecord : null,
+        });
+
         return res.status(200).json({
             success: true,
             order_id,
             new_balance: rpcResult.new_balance,
             warning: 'No provider configured for this service',
+            post_order_video,
         });
 
     } catch (error) {

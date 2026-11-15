@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
 import { toast } from 'sonner';
 import ServiceVideoGuideCard from '@/components/dashboard/ServiceVideoGuideCard';
+import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
 
 const normalizeComboServices = (comboServiceIds) => {
   if (!Array.isArray(comboServiceIds)) return [];
@@ -38,6 +39,9 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
     max_quantity: service.max_quantity,
     description: service.description || '',
     video_url: service.video_url || '',
+    post_order_video_enabled: service.post_order_video_enabled === true,
+    post_order_video_url: service.post_order_video_url || '',
+    post_order_video_title: service.post_order_video_title || '',
     smmgen_service_id: service.smmgen_service_id || '',
     smmcost_service_id: service.smmcost_service_id || '',
     jbsmmpanel_service_id: service.jbsmmpanel_service_id || '',
@@ -185,6 +189,9 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
       max_quantity: parseInt(formData.max_quantity),
       description: formData.description || null,
       video_url: formData.video_url?.trim() || null,
+      post_order_video_enabled: Boolean(formData.post_order_video_enabled),
+      post_order_video_url: formData.post_order_video_url?.trim() || null,
+      post_order_video_title: formData.post_order_video_title?.trim() || null,
       smmgen_service_id: formData.smmgen_service_id || null,
       smmcost_service_id: formData.smmcost_service_id ? parseInt(formData.smmcost_service_id, 10) : null,
       jbsmmpanel_service_id: formData.jbsmmpanel_service_id ? parseInt(formData.jbsmmpanel_service_id, 10) : null,
@@ -399,6 +406,15 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
           </div>
         )}
       </div>
+
+      <PostOrderVideoConfigCard
+        enabled={formData.post_order_video_enabled}
+        videoUrl={formData.post_order_video_url}
+        videoTitle={formData.post_order_video_title}
+        onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
+        folder="post-order-videos/services"
+        description="Automatically plays after a customer places an order for this service. Cannot be closed until 90% is watched."
+      />
       <div className="grid md:grid-cols-3 gap-4">
         <div>
           <Label>SMMGen Service ID</Label>

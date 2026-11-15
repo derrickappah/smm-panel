@@ -13,6 +13,7 @@ import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
 import ServiceVideoGuideCard from '@/components/dashboard/ServiceVideoGuideCard';
+import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
 import {
   DndContext,
   closestCenter,
@@ -297,6 +298,9 @@ const AdminServices = memo(() => {
     max_quantity: '',
     description: '',
     video_url: '',
+    post_order_video_enabled: false,
+    post_order_video_url: '',
+    post_order_video_title: '',
     smmgen_service_id: '',
     smmcost_service_id: '',
     jbsmmpanel_service_id: '',
@@ -449,6 +453,9 @@ const AdminServices = memo(() => {
         max_quantity: parseInt(serviceForm.max_quantity),
         description: serviceForm.description || null,
         video_url: serviceForm.video_url?.trim() || null,
+        post_order_video_enabled: Boolean(serviceForm.post_order_video_enabled),
+        post_order_video_url: serviceForm.post_order_video_url?.trim() || null,
+        post_order_video_title: serviceForm.post_order_video_title?.trim() || null,
         smmgen_service_id: serviceForm.smmgen_service_id || null,
         smmcost_service_id: serviceForm.smmcost_service_id ? parseInt(serviceForm.smmcost_service_id, 10) : null,
         jbsmmpanel_service_id: serviceForm.jbsmmpanel_service_id ? parseInt(serviceForm.jbsmmpanel_service_id, 10) : null,
@@ -482,6 +489,9 @@ const AdminServices = memo(() => {
         max_quantity: '',
         description: '',
         video_url: '',
+        post_order_video_enabled: false,
+        post_order_video_url: '',
+        post_order_video_title: '',
         smmgen_service_id: '',
         smmcost_service_id: '',
         jbsmmpanel_service_id: '',
@@ -840,6 +850,15 @@ const AdminServices = memo(() => {
               </div>
             )}
           </div>
+
+          <PostOrderVideoConfigCard
+            enabled={serviceForm.post_order_video_enabled}
+            videoUrl={serviceForm.post_order_video_url}
+            videoTitle={serviceForm.post_order_video_title}
+            onChange={(next) => setServiceForm((prev) => ({ ...prev, ...next }))}
+            folder="post-order-videos/services"
+            description="Automatically plays after a customer places an order for this service. Cannot be closed until 90% is watched."
+          />
           <div className="grid md:grid-cols-3 gap-4">
             <div>
               <Label>SMMGen Service ID</Label>

@@ -14,6 +14,7 @@ import { RefreshCw, Save, CreditCard, Banknote, Smartphone, Globe, MessageCircle
 import { toast } from 'sonner';
 import { logUserActivity } from '@/lib/activityLogger';
 import { usePaymentMethods, DEFAULT_PAYMENT_ORDER } from '@/hooks/usePaymentMethods';
+import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
 import {
   DndContext,
   closestCenter,
@@ -183,6 +184,89 @@ const AdminSettings = memo(() => {
   const [bachsMode, setBachsMode] = useState('live');
   const [savingBachsConfig, setSavingBachsConfig] = useState(false);
 
+  // Global Post-Order Mandatory Video State
+  const [globalPostOrderVideo, setGlobalPostOrderVideo] = useState({
+    post_order_video_enabled: false,
+    post_order_video_url: '',
+    post_order_video_title: 'Important Order Instructions',
+  });
+  const [savingGlobalVideo, setSavingGlobalVideo] = useState(false);
+
+  const fetchGlobalPostOrderVideoSettings = useCallback(async () => {
+    try {
+      const { data, error } = await supabase
+        .from('app_settings')
+        .select('key, value')
+        .in('key', [
+          'post_order_global_video_enabled',
+          'post_order_global_video_url',
+          'post_order_global_video_title',
+        ]);
+
+      if (!error && data) {
+        const next = {
+          post_order_video_enabled: false,
+          post_order_video_url: '',
+          post_order_video_title: 'Important Order Instructions',
+        };
+        data.forEach((item) => {
+          if (item.key === 'post_order_global_video_enabled') {
+            next.post_order_video_enabled = item.value === 'true';
+          } else if (item.key === 'post_order_global_video_url') {
+            next.post_order_video_url = item.value || '';
+          } else if (item.key === 'post_order_global_video_title' && item.value) {
+            next.post_order_video_title = item.value;
+          }
+        });
+        setGlobalPostOrderVideo(next);
+      }
+    } catch (err) {
+      console.warn('Failed to load global post-order video settings:', err);
+    }
+  }, []);
+
+  const handleSaveGlobalPostOrderVideo = async () => {
+    if (globalPostOrderVideo.post_order_video_enabled && !globalPostOrderVideo.post_order_video_url?.trim()) {
+      toast.error('Please upload a video file or enter a direct video URL before saving.');
+      return;
+    }
+
+    setSavingGlobalVideo(true);
+    try {
+      const updates = [
+        {
+          key: 'post_order_global_video_enabled',
+          value: String(Boolean(globalPostOrderVideo.post_order_video_enabled)),
+          description: 'Enable global mandatory post-order video fallback',
+        },
+        {
+          key: 'post_order_global_video_url',
+          value: (globalPostOrderVideo.post_order_video_url || '').trim(),
+          description: 'Direct video URL for global mandatory post-order video',
+        },
+        {
+          key: 'post_order_global_video_title',
+          value: (globalPostOrderVideo.post_order_video_title || '').trim() || 'Important Order Instructions',
+          description: 'Title shown on global mandatory post-order video modal',
+        },
+      ];
+
+      for (const item of updates) {
+        const { error } = await supabase
+          .from('app_settings')
+          .upsert(item, { onConflict: 'key' });
+        if (error) throw error;
+      }
+
+      toast.success('Global post-order video settings saved!');
+    } catch (err) {
+      console.error('Failed to save global post-order video settings:', err);
+      toast.error(err.message || 'Failed to save global post-order video settings');
+    } finally {
+      setSavingGlobalVideo(false);
+    }
+  };
+
   const fetchBachsSettings = useCallback(async () => {
     try {
       const { data, error } = await supabase
@@ -322,7 +406,8 @@ const AdminSettings = memo(() => {
     fetchMoolreSettingsAndData();
     fetchExpressPaySettings();
     fetchBachsSettings();
-  }, [remotePaymentSettings, remoteMinDepositSettings, remoteManualDepositDetails, remoteWhatsappNumber, remoteSupportPhoneNumber, remoteRequireCaptcha, remoteRequireOtp, remoteRequirePhoneVerification, remoteMoolreSenderId, remotePaymentOrder, isLoading, fetchMoolreSettingsAndData, fetchExpressPaySettings, fetchBachsSettings]);
+    fetchGlobalPostOrderVideoSettings();
+  }, [remotePaymentSettings, remoteMinDepositSettings, remoteManualDepositDetails, remoteWhatsappNumber, remoteSupportPhoneNumber, remoteRequireCaptcha, remoteRequireOtp, remoteRequirePhoneVerification, remoteMoolreSenderId, remotePaymentOrder, isLoading, fetchMoolreSettingsAndData, fetchExpressPaySettings, fetchBachsSettings, fetchGlobalPostOrderVideoSettings]);
 
   const handleSaveMoolreSettings = async () => {
     setSavingMoolreConfig(true);
@@ -1769,6 +1854,40 @@ const AdminSettings = memo(() => {
                 </Button>
               </div>
             </div>
+          </div>
+        </CardContent>
+      </Card>
+
+      {/* Global Post-Order Mandatory Video Fallback */}
+      <Card className="border-2 border-amber-200/80 shadow-sm">
+        <CardHeader>
+          <CardTitle className="text-lg font-bold text-gray-900">
+            Global Post-Order Mandatory Video (Fallback)
+          </CardTitle>
+          <CardDescription>
+            Plays automatically after any order if the ordered Service or Promotion Package does not already have its own mandatory post-order video enabled. Customers cannot close the player until they watch 90% of the video.
+          </CardDescription>
+        </CardHeader>
+        <CardContent className="space-y-4">
+          <PostOrderVideoConfigCard
+            enabled={globalPostOrderVideo.post_order_video_enabled}
+            videoUrl={globalPostOrderVideo.post_order_video_url}
+            videoTitle={globalPostOrderVideo.post_order_video_title}
+            onChange={(next) => setGlobalPostOrderVideo((prev) => ({ ...prev, ...next }))}
+            folder="post-order-videos/global"
+            heading="Global Mandatory Post-Order Video"
+            description="Fallback video shown after every order when no service/package video is set."
+          />
+          <div className="flex justify-end">
+            <Button
+              type="button"
+              onClick={handleSaveGlobalPostOrderVideo}
+              disabled={savingGlobalVideo}
+              className="bg-amber-600 hover:bg-amber-700 text-white"
+            >
+              <Save className="w-4 h-4 mr-2" />
+              {savingGlobalVideo ? 'Saving...' : 'Save Global Post-Order Video'}
+            </Button>
           </div>
         </CardContent>
       </Card>

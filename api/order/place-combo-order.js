@@ -3,6 +3,7 @@ import { rateLimit } from '../middleware/rateLimit.js';
 import { redis } from '../utils/redisClient.js';
 import { placeProviderOrder, extractOrderId } from '../utils/providers.js';
 import { cleanUrl } from '../utils/orderValidation.js';
+import { resolveAndCreatePostOrderVideo } from '../utils/postOrderVideo.js';
 import crypto from 'crypto';
 
 export default async function handler(req, res) {
@@ -71,6 +72,8 @@ export default async function handler(req, res) {
   let totalSellingPrice = 0;
   let resolvedItems = []; // Array of { provider, provider_service_id, service_type, quantity, estimated_rate }
   let parentServiceId = null;
+  let comboServiceRecord = null;
+  let comboPackageRecord = null;
 
   // ── 1. TRY COMBO BUILDER TABLE (combo_services & combo_service_items) ─────────
   let comboDef = null;
@@ -95,6 +98,15 @@ export default async function handler(req, res) {
     comboName = comboDef.name;
     parentServiceId = comboDef.service_id || null;
     totalSellingPrice = Math.round(Number(comboDef.selling_price || 0) * 100) / 100;
+
+    if (parentServiceId) {
+      const { data: parentSvc } = await supabase
+        .from('services')
+        .select('*')
+        .eq('id', parentServiceId)
+        .maybeSingle();
+      if (parentSvc) comboServiceRecord = parentSvc;
+    }
 
     const { data: childItems, error: itemsErr } = await supabase
       .from('combo_service_items')
@@ -125,6 +137,7 @@ export default async function handler(req, res) {
     if (svc && svc.is_combo) {
       comboName = svc.name;
       parentServiceId = svc.id;
+      comboServiceRecord = svc;
       
       // Calculate selling price
       const rateUnit = Number(svc.rate_unit || 1000);
@@ -208,6 +221,7 @@ export default async function handler(req, res) {
 
     if (pkg && pkg.is_combo) {
       comboName = pkg.name;
+      comboPackageRecord = pkg;
       totalSellingPrice = Math.round(Number(pkg.price || 0) * 100) / 100;
 
       if (pkg.combo_package_ids && Array.isArray(pkg.combo_package_ids) && pkg.combo_package_ids.length > 0) {
@@ -476,6 +490,17 @@ export default async function handler(req, res) {
     }
 
     // 3. Return clean response with split order details
+    const firstPlacedOrder = splitOrderResults.find(r => !r.refunded && r.order_id);
+    const post_order_video = firstPlacedOrder
+      ? await resolveAndCreatePostOrderVideo({
+          supabase,
+          userId: user.id,
+          orderId: firstPlacedOrder.order_id,
+          serviceRecord: comboServiceRecord,
+          packageRecord: comboPackageRecord,
+        })
+      : null;
+
     return res.status(200).json({
       success: true,
       message: 'Combo order placed and split successfully',
@@ -483,7 +508,8 @@ export default async function handler(req, res) {
       combo_name: comboName,
       total_cost: totalSellingPrice,
       orders: splitOrderResults,
-      new_balance
+      new_balance,
+      post_order_video
     });
 
   } catch (err) {

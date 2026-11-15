@@ -16,6 +16,7 @@ import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Tag, GripVertical, Se
 import { toast } from 'sonner';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
+import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
 import {
   DndContext,
   closestCenter,
@@ -291,6 +292,9 @@ const AdminPromotionPackages = memo(() => {
     quantity: '',
     price: '',
     description: '',
+    post_order_video_enabled: false,
+    post_order_video_url: '',
+    post_order_video_title: '',
     smmgen_service_id: '',
     smmcost_service_id: '',
     jbsmmpanel_service_id: '',
@@ -360,6 +364,9 @@ const AdminPromotionPackages = memo(() => {
         quantity: parseInt(packageForm.quantity),
         price: parseFloat(packageForm.price),
         description: packageForm.description || null,
+        post_order_video_enabled: Boolean(packageForm.post_order_video_enabled),
+        post_order_video_url: packageForm.post_order_video_url?.trim() || null,
+        post_order_video_title: packageForm.post_order_video_title?.trim() || null,
         smmgen_service_id: packageForm.smmgen_service_id || null,
         smmcost_service_id: packageForm.smmcost_service_id || null,
         jbsmmpanel_service_id: packageForm.jbsmmpanel_service_id ? parseInt(packageForm.jbsmmpanel_service_id) : null,
@@ -391,6 +398,9 @@ const AdminPromotionPackages = memo(() => {
         quantity: '',
         price: '',
         description: '',
+        post_order_video_enabled: false,
+        post_order_video_url: '',
+        post_order_video_title: '',
         smmgen_service_id: '',
         smmcost_service_id: '',
         jbsmmpanel_service_id: '',
@@ -667,6 +677,15 @@ const AdminPromotionPackages = memo(() => {
               className="resize-y"
             />
           </div>
+
+          <PostOrderVideoConfigCard
+            enabled={packageForm.post_order_video_enabled}
+            videoUrl={packageForm.post_order_video_url}
+            videoTitle={packageForm.post_order_video_title}
+            onChange={(next) => setPackageForm((prev) => ({ ...prev, ...next }))}
+            folder="post-order-videos/packages"
+            description="Automatically plays after a customer places an order for this promo package. Cannot be closed until 90% is watched."
+          />
           <div>
             <Label>SMMGen Service ID</Label>
             <Input
@@ -1083,6 +1102,9 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
     quantity: pkg.quantity,
     price: pkg.price,
     description: pkg.description || '',
+    post_order_video_enabled: pkg.post_order_video_enabled === true,
+    post_order_video_url: pkg.post_order_video_url || '',
+    post_order_video_title: pkg.post_order_video_title || '',
     smmgen_service_id: pkg.smmgen_service_id || '',
     smmcost_service_id: pkg.smmcost_service_id || '',
     jbsmmpanel_service_id: pkg.jbsmmpanel_service_id || '',
@@ -1114,6 +1136,9 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
       quantity: parseInt(formData.quantity),
       price: parseFloat(formData.price),
       description: formData.description || null,
+      post_order_video_enabled: Boolean(formData.post_order_video_enabled),
+      post_order_video_url: formData.post_order_video_url?.trim() || null,
+      post_order_video_title: formData.post_order_video_title?.trim() || null,
       smmgen_service_id: formData.smmgen_service_id || null,
       smmcost_service_id: formData.smmcost_service_id || null,
       jbsmmpanel_service_id: formData.jbsmmpanel_service_id ? parseInt(formData.jbsmmpanel_service_id) : null,
@@ -1212,6 +1237,15 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
           className="resize-y"
         />
       </div>
+
+      <PostOrderVideoConfigCard
+        enabled={formData.post_order_video_enabled}
+        videoUrl={formData.post_order_video_url}
+        videoTitle={formData.post_order_video_title}
+        onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
+        folder="post-order-videos/packages"
+        description="Automatically plays after a customer places an order for this promo package. Cannot be closed until 90% is watched."
+      />
       <div>
         <Label>SMMGen Service ID</Label>
         <Input
