@@ -41,8 +41,40 @@ const VideoGuideAnnouncementBar = ({ className = '' }) => {
 
   return (
     <>
+      <style>{`
+        @keyframes announcement-bar-pulse {
+          0% {
+            box-shadow: 0 0 0 0 rgba(139, 92, 246, 0.45), 0 4px 12px -2px rgba(139, 92, 246, 0.12);
+            transform: scale(1);
+          }
+          50% {
+            box-shadow: 0 0 0 8px rgba(139, 92, 246, 0.12), 0 8px 20px -4px rgba(139, 92, 246, 0.25);
+            transform: scale(1.012);
+          }
+          100% {
+            box-shadow: 0 0 0 14px rgba(139, 92, 246, 0), 0 4px 12px -2px rgba(139, 92, 246, 0.12);
+            transform: scale(1);
+          }
+        }
+        .announcement-bar-pulse {
+          animation: announcement-bar-pulse 2s ease-in-out infinite;
+          will-change: transform, box-shadow;
+        }
+        .announcement-bar-pulse:hover,
+        .announcement-bar-pulse:focus-within {
+          animation-play-state: paused;
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .announcement-bar-pulse {
+            animation: none;
+          }
+        }
+      `}</style>
+
       <div
-        className={`w-full rounded-2xl bg-[#f5f3ff]/80 border border-purple-200/70 p-1.5 shadow-sm ${className}`}
+        className={`w-full rounded-2xl bg-[#f5f3ff]/80 border border-purple-200/70 p-1.5 shadow-sm ${
+          activeVideo ? '' : 'announcement-bar-pulse'
+        } ${className}`}
         onMouseEnter={() => setIsPaused(true)}
         onMouseLeave={() => setIsPaused(false)}
         onFocus={() => setIsPaused(true)}
@@ -84,6 +116,7 @@ const VideoGuideAnnouncementBar = ({ className = '' }) => {
         <VideoModal
           videoUrl={activeVideo.url}
           title={activeVideo.title}
+          minWatchRatio={0.5}
           onClose={() => setActiveVideo(null)}
         />
       )}
