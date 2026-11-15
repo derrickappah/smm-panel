@@ -24,6 +24,10 @@ import {
 import { getDynamicProviderBySlug } from './utils/dynamicProviderClient.js';
 import { setCorsHeaders } from './utils/corsHeaders.js';
 import { calculatePackageComboRefund } from './utils/comboRefundHelper.js';
+import {
+    completeDueOrders,
+    isMissingAutoCompleteColumnError,
+} from './utils/autoCompleteOrder.js';
 
 /**
  * Handle automatic refund for an order using atomic RPC
@@ -158,16 +162,24 @@ export default async function handler(req, res) {
         console.log(`[StatusCheck] Request by ${user.id} (isAdmin: ${isAdmin}) for ${orderIds.length} orders`);
 
         // 2. Fetch orders from database (scope to user_id for regular users to enforce security)
-        let orderQuery = adminClient
-            .from('orders')
-            .select('id, user_id, status, last_status_check, quantity, total_cost, component_provider_order_ids, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id')
-            .in('id', orderIds.slice(0, 100)); // Limit to 100
+        const baseOrderCols = 'id, user_id, status, last_status_check, quantity, total_cost, component_provider_order_ids, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id';
+        const buildOrderQuery = (cols) => {
+            let q = adminClient
+                .from('orders')
+                .select(cols)
+                .in('id', orderIds.slice(0, 100)); // Limit to 100
+            if (!isAdmin) {
+                q = q.eq('user_id', user.id);
+            }
+            return q;
+        };
 
-        if (!isAdmin) {
-            orderQuery = orderQuery.eq('user_id', user.id);
+        let { data: rawOrders, error: fetchError } = await buildOrderQuery(`${baseOrderCols}, auto_complete_at`);
+        if (fetchError && isMissingAutoCompleteColumnError(fetchError)) {
+            const retry = await buildOrderQuery(baseOrderCols);
+            rawOrders = retry.data;
+            fetchError = retry.error;
         }
-
-        const { data: rawOrders, error: fetchError } = await orderQuery;
 
         if (fetchError) throw fetchError;
         let orders = rawOrders || [];
@@ -218,6 +230,46 @@ export default async function handler(req, res) {
             errors: [],
             details: []
         };
+
+        // Finalize any due auto-complete orders first (handles local & timed orders immediately)
+        const nowIso = new Date().toISOString();
+        const dueAutoCompleted = await completeDueOrders(adminClient, {
+            orderIds: orders.map(o => o.id),
+            userId: isAdmin ? null : user.id,
+            nowIso,
+        });
+
+        if (dueAutoCompleted.length > 0) {
+            const autoCompletedIdSet = new Set(dueAutoCompleted.map(o => o.id));
+            for (const o of orders) {
+                if (autoCompletedIdSet.has(o.id)) {
+                    results.checked++;
+                    results.updated++;
+                    results.details.push({
+                        id: o.id,
+                        old: o.status,
+                        new: 'completed',
+                        provider: 'auto_complete',
+                        refunded: false,
+                    });
+                }
+            }
+            orders = orders.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.smmgen = groups.smmgen.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.smmcost = groups.smmcost.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.jbsmmpanel = groups.jbsmmpanel.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.worldofsmm = groups.worldofsmm.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.g1618 = groups.g1618.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.oldsmm = groups.oldsmm.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.apiowner = groups.apiowner.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.tiksta = groups.tiksta.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.smmraja = groups.smmraja.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.smmtake = groups.smmtake.filter(o => !autoCompletedIdSet.has(o.id));
+            groups.quickmedia = groups.quickmedia.filter(o => !autoCompletedIdSet.has(o.id));
+            for (const slug of Object.keys(dynamicGroups)) {
+                dynamicGroups[slug] = dynamicGroups[slug].filter(o => !autoCompletedIdSet.has(o.id));
+            }
+        }
 
         // Orders whose status didn't change: their last_status_check is bumped in ONE batched
         // UPDATE at the end instead of one PATCH per order (was ~120K requests/day).

@@ -14,6 +14,12 @@ import { supabase } from '@/lib/supabase';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
 import ServiceVideoGuideCard from '@/components/dashboard/ServiceVideoGuideCard';
 import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
+import AutoCompleteConfigCard from '@/components/admin/AutoCompleteConfigCard';
+import {
+  applyPostOrderVideoChange,
+  hasExternalProviderConfigured,
+  normalizeAutoCompleteFields,
+} from '@/lib/autoCompleteConfig';
 import {
   DndContext,
   closestCenter,
@@ -301,6 +307,8 @@ const AdminServices = memo(() => {
     post_order_video_enabled: false,
     post_order_video_url: '',
     post_order_video_title: '',
+    auto_complete_enabled: false,
+    auto_complete_minutes: '1',
     smmgen_service_id: '',
     smmcost_service_id: '',
     jbsmmpanel_service_id: '',
@@ -443,6 +451,7 @@ const AdminServices = memo(() => {
   const handleCreateService = useCallback(async (e) => {
     e.preventDefault();
     try {
+      const autoCompleteFields = normalizeAutoCompleteFields(serviceForm);
       await createService.mutateAsync({
         platform: serviceForm.platform,
         service_type: serviceForm.service_type,
@@ -456,6 +465,7 @@ const AdminServices = memo(() => {
         post_order_video_enabled: Boolean(serviceForm.post_order_video_enabled),
         post_order_video_url: serviceForm.post_order_video_url?.trim() || null,
         post_order_video_title: serviceForm.post_order_video_title?.trim() || null,
+        ...autoCompleteFields,
         smmgen_service_id: serviceForm.smmgen_service_id || null,
         smmcost_service_id: serviceForm.smmcost_service_id ? parseInt(serviceForm.smmcost_service_id, 10) : null,
         jbsmmpanel_service_id: serviceForm.jbsmmpanel_service_id ? parseInt(serviceForm.jbsmmpanel_service_id, 10) : null,
@@ -492,6 +502,8 @@ const AdminServices = memo(() => {
         post_order_video_enabled: false,
         post_order_video_url: '',
         post_order_video_title: '',
+        auto_complete_enabled: false,
+        auto_complete_minutes: '1',
         smmgen_service_id: '',
         smmcost_service_id: '',
         jbsmmpanel_service_id: '',
@@ -511,7 +523,10 @@ const AdminServices = memo(() => {
         enabled: true
       });
     } catch (error) {
-      // Error handled by mutation
+      if (error?.message?.includes('Auto-complete time')) {
+        toast.error(error.message);
+      }
+      // Other errors handled by mutation
     }
   }, [serviceForm, createService]);
 
@@ -520,7 +535,10 @@ const AdminServices = memo(() => {
       await updateService.mutateAsync({ serviceId, updates });
       setEditingService(null);
     } catch (error) {
-      // Error handled by mutation
+      if (error?.message?.includes('Auto-complete time')) {
+        toast.error(error.message);
+      }
+      // Other errors handled by mutation
     }
   }, [updateService]);
 
@@ -531,7 +549,10 @@ const AdminServices = memo(() => {
         updates: { enabled: !currentEnabled }
       });
     } catch (error) {
-      // Error handled by mutation
+      if (error?.message?.includes('Auto-complete time')) {
+        toast.error(error.message);
+      }
+      // Other errors handled by mutation
     }
   }, [updateService]);
 
@@ -591,7 +612,10 @@ const AdminServices = memo(() => {
     try {
       await deleteService.mutateAsync(serviceId);
     } catch (error) {
-      // Error handled by mutation
+      if (error?.message?.includes('Auto-complete time')) {
+        toast.error(error.message);
+      }
+      // Other errors handled by mutation
     }
   }, [services, deleteService, queryClient]);
 
@@ -855,9 +879,16 @@ const AdminServices = memo(() => {
             enabled={serviceForm.post_order_video_enabled}
             videoUrl={serviceForm.post_order_video_url}
             videoTitle={serviceForm.post_order_video_title}
-            onChange={(next) => setServiceForm((prev) => ({ ...prev, ...next }))}
+            onChange={(next) => setServiceForm((prev) => applyPostOrderVideoChange(prev, next))}
             folder="post-order-videos/services"
             description="Automatically plays after a customer places an order for this service. Cannot be closed until 90% is watched."
+          />
+
+          <AutoCompleteConfigCard
+            enabled={serviceForm.auto_complete_enabled}
+            minutes={serviceForm.auto_complete_minutes}
+            hasProvider={hasExternalProviderConfigured(serviceForm)}
+            onChange={(next) => setServiceForm((prev) => ({ ...prev, ...next }))}
           />
           <div className="grid md:grid-cols-3 gap-4">
             <div>

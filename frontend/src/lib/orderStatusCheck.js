@@ -7,6 +7,7 @@ import { getSMMCostOrderStatus } from './smmcost';
 import { getJBSMMPanelOrderStatus } from './jbsmmpanel';
 import { getWorldOfSMMOrderStatus } from './worldofsmm';
 import { saveOrderStatusHistory } from './orderStatusHistory';
+import { isAutoCompleteDue } from './autoCompleteConfig';
 
 /**
  * Map SMMGen status to our status format
@@ -386,6 +387,24 @@ export const shouldCheckOrder = (order, minIntervalMinutes = 5) => {
 
   const hasAnyValidId = hasSmmgenId || hasSmmcostId || hasJbsmmpanelId || hasWorldofsmmId || hasG1618Id || hasOldSmmId || hasApiOwnerId || hasTikstaId || hasSmmRajaId || hasSmmTakeId || hasQuickMediaId || hasDynamicId || hasComponentIds;
 
+  // Skip if order is already in a terminal status (completed, refunded, canceled, partial, failed)
+  const terminalStatuses = ['completed', 'refunded', 'canceled', 'cancelled', 'partial', 'submission_failed', 'failed'];
+  if (terminalStatuses.includes(String(order.status || '').toLowerCase())) {
+    if (jbsmmpanelId) {
+      console.log('[orderStatusCheck] shouldCheckOrder - Skipping JB SMM Panel order (terminal status):', {
+        orderId: order.id,
+        jbsmmpanelId,
+        status: order.status
+      });
+    }
+    return false;
+  }
+
+  // Always check unfinalized orders whose auto-complete deadline has arrived
+  if (isAutoCompleteDue(order)) {
+    return true;
+  }
+
   // If minIntervalMinutes > 0 (background periodic sync), require an existing provider ID
   // If minIntervalMinutes === 0 (manual user check), allow check so user gets status feedback
   if (!hasAnyValidId && minIntervalMinutes > 0) {
@@ -395,19 +414,6 @@ export const shouldCheckOrder = (order, minIntervalMinutes = 5) => {
         jbsmmpanelId,
         hasJbsmmpanelId,
         reason: 'hasJbsmmpanelId is false'
-      });
-    }
-    return false;
-  }
-
-  // Skip if order is already in a terminal status (completed, refunded, canceled, partial, failed)
-  const terminalStatuses = ['completed', 'refunded', 'canceled', 'cancelled', 'partial', 'submission_failed', 'failed'];
-  if (terminalStatuses.includes(String(order.status || '').toLowerCase())) {
-    if (jbsmmpanelId) {
-      console.log('[orderStatusCheck] shouldCheckOrder - Skipping JB SMM Panel order (terminal status):', {
-        orderId: order.id,
-        jbsmmpanelId,
-        status: order.status
       });
     }
     return false;

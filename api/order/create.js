@@ -18,6 +18,10 @@ import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { getOrCreateRequestId, logStructured, recordIncident } from '../utils/monitoring.js';
 import { redis, evalRateLimit } from '../utils/redisClient.js';
 import { resolveAndCreatePostOrderVideo } from '../utils/postOrderVideo.js';
+import {
+    resolveAutoCompleteAt,
+    updateOrderWithAutoCompleteFallback,
+} from '../utils/autoCompleteOrder.js';
 
 function resolveItemProvider(item, activeDynamicProviders = []) {
     if (!item) return { provider: null, provider_service_id: null };
@@ -393,6 +397,7 @@ export default async function handler(req, res) {
         }
 
         const order_id = rpcResult.order_id;
+        const autoCompleteAt = resolveAutoCompleteAt(serviceRecord);
 
         // ── STEP 6.4: Route to PC Automation (send_to_pc / TikTok Motion) ──────
         const isPcRouted = 
@@ -416,15 +421,19 @@ export default async function handler(req, res) {
                 pcAction = 'save';
             }
 
-            await supabase.from('orders').update({
-                status: 'processing',
-                dynamic_provider: 'tiktok_motion',
-                dynamic_order_id: `motion_${order_id}`,
-                service_name: serviceItemName,
-                submitted_at: new Date().toISOString(),
-                comments: pcAction,
-                last_status_check: new Date().toISOString()
-            }).eq('id', order_id);
+            await updateOrderWithAutoCompleteFallback(
+                (payload) => supabase.from('orders').update(payload).eq('id', order_id),
+                {
+                    status: 'processing',
+                    dynamic_provider: 'tiktok_motion',
+                    dynamic_order_id: `motion_${order_id}`,
+                    service_name: serviceItemName,
+                    submitted_at: new Date().toISOString(),
+                    comments: pcAction,
+                    last_status_check: new Date().toISOString(),
+                    ...(autoCompleteAt ? { auto_complete_at: autoCompleteAt } : {}),
+                }
+            );
 
             // Broadcast to PC Motion Telegram Bot / chat (must await)
             try {
@@ -469,13 +478,17 @@ export default async function handler(req, res) {
 
         if (isTelegramRouted) {
             console.log(`[ORDER] Order #${order_id} flagged for Telegram worker fulfillment. Routing to Telegram.`);
-            await supabase.from('orders').update({
-                status: 'processing',
-                service_name: serviceItemName,
-                submitted_at: new Date().toISOString(),
-                comments: comments || null,
-                last_status_check: new Date().toISOString()
-            }).eq('id', order_id);
+            await updateOrderWithAutoCompleteFallback(
+                (payload) => supabase.from('orders').update(payload).eq('id', order_id),
+                {
+                    status: 'processing',
+                    service_name: serviceItemName,
+                    submitted_at: new Date().toISOString(),
+                    comments: comments || null,
+                    last_status_check: new Date().toISOString(),
+                    ...(autoCompleteAt ? { auto_complete_at: autoCompleteAt } : {}),
+                }
+            );
 
             // Broadcast to registered Telegram workers (must await — Vercel kills function after res.send)
             try {
@@ -609,11 +622,16 @@ export default async function handler(req, res) {
                 updateData.provider_error_details = lastErrorDetails;
             } else if (someSuccess && componentResults.some(r => r.status === 'failed')) {
                 updateData.status = 'partial';
+                if (autoCompleteAt) updateData.auto_complete_at = autoCompleteAt;
             } else {
                 updateData.status = 'processing';
+                if (autoCompleteAt) updateData.auto_complete_at = autoCompleteAt;
             }
 
-            await supabase.from('orders').update(updateData).eq('id', order_id);
+            await updateOrderWithAutoCompleteFallback(
+                (payload) => supabase.from('orders').update(payload).eq('id', order_id),
+                updateData
+            );
 
             // Update transaction description with provider order ID
             try {
@@ -776,11 +794,23 @@ export default async function handler(req, res) {
         }
 
         // ── No provider configured ─────────────────────────────────────────────
-        await supabase.from('orders').update({
-            status: 'pending',
-            submitted_at: new Date().toISOString(),
-            last_provider_error: 'No provider configured for this service',
-        }).eq('id', order_id);
+        const noProviderNowIso = new Date().toISOString();
+        await updateOrderWithAutoCompleteFallback(
+            (payload) => supabase.from('orders').update(payload).eq('id', order_id),
+            autoCompleteAt
+                ? {
+                    status: 'processing',
+                    submitted_at: noProviderNowIso,
+                    last_status_check: noProviderNowIso,
+                    last_provider_error: null,
+                    auto_complete_at: autoCompleteAt,
+                }
+                : {
+                    status: 'pending',
+                    submitted_at: noProviderNowIso,
+                    last_provider_error: 'No provider configured for this service',
+                }
+        );
 
         const post_order_video = await resolveAndCreatePostOrderVideo({
             supabase,
@@ -794,7 +824,12 @@ export default async function handler(req, res) {
             success: true,
             order_id,
             new_balance: rpcResult.new_balance,
-            warning: 'No provider configured for this service',
+            ...(autoCompleteAt
+                ? {
+                    auto_complete_at: autoCompleteAt,
+                    message: 'Order placed and scheduled for automatic completion.',
+                }
+                : { warning: 'No provider configured for this service' }),
             post_order_video,
         });
 

@@ -4,6 +4,10 @@ import { redis } from '../utils/redisClient.js';
 import { placeProviderOrder, extractOrderId } from '../utils/providers.js';
 import { cleanUrl } from '../utils/orderValidation.js';
 import { resolveAndCreatePostOrderVideo } from '../utils/postOrderVideo.js';
+import {
+  resolveAutoCompleteAt,
+  updateOrderWithAutoCompleteFallback,
+} from '../utils/autoCompleteOrder.js';
 import crypto from 'crypto';
 
 export default async function handler(req, res) {
@@ -359,6 +363,7 @@ export default async function handler(req, res) {
     }
 
     const { combo_id, created_orders, new_balance } = rpcRes;
+    const autoCompleteAt = resolveAutoCompleteAt(comboPackageRecord || comboServiceRecord);
     const splitOrderResults = [];
 
     // 2. Dispatch each split order independently to its provider API
@@ -417,7 +422,14 @@ export default async function handler(req, res) {
             status: 'success'
           }];
 
-          await supabase.from('orders').update(updateData).eq('id', splitOrder.id);
+          if (autoCompleteAt) {
+            updateData.auto_complete_at = autoCompleteAt;
+          }
+
+          await updateOrderWithAutoCompleteFallback(
+            (payload) => supabase.from('orders').update(payload).eq('id', splitOrder.id),
+            updateData
+          );
 
           splitOrderResults.push({
             order_id: splitOrder.id,

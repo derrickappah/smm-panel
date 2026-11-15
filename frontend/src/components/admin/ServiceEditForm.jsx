@@ -10,6 +10,12 @@ import { getDynamicProviders } from '@/lib/dynamicProviders';
 import { toast } from 'sonner';
 import ServiceVideoGuideCard from '@/components/dashboard/ServiceVideoGuideCard';
 import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
+import AutoCompleteConfigCard from '@/components/admin/AutoCompleteConfigCard';
+import {
+  applyPostOrderVideoChange,
+  hasExternalProviderConfigured,
+  normalizeAutoCompleteFields,
+} from '@/lib/autoCompleteConfig';
 
 const normalizeComboServices = (comboServiceIds) => {
   if (!Array.isArray(comboServiceIds)) return [];
@@ -42,6 +48,9 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
     post_order_video_enabled: service.post_order_video_enabled === true,
     post_order_video_url: service.post_order_video_url || '',
     post_order_video_title: service.post_order_video_title || '',
+    auto_complete_enabled: service.auto_complete_enabled === true,
+    auto_complete_minutes:
+      service.auto_complete_minutes != null ? String(service.auto_complete_minutes) : '1',
     smmgen_service_id: service.smmgen_service_id || '',
     smmcost_service_id: service.smmcost_service_id || '',
     jbsmmpanel_service_id: service.jbsmmpanel_service_id || '',
@@ -179,6 +188,14 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
       }
     }
 
+    let autoCompleteFields;
+    try {
+      autoCompleteFields = normalizeAutoCompleteFields(formData);
+    } catch (err) {
+      toast.error(err.message);
+      return;
+    }
+
     const updateData = {
       platform: formData.platform,
       service_type: formData.service_type,
@@ -192,6 +209,7 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
       post_order_video_enabled: Boolean(formData.post_order_video_enabled),
       post_order_video_url: formData.post_order_video_url?.trim() || null,
       post_order_video_title: formData.post_order_video_title?.trim() || null,
+      ...autoCompleteFields,
       smmgen_service_id: formData.smmgen_service_id || null,
       smmcost_service_id: formData.smmcost_service_id ? parseInt(formData.smmcost_service_id, 10) : null,
       jbsmmpanel_service_id: formData.jbsmmpanel_service_id ? parseInt(formData.jbsmmpanel_service_id, 10) : null,
@@ -411,9 +429,16 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
         enabled={formData.post_order_video_enabled}
         videoUrl={formData.post_order_video_url}
         videoTitle={formData.post_order_video_title}
-        onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
+        onChange={(next) => setFormData((prev) => applyPostOrderVideoChange(prev, next))}
         folder="post-order-videos/services"
         description="Automatically plays after a customer places an order for this service. Cannot be closed until 90% is watched."
+      />
+
+      <AutoCompleteConfigCard
+        enabled={formData.auto_complete_enabled}
+        minutes={formData.auto_complete_minutes}
+        hasProvider={hasExternalProviderConfigured(formData)}
+        onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
       />
       <div className="grid md:grid-cols-3 gap-4">
         <div>

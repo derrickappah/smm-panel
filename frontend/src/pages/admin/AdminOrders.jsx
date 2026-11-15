@@ -154,6 +154,10 @@ const resolveProviderOrder = (order) => {
  */
 const getUnroutedState = (order) => {
   if (order?.is_reward) return { tone: 'info', text: 'Processed Reward' };
+  if (order?.auto_complete_at) {
+    const formatted = new Date(order.auto_complete_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+    return { tone: 'info', text: `Auto-complete (${formatted})` };
+  }
   if (/no provider/i.test(order?.last_provider_error || '')) return { tone: 'error', text: 'No provider configured' };
   if (/dispatch interrupted/i.test(order?.last_provider_error || '')) return { tone: 'warning', text: 'Sent — ID unknown' };
   if (order?.submitted_at) return { tone: 'warning', text: 'Sent — awaiting ID' };

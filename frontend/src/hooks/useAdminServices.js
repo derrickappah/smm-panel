@@ -11,15 +11,22 @@ import { toast } from 'sonner';
 
 // Fetch all services
 const fetchServices = async () => {
-  // Try with rate_unit, video_url, and post_order_video_* first, fallback if columns don't exist
+  // Try with rate_unit, video_url, post_order_video_*, and auto_complete_* first, fallback if columns don't exist
   let { data, error } = await supabase
     .from('services')
-    .select('id, name, description, video_url, post_order_video_url, post_order_video_title, post_order_video_enabled, rate, rate_unit, platform, enabled, min_quantity, max_quantity, service_type, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, custom_provider_service_ids, display_order, created_at, is_combo, combo_service_ids, combo_smmgen_service_ids, seller_only, send_to_telegram, send_to_pc')
+    .select('id, name, description, video_url, post_order_video_url, post_order_video_title, post_order_video_enabled, auto_complete_enabled, auto_complete_minutes, rate, rate_unit, platform, enabled, min_quantity, max_quantity, service_type, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, custom_provider_service_ids, display_order, created_at, is_combo, combo_service_ids, combo_smmgen_service_ids, seller_only, send_to_telegram, send_to_pc')
     .order('display_order', { ascending: true })
     .order('created_at', { ascending: false });
 
   // If newer columns don't exist yet, try fallback without missing columns
-  if (error && (error.message?.includes('rate_unit') || error.message?.includes('video_url') || error.message?.includes('post_order_video') || error.code === '42703')) {
+  if (
+    error &&
+    (error.message?.includes('rate_unit') ||
+      error.message?.includes('video_url') ||
+      error.message?.includes('post_order_video') ||
+      error.message?.includes('auto_complete') ||
+      error.code === '42703')
+  ) {
     console.warn('Column not found in services, fetching with fallback:', error.message);
     const fallbackResult = await supabase
       .from('services')
@@ -29,8 +36,14 @@ const fetchServices = async () => {
 
     if (fallbackResult.error) throw fallbackResult.error;
 
-    // Add default rate_unit and video_url for backward compatibility
-    return (fallbackResult.data || []).map(service => ({ ...service, rate_unit: 1000, video_url: service.video_url || null }));
+    // Add defaults for backward compatibility
+    return (fallbackResult.data || []).map(service => ({
+      ...service,
+      rate_unit: 1000,
+      video_url: service.video_url || null,
+      auto_complete_enabled: service.auto_complete_enabled === true,
+      auto_complete_minutes: service.auto_complete_minutes ?? 1,
+    }));
   }
 
   if (error) throw error;
@@ -96,7 +109,7 @@ export const useCreateService = () => {
         .single();
 
       if (error && isMissingPostOrderVideoColumnError(error)) {
-        const fallbackPayload = stripPostOrderVideoFieldsOrThrow(serviceData);
+        const fallbackPayload = stripPostOrderVideoFieldsOrThrow(serviceData, error);
         const retry = await supabase
           .from('services')
           .insert(fallbackPayload)
@@ -134,7 +147,7 @@ export const useUpdateService = () => {
         .single();
 
       if (error && isMissingPostOrderVideoColumnError(error)) {
-        const fallbackUpdates = stripPostOrderVideoFieldsOrThrow(updates);
+        const fallbackUpdates = stripPostOrderVideoFieldsOrThrow(updates, error);
         const retry = await supabase
           .from('services')
           .update(fallbackUpdates)

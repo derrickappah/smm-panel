@@ -27,6 +27,7 @@ import {
 import { getActiveDynamicProviders } from '../utils/dynamicProviderClient.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { getOrCreateRequestId, logStructured, recordIncident } from '../utils/monitoring.js';
+import { completeDueOrders } from '../utils/autoCompleteOrder.js';
 
 /**
  * Handle automatic refund for an order using atomic RPC
@@ -148,6 +149,12 @@ export default async function handler(req, res) {
     try {
         console.log('[CronSync] Starting 24/7 automated order status synchronization...');
 
+        // 0. Bulk-finalize any due auto-complete orders first (works for both local & provider-backed orders)
+        const autoCompletedRows = await completeDueOrders(supabase);
+        if (autoCompletedRows.length > 0) {
+            console.log(`[CronSync] Auto-completed ${autoCompletedRows.length} due order(s).`);
+        }
+
         // 1. Fetch unfinalized orders prioritized by oldest last_status_check
         const { data: orders, error: fetchError } = await supabase
             .from('orders')
@@ -162,11 +169,32 @@ export default async function handler(req, res) {
         }
 
         if (!orders || orders.length === 0) {
+            const durationMs = Date.now() - startTime;
+            if (autoCompletedRows.length > 0) {
+                try {
+                    await supabase.rpc('record_cron_job_run', {
+                        p_job_name: 'sync-orders',
+                        p_status: 'SUCCESS',
+                        p_duration_ms: durationMs,
+                        p_details: {
+                            total_unfinalized: autoCompletedRows.length,
+                            checked: autoCompletedRows.length,
+                            completed: autoCompletedRows.length,
+                            auto_completed: autoCompletedRows.length,
+                        },
+                        p_error_message: null,
+                    });
+                } catch {}
+            }
             return res.status(200).json({
                 success: true,
-                message: 'No unfinalized orders found. System is completely up to date.',
-                checked: 0,
-                duration_ms: Date.now() - startTime
+                message: autoCompletedRows.length > 0
+                    ? `Auto-completed ${autoCompletedRows.length} order(s). No upstream orders remaining.`
+                    : 'No unfinalized orders found. System is completely up to date.',
+                checked: autoCompletedRows.length,
+                completed: autoCompletedRows.length,
+                auto_completed: autoCompletedRows.length,
+                duration_ms: durationMs
             });
         }
 
@@ -235,9 +263,10 @@ export default async function handler(req, res) {
         ]);
 
         const summary = {
-            total_unfinalized: orders.length,
-            checked: 0,
-            completed: 0,
+            total_unfinalized: orders.length + autoCompletedRows.length,
+            checked: autoCompletedRows.length,
+            completed: autoCompletedRows.length,
+            auto_completed: autoCompletedRows.length,
             refunded: 0,
             partial: 0,
             in_progress: 0,

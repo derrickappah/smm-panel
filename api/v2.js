@@ -50,6 +50,12 @@ import { dispatchMotionOrder } from './utils/tiktokMotionDispatcher.js';
 import { redis, getCached, setCached, evalRateLimit, getMemoryCached, setMemoryCached } from './utils/redisClient.js';
 import { checkUserSecurity, isApiKeyRevokedInDenylist } from './utils/securityCache.js';
 import { logUserAction } from './utils/activityLogger.js';
+import {
+    resolveAutoCompleteAt,
+    updateOrderWithAutoCompleteFallback,
+    completeDueOrders,
+    isMissingAutoCompleteColumnError
+} from './utils/autoCompleteOrder.js';
 
 const MAX_BULK_IDS = 100;
 const AUTH_FAIL_LIMIT_PER_MIN = 20;
@@ -780,31 +786,38 @@ async function fetchOrdersByFlexibleIds(supabase, user, rawIds) {
         }
     }
 
-    const orderCols = 'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status, start_count, remains, refund_status, reconciliation_log, component_provider_order_ids, dynamic_provider, dynamic_order_id, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, last_status_check, created_at';
+    const baseOrderCols = 'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status, start_count, remains, refund_status, reconciliation_log, component_provider_order_ids, dynamic_provider, dynamic_order_id, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, last_status_check, created_at';
 
-    const queries = [];
-    if (numericIds.length > 0) {
-        queries.push(
-            supabase
-                .from('orders')
-                .select(orderCols)
-                .in('api_order_id', numericIds)
-                .eq('user_id', user.id)
-        );
+    const runFlexibleQueries = async (cols) => {
+        const queries = [];
+        if (numericIds.length > 0) {
+            queries.push(
+                supabase
+                    .from('orders')
+                    .select(cols)
+                    .in('api_order_id', numericIds)
+                    .eq('user_id', user.id)
+            );
+        }
+        if (uuidIds.length > 0) {
+            queries.push(
+                supabase
+                    .from('orders')
+                    .select(cols)
+                    .in('id', uuidIds)
+                    .eq('user_id', user.id)
+            );
+        }
+        return queries.length > 0 ? Promise.all(queries) : [];
+    };
+
+    if (numericIds.length === 0 && uuidIds.length === 0) return new Map();
+
+    let results = await runFlexibleQueries(`${baseOrderCols}, auto_complete_at`);
+    if (results.some(r => r.error && isMissingAutoCompleteColumnError(r.error))) {
+        results = await runFlexibleQueries(baseOrderCols);
     }
-    if (uuidIds.length > 0) {
-        queries.push(
-            supabase
-                .from('orders')
-                .select(orderCols)
-                .in('id', uuidIds)
-                .eq('user_id', user.id)
-        );
-    }
 
-    if (queries.length === 0) return new Map();
-
-    const results = await Promise.all(queries);
     const byRequestedId = new Map();
 
     for (const res of results) {
@@ -1355,6 +1368,7 @@ async function handleAddOrderAction(req, supabase, user, params) {
 
     const serviceItemName = item.name || 'SMM Service';
     const commentsValue = extraOrderParams.comments || null;
+    const autoCompleteAt = resolveAutoCompleteAt(item);
 
     // Persist API order metadata
     await supabase.from('orders').update({
@@ -1402,14 +1416,18 @@ async function handleAddOrderAction(req, supabase, user, params) {
             pcAction = 'save';
         }
 
-        await supabase.from('orders').update({
-            status: 'processing',
-            dynamic_provider: 'tiktok_motion',
-            dynamic_order_id: `motion_${order_id}`,
-            submitted_at: new Date().toISOString(),
-            comments: pcAction,
-            last_status_check: new Date().toISOString()
-        }).eq('id', order_id).eq('user_id', user.id);
+        await updateOrderWithAutoCompleteFallback(
+            (payload) => supabase.from('orders').update(payload).eq('id', order_id).eq('user_id', user.id),
+            {
+                status: 'processing',
+                dynamic_provider: 'tiktok_motion',
+                dynamic_order_id: `motion_${order_id}`,
+                submitted_at: new Date().toISOString(),
+                comments: pcAction,
+                last_status_check: new Date().toISOString(),
+                ...(autoCompleteAt ? { auto_complete_at: autoCompleteAt } : {})
+            }
+        );
 
         try {
             await dispatchMotionOrder({
@@ -1434,11 +1452,15 @@ async function handleAddOrderAction(req, supabase, user, params) {
         String(item.name || '').toLowerCase().includes('comment');
 
     if (isTelegramRouted) {
-        await supabase.from('orders').update({
-            status: 'processing',
-            submitted_at: new Date().toISOString(),
-            last_status_check: new Date().toISOString()
-        }).eq('id', order_id).eq('user_id', user.id);
+        await updateOrderWithAutoCompleteFallback(
+            (payload) => supabase.from('orders').update(payload).eq('id', order_id).eq('user_id', user.id),
+            {
+                status: 'processing',
+                submitted_at: new Date().toISOString(),
+                last_status_check: new Date().toISOString(),
+                ...(autoCompleteAt ? { auto_complete_at: autoCompleteAt } : {})
+            }
+        );
 
         try {
             await broadcastCommentOrder({
@@ -1617,7 +1639,26 @@ async function handleAddOrderAction(req, supabase, user, params) {
             updateData.status = 'processing';
         }
 
-        await supabase.from('orders').update(updateData).eq('id', order_id).eq('user_id', user.id);
+        if (autoCompleteAt) {
+            updateData.auto_complete_at = autoCompleteAt;
+        }
+
+        await updateOrderWithAutoCompleteFallback(
+            (payload) => supabase.from('orders').update(payload).eq('id', order_id).eq('user_id', user.id),
+            updateData
+        );
+    } else if (autoCompleteAt) {
+        const nowIso = new Date().toISOString();
+        await updateOrderWithAutoCompleteFallback(
+            (payload) => supabase.from('orders').update(payload).eq('id', order_id).eq('user_id', user.id),
+            {
+                status: 'processing',
+                submitted_at: nowIso,
+                last_status_check: nowIso,
+                last_provider_error: null,
+                auto_complete_at: autoCompleteAt
+            }
+        );
     }
 
     await logUserAction({
@@ -1647,6 +1688,18 @@ async function syncOrderLiveStatus(supabase, order) {
     const currentStatus = String(order.status || 'pending').toLowerCase();
     if (!['pending', 'processing', 'in progress'].includes(currentStatus)) {
         return order;
+    }
+
+    if (order.auto_complete_at && new Date(order.auto_complete_at).getTime() <= Date.now()) {
+        const completedRows = await completeDueOrders(supabase, {
+            orderIds: [order.id],
+            userId: order.user_id
+        }).catch(() => []);
+        if (completedRows.length > 0) {
+            order.status = 'completed';
+            order.completed_at = completedRows[0].completed_at;
+            return order;
+        }
     }
 
     // Respect recent status checks (<25s) in DB to prevent upstream & cache churn on repeated polls

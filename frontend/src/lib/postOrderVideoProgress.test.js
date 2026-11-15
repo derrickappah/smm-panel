@@ -106,5 +106,39 @@ describe('postOrderVideoProgress', () => {
         post_order_video_url: 'https://example.com/video.mp4',
       })
     ).toThrow(/Database migration required/);
+
+    expect(
+      stripPostOrderVideoFieldsOrThrow(
+        {
+          name: 'Video Service',
+          post_order_video_enabled: true,
+          post_order_video_url: 'https://example.com/video.mp4',
+          auto_complete_enabled: false,
+          auto_complete_minutes: 1,
+        },
+        {
+          code: 'PGRST204',
+          message: "Could not find the 'auto_complete_enabled' column of 'services' in the schema cache",
+        }
+      )
+    ).toEqual({
+      name: 'Video Service',
+      post_order_video_enabled: true,
+      post_order_video_url: 'https://example.com/video.mp4',
+    });
+
+    expect(() =>
+      stripPostOrderVideoFieldsOrThrow(
+        {
+          name: 'Auto Complete Service',
+          auto_complete_enabled: true,
+          auto_complete_minutes: 1,
+        },
+        {
+          code: 'PGRST204',
+          message: "Could not find the 'auto_complete_enabled' column of 'services' in the schema cache",
+        }
+      )
+    ).toThrow(/20261116_auto_complete_orders/);
   });
 });

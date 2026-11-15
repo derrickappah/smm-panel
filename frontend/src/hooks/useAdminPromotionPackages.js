@@ -98,7 +98,7 @@ export const useCreatePromotionPackage = () => {
         .single();
 
       if (error && isMissingPostOrderVideoColumnError(error)) {
-        const fallbackPayload = stripPostOrderVideoFieldsOrThrow(packageData);
+        const fallbackPayload = stripPostOrderVideoFieldsOrThrow(packageData, error);
         const retry = await supabase
           .from('promotion_packages')
           .insert(fallbackPayload)
@@ -136,7 +136,7 @@ export const useUpdatePromotionPackage = () => {
         .single();
 
       if (error && isMissingPostOrderVideoColumnError(error)) {
-        const fallbackUpdates = stripPostOrderVideoFieldsOrThrow(updates);
+        const fallbackUpdates = stripPostOrderVideoFieldsOrThrow(updates, error);
         const retry = await supabase
           .from('promotion_packages')
           .update(fallbackUpdates)

@@ -69,7 +69,7 @@ export default async function handler(req, res) {
     }
 
     // Helper to build and execute paginated query with status, date, and search filters
-    const executeOrdersQuery = async () => {
+    const executeOrdersQuery = async (includeAutoComplete = true) => {
       const hasSearch = Boolean(searchTerm && searchTerm.trim());
       const hasStatus = Boolean(statusFilter && statusFilter !== 'all');
       const hasDate = Boolean(dateFilter);
@@ -91,7 +91,7 @@ export default async function handler(req, res) {
           smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id,
           component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo,
           dynamic_provider, dynamic_order_id, comments, last_provider_error, provider_error_details,
-          created_at, completed_at, refund_status, last_status_check,
+          created_at, completed_at, refund_status, last_status_check,${includeAutoComplete ? ' auto_complete_at,' : ''}
           services (
             id, api_service_id, name, platform, service_type, send_to_telegram, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, 
             worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo
@@ -199,8 +199,14 @@ export default async function handler(req, res) {
       return await q.order('created_at', { ascending: false }).range(from, to);
     };
 
-    // Execute paginated order query
-    const { data: orders, error: ordersError, count: totalCount } = await executeOrdersQuery();
+    // Execute paginated order query (fallback cleanly if auto_complete_at is not yet migrated)
+    let { data: orders, error: ordersError, count: totalCount } = await executeOrdersQuery(true);
+    if (ordersError && (ordersError.code === '42703' || ordersError.code === 'PGRST204' || String(ordersError.message || '').includes('auto_complete_at'))) {
+      const retry = await executeOrdersQuery(false);
+      orders = retry.data;
+      ordersError = retry.error;
+      totalCount = retry.count;
+    }
 
     if (ordersError) {
       console.error('Server Action Orders List DB Error:', ordersError);

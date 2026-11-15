@@ -2,6 +2,7 @@ import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import { supabase } from '@/lib/supabase';
 import { getCurrentUser } from '@/lib/currentUser';
 import { checkOrdersStatusBatch } from '@/lib/orderStatusCheck';
+import { getNextAutoCompleteDelayMs } from '@/lib/autoCompleteConfig';
 import { cancelOrders, getCancelResult } from '@/lib/orderCancel';
 import Navbar from '@/components/Navbar';
 import { Button } from '@/components/ui/button';
@@ -82,19 +83,27 @@ const OrderHistory = ({ user, onLogout }) => {
       const authUser = await getCurrentUser();
       if (!authUser) return;
 
-      // Query regular orders and legacy combo builder parent orders (services are already joined on orders)
-      const [ordersRes, comboOrdersRes] = await Promise.all([
+      const baseHistorySelect = 'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id, component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo, created_at, completed_at, refund_status, total_cost, last_status_check, reconciliation_log, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo), order_refunds(amount, type, remains)';
+      const fetchHistoryOrders = (includeAutoComplete) =>
         supabase
           .from('orders')
-          .select('id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id, component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo, created_at, completed_at, refund_status, total_cost, last_status_check, reconciliation_log, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo), order_refunds(amount, type, remains)')
+          .select(includeAutoComplete ? `${baseHistorySelect}, auto_complete_at` : baseHistorySelect)
           .eq('user_id', authUser.id)
-          .order('created_at', { ascending: false }),
+          .order('created_at', { ascending: false });
+
+      // Query regular orders and legacy combo builder parent orders (services are already joined on orders)
+      let [ordersRes, comboOrdersRes] = await Promise.all([
+        fetchHistoryOrders(true),
         supabase
           .from('combo_parent_orders')
           .select('*, combo_child_orders(*), combo_services(name, category)')
           .eq('user_id', authUser.id)
           .order('created_at', { ascending: false })
       ]);
+
+      if (ordersRes.error && (ordersRes.error.code === '42703' || ordersRes.error.code === 'PGRST204' || String(ordersRes.error.message || '').includes('auto_complete_at'))) {
+        ordersRes = await fetchHistoryOrders(false);
+      }
 
       if (ordersRes.error) throw ordersRes.error;
 
@@ -164,6 +173,7 @@ const OrderHistory = ({ user, onLogout }) => {
           refund_amount: refundAmount,
           status: order.status,
           last_status_check: order.last_status_check,
+          auto_complete_at: order.auto_complete_at || null,
           cancel_requested_at: getCancelRequestedAt(order.reconciliation_log),
           component_provider_order_ids: order.component_provider_order_ids,
           created_at: order.created_at,
@@ -505,6 +515,38 @@ const OrderHistory = ({ user, onLogout }) => {
     }, 120000);
     return () => clearInterval(interval);
   }, [loading, hasActiveOrders, orders, fetchData]);
+
+  // Precision single-shot timer for auto-complete orders so status flips right when due
+  useEffect(() => {
+    if (loading) return undefined;
+    const delayMs = getNextAutoCompleteDelayMs(orders);
+    if (delayMs === null) return undefined;
+
+    const timer = setTimeout(() => {
+      const nowLimit = Date.now() + 1000;
+      const dueOrders = orders.filter(
+        (o) =>
+          !o.is_legacy_combo &&
+          ['pending', 'processing', 'in progress'].includes(String(o.status || '').toLowerCase()) &&
+          o.auto_complete_at &&
+          Date.parse(o.auto_complete_at) <= nowLimit
+      );
+      if (dueOrders.length > 0) {
+        checkOrdersStatusBatch(dueOrders.slice(0, 25), {
+          minIntervalMinutes: 0,
+          onStatusUpdate: () => fetchData(),
+        })
+          .then((res) => {
+            if (res?.updated > 0) fetchData();
+          })
+          .catch(() => fetchData());
+      } else {
+        fetchData();
+      }
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [loading, orders, fetchData]);
 
   // Filter orders based on search and status
   const filteredOrders = useMemo(() => {

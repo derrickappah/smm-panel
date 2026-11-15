@@ -5,6 +5,7 @@ import { getCurrentUser } from '@/lib/currentUser';
 import { checkOrdersStatusBatch } from '@/lib/orderStatusCheck';
 import { ensureCatalogSync } from '@/lib/catalogSync';
 import { useUserRole } from './useUserRole';
+import { getNextAutoCompleteDelayMs, isAutoCompleteDue } from '@/lib/autoCompleteConfig';
 import { toast } from 'sonner';
 
 // Fetch services query function.
@@ -96,13 +97,17 @@ const fetchRecentOrders = async () => {
   if (!authUser) return { orders: [], count: 0 };
 
   try {
-    const [ordersRes, comboRes] = await Promise.all([
+    const baseRecentSelect = 'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, component_provider_order_ids, created_at, completed_at, refund_status, total_cost, last_status_check, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, is_combo), order_refunds(amount, type, remains)';
+    const fetchRecentRegularOrders = async (includeAutoComplete) =>
       supabase
         .from('orders')
-        .select('id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, component_provider_order_ids, created_at, completed_at, refund_status, total_cost, last_status_check, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, is_combo), order_refunds(amount, type, remains)')
+        .select(includeAutoComplete ? `${baseRecentSelect}, auto_complete_at` : baseRecentSelect)
         .eq('user_id', authUser.id)
         .order('created_at', { ascending: false })
-        .limit(5),
+        .limit(5);
+
+    let [ordersRes, comboRes] = await Promise.all([
+      fetchRecentRegularOrders(true),
       supabase
         .from('combo_parent_orders')
         .select('*, combo_child_orders(*), combo_services(name, category)')
@@ -110,6 +115,10 @@ const fetchRecentOrders = async () => {
         .order('created_at', { ascending: false })
         .limit(5)
     ]);
+
+    if (ordersRes.error && (ordersRes.error.code === '42703' || ordersRes.error.code === 'PGRST204' || String(ordersRes.error.message || '').includes('auto_complete_at'))) {
+      ordersRes = await fetchRecentRegularOrders(false);
+    }
 
     const combined = [];
 
@@ -141,6 +150,7 @@ const fetchRecentOrders = async () => {
           refund_amount: refundAmount,
           status: order.status,
           created_at: order.created_at,
+          auto_complete_at: order.auto_complete_at || null,
           is_combo: true,
           sub_orders: subOrders,
           is_reward: order.is_reward
@@ -182,6 +192,7 @@ const fetchRecentOrders = async () => {
           refund_amount: refundAmount,
           status: order.status,
           created_at: order.created_at,
+          auto_complete_at: order.auto_complete_at || null,
           is_combo: false,
           sub_orders: null,
           is_reward: order.is_reward
@@ -240,12 +251,21 @@ const fetchAllPendingOrders = async () => {
   }
 
   console.log('Fetching orders from database for user:', authUser.id);
-  const { data, error } = await supabase
-    .from('orders')
-    .select('id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id, created_at, completed_at, refund_status, total_cost, last_status_check, promotion_packages(name, platform, service_type)')
-    .eq('user_id', authUser.id)
-    .in('status', ['pending', 'processing', 'in progress'])
-    .order('created_at', { ascending: false });
+  const basePendingSelect = 'id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id, created_at, completed_at, refund_status, total_cost, last_status_check, promotion_packages(name, platform, service_type)';
+  const fetchPending = (includeAutoComplete) =>
+    supabase
+      .from('orders')
+      .select(includeAutoComplete ? `${basePendingSelect}, auto_complete_at` : basePendingSelect)
+      .eq('user_id', authUser.id)
+      .in('status', ['pending', 'processing', 'in progress'])
+      .order('created_at', { ascending: false });
+
+  let { data, error } = await fetchPending(true);
+  if (error && (error.code === '42703' || error.code === 'PGRST204' || String(error.message || '').includes('auto_complete_at'))) {
+    const retry = await fetchPending(false);
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) {
     console.error('Error fetching orders:', error);
@@ -312,7 +332,7 @@ const fetchAllPendingOrders = async () => {
       });
     }
 
-    return shouldInclude;
+    return shouldInclude || isAutoCompleteDue(order);
   });
 
   console.log('Filtered orders:', {
@@ -428,6 +448,35 @@ export const useDashboardData = () => {
 
   const recentOrders = dashboardOrdersData?.orders || [];
   const totalOrderCount = dashboardOrdersData?.count || 0;
+
+  useEffect(() => {
+    const delayMs = getNextAutoCompleteDelayMs(recentOrders);
+    if (delayMs === null) return undefined;
+
+    const timer = setTimeout(async () => {
+      try {
+        const nowLimit = Date.now() + 1000;
+        const dueOrders = recentOrders.filter(
+          (o) =>
+            o?.id &&
+            ['pending', 'processing', 'in progress'].includes(String(o.status || '').toLowerCase()) &&
+            o.auto_complete_at &&
+            Date.parse(o.auto_complete_at) <= nowLimit
+        );
+        if (dueOrders.length > 0) {
+          await checkOrdersStatusBatch(dueOrders, {
+            minIntervalMinutes: 0,
+          });
+        }
+      } catch (err) {
+        console.warn('[useDashboardData] Auto-complete refresh notice:', err.message);
+      } finally {
+        queryClient.invalidateQueries({ queryKey: ['recentOrders'] });
+      }
+    }, delayMs);
+
+    return () => clearTimeout(timer);
+  }, [recentOrders, queryClient]);
 
   return {
     services: services || [],

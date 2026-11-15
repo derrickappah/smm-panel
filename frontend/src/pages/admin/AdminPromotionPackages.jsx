@@ -17,6 +17,12 @@ import { toast } from 'sonner';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
 import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
+import AutoCompleteConfigCard from '@/components/admin/AutoCompleteConfigCard';
+import {
+  applyPostOrderVideoChange,
+  hasExternalProviderConfigured,
+  normalizeAutoCompleteFields,
+} from '@/lib/autoCompleteConfig';
 import {
   DndContext,
   closestCenter,
@@ -295,6 +301,8 @@ const AdminPromotionPackages = memo(() => {
     post_order_video_enabled: false,
     post_order_video_url: '',
     post_order_video_title: '',
+    auto_complete_enabled: false,
+    auto_complete_minutes: '1',
     smmgen_service_id: '',
     smmcost_service_id: '',
     jbsmmpanel_service_id: '',
@@ -356,6 +364,7 @@ const AdminPromotionPackages = memo(() => {
   const handleCreatePackage = useCallback(async (e) => {
     e.preventDefault();
     try {
+      const autoCompleteFields = normalizeAutoCompleteFields(packageForm);
       await createPackage.mutateAsync({
         name: packageForm.name,
         send_to_telegram: Boolean(packageForm.send_to_telegram),
@@ -367,6 +376,7 @@ const AdminPromotionPackages = memo(() => {
         post_order_video_enabled: Boolean(packageForm.post_order_video_enabled),
         post_order_video_url: packageForm.post_order_video_url?.trim() || null,
         post_order_video_title: packageForm.post_order_video_title?.trim() || null,
+        ...autoCompleteFields,
         smmgen_service_id: packageForm.smmgen_service_id || null,
         smmcost_service_id: packageForm.smmcost_service_id || null,
         jbsmmpanel_service_id: packageForm.jbsmmpanel_service_id ? parseInt(packageForm.jbsmmpanel_service_id) : null,
@@ -401,6 +411,8 @@ const AdminPromotionPackages = memo(() => {
         post_order_video_enabled: false,
         post_order_video_url: '',
         post_order_video_title: '',
+        auto_complete_enabled: false,
+        auto_complete_minutes: '1',
         smmgen_service_id: '',
         smmcost_service_id: '',
         jbsmmpanel_service_id: '',
@@ -421,7 +433,10 @@ const AdminPromotionPackages = memo(() => {
         combo_smmgen_service_ids: []
       });
     } catch (error) {
-      // Error handled by mutation
+      if (error?.message?.includes('Auto-complete time')) {
+        toast.error(error.message);
+      }
+      // Other errors handled by mutation
     }
   }, [packageForm, createPackage]);
 
@@ -682,9 +697,16 @@ const AdminPromotionPackages = memo(() => {
             enabled={packageForm.post_order_video_enabled}
             videoUrl={packageForm.post_order_video_url}
             videoTitle={packageForm.post_order_video_title}
-            onChange={(next) => setPackageForm((prev) => ({ ...prev, ...next }))}
+            onChange={(next) => setPackageForm((prev) => applyPostOrderVideoChange(prev, next))}
             folder="post-order-videos/packages"
             description="Automatically plays after a customer places an order for this promo package. Cannot be closed until 90% is watched."
+          />
+
+          <AutoCompleteConfigCard
+            enabled={packageForm.auto_complete_enabled}
+            minutes={packageForm.auto_complete_minutes}
+            hasProvider={hasExternalProviderConfigured(packageForm)}
+            onChange={(next) => setPackageForm((prev) => ({ ...prev, ...next }))}
           />
           <div>
             <Label>SMMGen Service ID</Label>
@@ -1105,6 +1127,9 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
     post_order_video_enabled: pkg.post_order_video_enabled === true,
     post_order_video_url: pkg.post_order_video_url || '',
     post_order_video_title: pkg.post_order_video_title || '',
+    auto_complete_enabled: pkg.auto_complete_enabled === true,
+    auto_complete_minutes:
+      pkg.auto_complete_minutes != null ? String(pkg.auto_complete_minutes) : '1',
     smmgen_service_id: pkg.smmgen_service_id || '',
     smmcost_service_id: pkg.smmcost_service_id || '',
     jbsmmpanel_service_id: pkg.jbsmmpanel_service_id || '',
@@ -1127,6 +1152,14 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    let autoCompleteFields;
+    try {
+      autoCompleteFields = normalizeAutoCompleteFields(formData);
+    } catch (err) {
+      toast.error(err.message);
+      return;
+    }
+
     onSave({
       name: formData.name,
       send_to_telegram: Boolean(formData.send_to_telegram),
@@ -1139,6 +1172,7 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
       post_order_video_enabled: Boolean(formData.post_order_video_enabled),
       post_order_video_url: formData.post_order_video_url?.trim() || null,
       post_order_video_title: formData.post_order_video_title?.trim() || null,
+      ...autoCompleteFields,
       smmgen_service_id: formData.smmgen_service_id || null,
       smmcost_service_id: formData.smmcost_service_id || null,
       jbsmmpanel_service_id: formData.jbsmmpanel_service_id ? parseInt(formData.jbsmmpanel_service_id) : null,
@@ -1242,9 +1276,16 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
         enabled={formData.post_order_video_enabled}
         videoUrl={formData.post_order_video_url}
         videoTitle={formData.post_order_video_title}
-        onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
+        onChange={(next) => setFormData((prev) => applyPostOrderVideoChange(prev, next))}
         folder="post-order-videos/packages"
         description="Automatically plays after a customer places an order for this promo package. Cannot be closed until 90% is watched."
+      />
+
+      <AutoCompleteConfigCard
+        enabled={formData.auto_complete_enabled}
+        minutes={formData.auto_complete_minutes}
+        hasProvider={hasExternalProviderConfigured(formData)}
+        onChange={(next) => setFormData((prev) => ({ ...prev, ...next }))}
       />
       <div>
         <Label>SMMGen Service ID</Label>

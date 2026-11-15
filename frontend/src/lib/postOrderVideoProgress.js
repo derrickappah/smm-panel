@@ -77,8 +77,8 @@ export function formatVideoTime(seconds) {
 }
 
 /**
- * Returns true if a Supabase/PostgREST error indicates the post_order_video_* columns
- * have not been migrated or are not yet in PostgREST's schema cache.
+ * Returns true if a Supabase/PostgREST error indicates newer feature columns
+ * (post_order_video_* or auto_complete_*) have not been migrated or cached yet.
  */
 export function isMissingPostOrderVideoColumnError(error) {
   if (!error) return false;
@@ -87,24 +87,51 @@ export function isMissingPostOrderVideoColumnError(error) {
     error.code === 'PGRST204' ||
     error.code === '42703' ||
     msg.includes('post_order_video') ||
+    msg.includes('auto_complete') ||
     msg.includes('schema cache')
   );
 }
 
 /**
- * Strips post_order_video_* columns from a service/package payload when falling back
- * on pre-migration databases, or throws a clear migration error if the admin tried to enable it.
+ * Strips unmigrated optional feature columns from a service/package payload when falling back
+ * on pre-migration databases, or throws a clear migration error if the admin enabled the feature.
  */
-export function stripPostOrderVideoFieldsOrThrow(payload) {
+export function stripPostOrderVideoFieldsOrThrow(payload, error = null) {
+  const msg = String(error?.message || '').toLowerCase();
+  const isAutoCompleteOnlyError = msg.includes('auto_complete') && !msg.includes('post_order_video');
+
+  if (isAutoCompleteOnlyError) {
+    if (payload?.auto_complete_enabled) {
+      throw new Error(
+        'Database migration required: please run supabase/migrations/20261116_auto_complete_orders.sql in the Supabase SQL Editor before enabling Auto-Complete Orders.'
+      );
+    }
+    const {
+      auto_complete_enabled: _acEnabled,
+      auto_complete_minutes: _acMinutes,
+      ...rest
+    } = payload || {};
+    return rest;
+  }
+
   if (payload?.post_order_video_enabled || payload?.post_order_video_url) {
     throw new Error(
       'Database migration required: please run supabase/migrations/20261115_post_order_mandatory_videos.sql in the Supabase SQL Editor before enabling Post-Order Mandatory Videos.'
     );
   }
+
+  if (payload?.auto_complete_enabled) {
+    throw new Error(
+      'Database migration required: please run supabase/migrations/20261116_auto_complete_orders.sql in the Supabase SQL Editor before enabling Auto-Complete Orders.'
+    );
+  }
+
   const {
     post_order_video_enabled: _enabled,
     post_order_video_url: _url,
     post_order_video_title: _title,
+    auto_complete_enabled: _acEnabled,
+    auto_complete_minutes: _acMinutes,
     ...rest
   } = payload || {};
   return rest;
