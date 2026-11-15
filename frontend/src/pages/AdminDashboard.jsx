@@ -8,7 +8,7 @@ import SEO from '@/components/SEO';
 import {
   Users, ShoppingCart, DollarSign, Package, Wallet, Receipt,
   MessageSquare, UserPlus, RefreshCw, BarChart3, Menu, X, LayoutDashboard, Tag,
-  ChevronLeft, ChevronRight, FileText, Server, HelpCircle, CreditCard, Scale, Bell, Video,
+  ChevronLeft, ChevronRight, FileText, Server, HelpCircle, CreditCard, Scale, Bell, Video, PlayCircle,
   Gift, Settings, Layers, Search, Download, ShieldAlert, ShieldCheck, Sliders, Clock,
   TrendingUp, Activity, Target, PackageSearch, Send, Code
 } from 'lucide-react';
@@ -27,6 +27,7 @@ const AdminBannedUsers = lazy(() => import('@/pages/admin/AdminBannedUsers'));
 const AdminUserExport = lazy(() => import('@/pages/admin/AdminUserExport'));
 const AdminUserTransactionsSearch = lazy(() => import('@/pages/admin/AdminUserTransactionsSearch'));
 const AdminOrders = lazy(() => import('@/pages/admin/AdminOrders'));
+const AdminMandatoryVideoOrders = lazy(() => import('@/pages/admin/AdminMandatoryVideoOrders'));
 const AdminApiOrders = lazy(() => import('@/pages/admin/AdminApiOrders'));
 const AdminOrderSearch = lazy(() => import('@/pages/admin/AdminOrderSearch'));
 const AdminServiceOrders = lazy(() => import('@/pages/admin/AdminServiceOrders'));
@@ -100,6 +101,9 @@ const AdminDashboard = memo(({ user, onLogout }) => {
         'high-deposits': 'high-deposits',
         'deposits/high': 'high-deposits',
         'orders': 'orders',
+        'mandatory-video-orders': 'mandatory-video-orders',
+        'video-orders': 'mandatory-video-orders',
+        'orders/video': 'mandatory-video-orders',
         'api-orders': 'api-orders',
         'orders/api': 'api-orders',
         'order-search': 'order-search',
@@ -339,6 +343,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     deposits: 'Deposits',
     'high-deposits': 'High Deposits (>200 GHS)',
     orders: 'Orders',
+    'mandatory-video-orders': 'Mandatory Video Service Orders',
     'api-orders': 'API v2 Orders',
     'order-search': 'Search',
     services: 'Services',
@@ -388,6 +393,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     { id: 'deposits', label: 'Deposits', icon: DollarSign, badge: stats.pending_deposits },
     { id: 'high-deposits', label: 'High Deposits (>200)', icon: TrendingUp },
     { id: 'orders', label: 'Orders', icon: ShoppingCart },
+    { id: 'mandatory-video-orders', label: 'Video Service Orders', icon: PlayCircle },
     { id: 'api-orders', label: 'API Orders', icon: Code },
     { id: 'order-search', label: 'Search', icon: Search },
     { id: 'services', label: 'Services', icon: Package },
@@ -784,6 +790,13 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                 <TabsContent value="orders" className="lg:mt-0 w-full max-w-full">
                   <Suspense fallback={<ComponentLoader />}>
                     <AdminOrders onRefresh={handleRefresh} refreshing={refreshing} />
+                  </Suspense>
+                </TabsContent>
+
+                {/* Mandatory Video Service Orders Section */}
+                <TabsContent value="mandatory-video-orders" className="lg:mt-0 w-full max-w-full">
+                  <Suspense fallback={<ComponentLoader />}>
+                    <AdminMandatoryVideoOrders onRefresh={handleRefresh} refreshing={refreshing} />
                   </Suspense>
                 </TabsContent>
 

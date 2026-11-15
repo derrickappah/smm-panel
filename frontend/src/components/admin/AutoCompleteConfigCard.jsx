@@ -81,7 +81,7 @@ const AutoCompleteConfigCard = ({
               </Label>
               <Input
                 type="number"
-                step="0.5"
+                step="any"
                 min="0.1"
                 placeholder="1"
                 value={minutes ?? '1'}

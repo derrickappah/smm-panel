@@ -6,6 +6,11 @@
  */
 
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
+import {
+  applyOrderFilters,
+  buildOrderSelectFields,
+  queryMandatoryVideoOrders,
+} from '../utils/mandatoryVideoOrders.js';
 
 export default async function handler(req, res) {
   // CORS Headers
@@ -53,7 +58,10 @@ export default async function handler(req, res) {
       searchTerm = '',
       searchType = 'all',
       apiOnly = false,
-      orderTypeFilter = 'all'
+      orderTypeFilter = 'all',
+      mandatoryVideoOnly = false,
+      videoWatchFilter = 'all',
+      videoTargetFilter = 'all'
     } = body;
 
     const pageNum = Math.max(0, parseInt(page, 10) || 0);
@@ -66,6 +74,32 @@ export default async function handler(req, res) {
       supabase = getServiceRoleClient();
     } catch (e) {
       supabase = authResult.supabase;
+    }
+
+    if (mandatoryVideoOnly === true || mandatoryVideoOnly === 'true') {
+      const videoResult = await queryMandatoryVideoOrders({
+        supabase,
+        pageNum,
+        limitNum,
+        statusFilter,
+        dateFilter,
+        searchTerm,
+        searchType,
+        videoWatchFilter,
+        videoTargetFilter,
+      });
+
+      const searchTimeMs = Math.round(performance.now() - startTime);
+      return res.status(200).json({
+        success: true,
+        orders: videoResult.orders,
+        total: videoResult.total,
+        page: pageNum,
+        pageSize: limitNum,
+        catalog: videoResult.catalog,
+        summary: videoResult.summary,
+        searchTimeMs,
+      });
     }
 
     // Helper to build and execute paginated query with status, date, and search filters
@@ -85,24 +119,10 @@ export default async function handler(req, res) {
 
       let q = supabase
         .from('orders')
-        .select(`
-          id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status,
-          start_count, remains, runs, interval, api_order_params,
-          smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id,
-          component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo,
-          dynamic_provider, dynamic_order_id, comments, last_provider_error, provider_error_details,
-          created_at, completed_at, refund_status, last_status_check,${includeAutoComplete ? ' auto_complete_at,' : ''}
-          services (
-            id, api_service_id, name, platform, service_type, send_to_telegram, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, 
-            worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo
-          ),
-          promotion_packages (
-            id, api_service_id, name, platform, service_type, smmgen_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo
-          ),
-          profiles (
-            name, email, phone_number, role
-          )
-        `, { count: countStrategy });
+        .select(
+          buildOrderSelectFields({ includeAutoComplete, includeVideoCatalogMeta: false }),
+          { count: countStrategy }
+        );
 
       // Filter to API v2 orders only when requested
       if (apiOnly) {
@@ -113,90 +133,18 @@ export default async function handler(req, res) {
         q = q.contains('api_order_params', { order_type: orderTypeFilter });
       }
 
-      // Apply status filter
-      if (hasStatus) {
-        if (statusFilter === 'refunded') {
-          q = q.or('status.eq.refunded,refund_status.eq.succeeded');
-        } else if (statusFilter === 'canceled') {
-          q = q.or('status.eq.canceled,status.eq.cancelled');
-        } else if (statusFilter === 'failed_to_smmgen') {
-          q = q.is('smmgen_order_id', null)
-            .is('smmcost_order_id', null)
-            .is('jbsmmpanel_order_id', null)
-            .is('worldofsmm_order_id', null)
-            .is('g1618_order_id', null)
-            .is('oldsmm_order_id', null)
-            .is('apiowner_order_id', null)
-            .neq('status', 'completed')
-            .neq('status', 'cancelled')
-            .neq('status', 'canceled')
-            .neq('status', 'refunded');
-        } else {
-          q = q.eq('status', statusFilter);
-        }
-      }
-
-      // Apply date filter
-      if (hasDate) {
-        const filterDate = new Date(dateFilter + 'T00:00:00.000Z');
-        const filterDateEnd = new Date(dateFilter + 'T23:59:59.999Z');
-        q = q.gte('created_at', filterDate.toISOString()).lte('created_at', filterDateEnd.toISOString());
-      }
-
-      // Apply search filter
-      if (hasSearch) {
-        const trimmedSearch = searchTerm.trim();
-        const searchPattern = `%${trimmedSearch}%`;
-        const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(trimmedSearch);
-        const isNumeric = /^\d+$/.test(trimmedSearch);
-
-        const conds = [
-          `smmgen_order_id.ilike.${searchPattern}`,
-          `smmcost_order_id.ilike.${searchPattern}`,
-          `worldofsmm_order_id.ilike.${searchPattern}`,
-          `g1618_order_id.ilike.${searchPattern}`,
-          `oldsmm_order_id.ilike.${searchPattern}`,
-          `apiowner_order_id.ilike.${searchPattern}`,
-          `tiksta_order_id.ilike.${searchPattern}`,
-          `smmraja_order_id.ilike.${searchPattern}`,
-          `smmtake_order_id.ilike.${searchPattern}`,
-          `quickmedia_order_id.ilike.${searchPattern}`,
-          `dynamic_order_id.ilike.${searchPattern}`,
-          `service_name.ilike.${searchPattern}`
-        ];
-
-        if (searchType === 'link' || searchType === 'all') {
-          conds.push(`link.ilike.${searchPattern}`);
-        }
-
-        if (isUuid) {
-          conds.push(`id.eq.${trimmedSearch}`);
-          conds.push(`user_id.eq.${trimmedSearch}`);
-        }
-
-        if (isNumeric) {
-          conds.push(`jbsmmpanel_order_id.eq.${trimmedSearch}`);
-          conds.push(`api_order_id.eq.${trimmedSearch}`);
-        }
-
-        const { data: matchingProfiles } = await supabase
-          .from('profiles')
-          .select('id')
-          .or(`email.ilike.${searchPattern},name.ilike.${searchPattern}`)
-          .limit(30);
-
-        if (matchingProfiles && matchingProfiles.length > 0) {
-          const userIds = matchingProfiles.map(p => p.id).join(',');
-          conds.push(`user_id.in.(${userIds})`);
-        }
-
-        q = q.or(conds.join(','));
-      }
+      const { query: filtered } = await applyOrderFilters(q, {
+        supabase,
+        statusFilter,
+        dateFilter,
+        searchTerm,
+        searchType,
+      });
 
       // IMPORTANT: Attach .range(from, to) BEFORE returning from an async function!
       // PostgrestBuilder is a Thenable (.then), so returning it from an async function
       // awaits and executes the query immediately.
-      return await q.order('created_at', { ascending: false }).range(from, to);
+      return await filtered.order('created_at', { ascending: false }).range(from, to);
     };
 
     // Execute paginated order query (fallback cleanly if auto_complete_at is not yet migrated)
