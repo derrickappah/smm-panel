@@ -16,7 +16,7 @@ import {
 import crypto from 'crypto';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { getOrCreateRequestId, logStructured, recordIncident } from '../utils/monitoring.js';
-import { redis } from '../utils/redisClient.js';
+import { redis, evalRateLimit } from '../utils/redisClient.js';
 
 function resolveItemProvider(item, activeDynamicProviders = []) {
     if (!item) return { provider: null, provider_service_id: null };
@@ -114,18 +114,18 @@ export default async function handler(req, res) {
 
         console.log('[ORDER] URL cleaned:', { raw: rawLink.trim(), cleaned: cleanedLink });
 
-        // ── Rate Limit Check (Redis-first with DB fallback) ───────────────────
+        // ── Rate Limit Check (1-command atomic Lua with DB fallback) ───────────
         let isRateLimited = false;
         let recentOrderCount = 0;
         if (redis) {
             try {
                 const orderRateKey = `smm:ratelimit:orders:${user.id}`;
-                recentOrderCount = await redis.incr(orderRateKey);
-                if (recentOrderCount === 1) {
-                    await redis.expire(orderRateKey, 60);
-                }
-                if (recentOrderCount > 10) {
-                    isRateLimited = true;
+                const count = await evalRateLimit(orderRateKey, 60);
+                if (count !== null) {
+                    recentOrderCount = count;
+                    if (recentOrderCount > 10) {
+                        isRateLimited = true;
+                    }
                 }
             } catch (redisErr) {
                 // Fall back to database query if Redis operation fails
@@ -823,68 +823,30 @@ async function validateProviderService(provider, providerServiceId) {
     }
 }
 
+const PROVIDER_CONFIG_MAP = {
+    smmgen: { urlKey: 'SMMGEN_API_URL', keyKey: 'SMMGEN_API_KEY', defaultUrl: 'https://smmgen.com/api/v2', useJson: true },
+    smmcost: { urlKey: 'SMMCOST_API_URL', keyKey: 'SMMCOST_API_KEY', defaultUrl: 'https://api.smmcost.com', useJson: false },
+    jbsmmpanel: { urlKey: 'JBSMMPANEL_API_URL', keyKey: 'JBSMMPANEL_API_KEY', defaultUrl: 'https://jbsmmpanel.com/api/v2', useJson: false },
+    worldofsmm: { urlKey: 'WORLDOFSMM_API_URL', keyKey: 'WORLDOFSMM_API_KEY', defaultUrl: 'https://worldofsmm.com/api/v2', useJson: false },
+    g1618: { urlKey: 'G1618_API_URL', keyKey: 'G1618_API_KEY', defaultUrl: 'https://g1618.com/api/v2', useJson: false },
+    oldsmm: { urlKey: 'OLDSMM_API_URL', keyKey: 'OLDSMM_API_KEY', defaultUrl: 'https://oldsmm.com/api/v2', useJson: false },
+    apiowner: { urlKey: 'APIOWNER_API_URL', keyKey: 'APIOWNER_API_KEY', defaultUrl: 'https://apiowner.com/api/v2', useJson: false },
+    tiksta: { urlKey: 'TIKSTA_API_URL', keyKey: 'TIKSTA_API_KEY', defaultUrl: 'https://tiksta.com/api/v2', useJson: false },
+    smmraja: { urlKey: 'SMMRAJA_API_URL', keyKey: 'SMMRAJA_API_KEY', defaultUrl: 'https://www.smmraja.com/api/v3', useJson: false },
+    smmtake: { urlKey: 'SMMTAKE_API_URL', keyKey: 'SMMTAKE_API_KEY', defaultUrl: 'https://smmtake.com/api/v2', useJson: false },
+    quickmedia: { urlKey: 'QUICKMEDIA_API_URL', keyKey: 'QUICKMEDIA_API_KEY', defaultUrl: 'https://thequickmediasoft.com/api/v2', useJson: false },
+};
+
 /**
  * Returns API config for a given provider, or null if unknown.
  */
 async function getProviderApiConfig(provider) {
-    const p = provider.toLowerCase();
-    const configs = {
-        smmgen: {
-            url: await getConfig('SMMGEN_API_URL', 'https://smmgen.com/api/v2'),
-            key: await getConfig('SMMGEN_API_KEY'),
-            useJson: true,
-        },
-        smmcost: {
-            url: await getConfig('SMMCOST_API_URL', 'https://api.smmcost.com'),
-            key: await getConfig('SMMCOST_API_KEY'),
-            useJson: false,
-        },
-        jbsmmpanel: {
-            url: await getConfig('JBSMMPANEL_API_URL', 'https://jbsmmpanel.com/api/v2'),
-            key: await getConfig('JBSMMPANEL_API_KEY'),
-            useJson: false,
-        },
-        worldofsmm: {
-            url: await getConfig('WORLDOFSMM_API_URL', 'https://worldofsmm.com/api/v2'),
-            key: await getConfig('WORLDOFSMM_API_KEY'),
-            useJson: false,
-        },
-        g1618: {
-            url: await getConfig('G1618_API_URL', 'https://g1618.com/api/v2'),
-            key: await getConfig('G1618_API_KEY'),
-            useJson: false,
-        },
-        oldsmm: {
-            url: await getConfig('OLDSMM_API_URL', 'https://oldsmm.com/api/v2'),
-            key: await getConfig('OLDSMM_API_KEY'),
-            useJson: false,
-        },
-        apiowner: {
-            url: await getConfig('APIOWNER_API_URL', 'https://apiowner.com/api/v2'),
-            key: await getConfig('APIOWNER_API_KEY'),
-            useJson: false,
-        },
-        tiksta: {
-            url: await getConfig('TIKSTA_API_URL', 'https://tiksta.com/api/v2'),
-            key: await getConfig('TIKSTA_API_KEY'),
-            useJson: false,
-        },
-        smmraja: {
-            url: await getConfig('SMMRAJA_API_URL', 'https://www.smmraja.com/api/v3'),
-            key: await getConfig('SMMRAJA_API_KEY'),
-            useJson: false,
-        },
-        smmtake: {
-            url: await getConfig('SMMTAKE_API_URL', 'https://smmtake.com/api/v2'),
-            key: await getConfig('SMMTAKE_API_KEY'),
-            useJson: false,
-        },
-        quickmedia: {
-            url: await getConfig('QUICKMEDIA_API_URL', 'https://thequickmediasoft.com/api/v2'),
-            key: await getConfig('QUICKMEDIA_API_KEY'),
-            useJson: false,
-        },
-    };
-    return configs[p] || null;
+    const spec = PROVIDER_CONFIG_MAP[String(provider || '').toLowerCase()];
+    if (!spec) return null;
+    const [url, key] = await Promise.all([
+        getConfig(spec.urlKey, spec.defaultUrl),
+        getConfig(spec.keyKey),
+    ]);
+    return { url, key, useJson: spec.useJson };
 }
 

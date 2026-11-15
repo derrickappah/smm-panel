@@ -9,6 +9,7 @@ import crypto from 'crypto';
 import { verifyAuth, getServiceRoleClient } from '../utils/auth.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { deleteCached, setCached } from '../utils/redisClient.js';
+import { markApiKeyRevoked } from '../utils/securityCache.js';
 import { logUserAction } from '../utils/activityLogger.js';
 
 function generateNewApiKey() {
@@ -81,28 +82,26 @@ export default async function handler(req, res) {
             return res.status(500).json({ error: 'Failed to generate API key' });
         }
 
-        // Invalidate old key in Redis, mark old key revoked, and warm new key cache
+        // Invalidate old key in shared security denylist + Redis cache, and warm new key cache
         if (oldApiKey) {
             await Promise.all([
                 deleteCached(`smm:apikey:${oldApiKey}`),
-                setCached(`smm:revoked_apikey:${oldApiKey}`, '1', 900)
+                markApiKeyRevoked(oldApiKey, 900)
             ]).catch(() => {});
         }
 
-        await Promise.all([
-            setCached(
-                `smm:apikey:${newApiKey}`,
-                {
-                    id: profile.id,
-                    email: profile.email,
-                    name: profile.name,
-                    role: profile.role || 'user',
-                    api_key: newApiKey
-                },
-                30
-            ),
-            setCached(`smm:user:${profile.id}:active_apikey`, newApiKey, 300)
-        ]).catch(() => {});
+        await setCached(
+            `smm:apikey:${newApiKey}`,
+            {
+                id: profile.id,
+                email: profile.email,
+                name: profile.name,
+                role: profile.role || 'user',
+                api_key: newApiKey
+            },
+            300,
+            { l1TtlSeconds: 60 }
+        ).catch(() => {});
 
         await logUserAction({
             user_id: user.id,

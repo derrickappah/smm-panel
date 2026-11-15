@@ -6,7 +6,7 @@
 
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
 import { logAdminAction } from '../utils/activityLogger.js';
-import { setCached } from '../utils/redisClient.js';
+import { markUserBanned } from '../utils/securityCache.js';
 
 export default async function handler(req, res) {
   // CORS
@@ -109,8 +109,7 @@ export default async function handler(req, res) {
       console.warn('Could not revoke active sessions for user:', signOutErr.message);
     }
 
-    const banCacheKey = `smm:user:${userId}:banned`;
-    await setCached(banCacheKey, 'true', 86400 * 30);
+    await markUserBanned(userId, true).catch(() => {});
 
     // 5b. Restrict all devices associated with this user
     let bannedDevicesCount = 0;

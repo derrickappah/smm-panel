@@ -1,6 +1,14 @@
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { getOrCreateRequestId, sanitizeData, recordIncident, recordApiMetric } from '../utils/monitoring.js';
-import { redis } from '../utils/redisClient.js';
+
+// In-memory rate limit map (max 30 client errors per 5 minutes per IP -> 0 Redis commands)
+const ipClientErrorCounts = new Map();
+if (typeof setInterval !== 'undefined') {
+    const timer = setInterval(() => {
+        ipClientErrorCounts.clear();
+    }, 300000);
+    timer?.unref?.();
+}
 
 /**
  * Client-Side Error Ingestion Endpoint
@@ -18,18 +26,14 @@ export default async function handler(req, res) {
 
     try {
         const clientIp = req.headers['x-forwarded-for'] || req.socket?.remoteAddress || 'unknown';
-        const rateLimitKey = `smm:ratelimit:client_errors:${clientIp}`;
+        const ipStr = typeof clientIp === 'string' ? clientIp.split(',')[0].trim() : 'unknown';
 
-        // Rate limit: Max 30 client errors per 5 minutes per IP
-        if (redis) {
-            try {
-                const count = await redis.incr(rateLimitKey);
-                if (count === 1) await redis.expire(rateLimitKey, 300);
-                if (count > 30) {
-                    return res.status(429).json({ error: 'Rate limit exceeded' });
-                }
-            } catch { }
+        // Rate limit: Max 30 client errors per 5 minutes per IP (in-memory)
+        const count = ipClientErrorCounts.get(ipStr) || 0;
+        if (count >= 30) {
+            return res.status(429).json({ error: 'Rate limit exceeded' });
         }
+        ipClientErrorCounts.set(ipStr, count + 1);
 
         const body = req.body || {};
         const {

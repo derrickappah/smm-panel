@@ -1,6 +1,7 @@
 import { getServiceRoleClient } from '../utils/auth.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { redis } from '../utils/redisClient.js';
+import { markSessionRevoked } from '../utils/securityCache.js';
 import { logSecurityEvent } from '../utils/activityLogger.js';
 import crypto from 'crypto';
 
@@ -207,14 +208,12 @@ export default async function handler(req, res) {
       return res.status(500).json({ error: 'Failed to update password. Please try again later.' });
     }
 
-    // Invalidate all existing user sessions across Redis and database
+    // Invalidate all existing user sessions across shared security denylist and database
     const revocationTimestamp = new Date().toISOString();
-    if (redis) {
-      try {
-        await redis.set(`auth:session:revoked:${userId}`, revocationTimestamp);
-      } catch (redisErr) {
-        console.warn('[RESET PASSWORD] Redis session revocation warning:', redisErr.message);
-      }
+    try {
+      await markSessionRevoked(userId, Math.floor(Date.now() / 1000));
+    } catch (redisErr) {
+      console.warn('[RESET PASSWORD] Redis session revocation warning:', redisErr.message);
     }
     try {
       await supabase.from('profiles').update({

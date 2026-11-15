@@ -9,6 +9,7 @@ let redis = null;
 // Ensures database is not overwhelmed by query storms when Redis is down, suspended, or rate-limited
 const memoryCache = new Map();
 const MAX_MEMORY_CACHE_ITEMS = 500;
+const CACHE_MISS = Symbol('CACHE_MISS');
 
 function pruneMemoryCache() {
   const now = Date.now();
@@ -25,7 +26,7 @@ function pruneMemoryCache() {
   }
 }
 
-function getMemoryCached(key) {
+export function getMemoryCached(key) {
   const entry = memoryCache.get(key);
   if (!entry) return null;
   if (Date.now() > entry.expiresAt) {
@@ -35,7 +36,7 @@ function getMemoryCached(key) {
   return entry.value;
 }
 
-function setMemoryCached(key, value, ttlSeconds = 300) {
+export function setMemoryCached(key, value, ttlSeconds = 300) {
   pruneMemoryCache();
   memoryCache.set(key, {
     value,
@@ -43,8 +44,18 @@ function setMemoryCached(key, value, ttlSeconds = 300) {
   });
 }
 
-function deleteMemoryCached(key) {
+export function deleteMemoryCached(key) {
   memoryCache.delete(key);
+}
+
+/**
+ * Test helper: clear L1 in-memory cache and optional override for the Redis client.
+ */
+export function __resetCacheForTests(mockRedisClient = undefined) {
+  memoryCache.clear();
+  if (mockRedisClient !== undefined) {
+    redis = mockRedisClient;
+  }
 }
 
 try {
@@ -90,13 +101,18 @@ try {
 }
 
 /**
- * Get cached item from Redis (with fast in-memory fallback)
+ * Get cached item from Redis (with fast in-memory L1 cache including negative-miss caching)
  * @param {string} key
+ * @param {Object} [options]
+ * @param {number} [options.l1TtlSeconds=30]
  * @returns {Promise<any|null>}
  */
-export async function getCached(key) {
+export async function getCached(key, { l1TtlSeconds = 30 } = {}) {
   // 1. Check in-memory serverless cache first (instant RAM hit, 0 network overhead)
   const memVal = getMemoryCached(key);
+  if (memVal === CACHE_MISS) {
+    return null;
+  }
   if (memVal !== null && memVal !== undefined) {
     return memVal;
   }
@@ -104,7 +120,11 @@ export async function getCached(key) {
   if (!redis) return null;
   try {
     const data = await redis.get(key);
-    if (data === null || data === undefined) return null;
+    if (data === null || data === undefined) {
+      // Cache negative misses in L1 RAM to prevent non-existent keys from hitting Redis repeatedly
+      setMemoryCached(key, CACHE_MISS, Math.min(l1TtlSeconds, 30));
+      return null;
+    }
 
     let parsed = data;
     if (typeof data === 'string') {
@@ -115,8 +135,7 @@ export async function getCached(key) {
       }
     }
 
-    // Populate in-memory cache for subsequent requests in this container (short 5s L1 TTL so cross-instance invalidations propagate rapidly)
-    setMemoryCached(key, parsed, 5);
+    setMemoryCached(key, parsed, l1TtlSeconds);
     return parsed;
   } catch (err) {
     console.error(`[REDIS ERROR] getCached(${key}):`, err.message);
@@ -129,10 +148,11 @@ export async function getCached(key) {
  * @param {string} key
  * @param {any} value
  * @param {number} ttlSeconds
+ * @param {Object} [options]
+ * @param {number} [options.l1TtlSeconds=30]
  */
-export async function setCached(key, value, ttlSeconds = 300) {
-  // Keep in-memory L1 cache short (max 5s) so cross-instance deletes/rotations take effect within seconds
-  setMemoryCached(key, value, Math.min(ttlSeconds, 5));
+export async function setCached(key, value, ttlSeconds = 300, { l1TtlSeconds = 30 } = {}) {
+  setMemoryCached(key, value, Math.min(ttlSeconds, l1TtlSeconds));
 
   if (!redis) return;
   try {
@@ -140,6 +160,30 @@ export async function setCached(key, value, ttlSeconds = 300) {
     await redis.set(key, stringified, { ex: ttlSeconds });
   } catch (err) {
     console.error(`[REDIS ERROR] setCached(${key}):`, err.message);
+  }
+}
+
+/**
+ * Atomic single-command fixed-window counter via Lua EVAL (INCR + EXPIRE on first hit).
+ * Returns null if Redis is unavailable or errors so callers can fall back to memory/DB.
+ * @param {string} key
+ * @param {number} windowSeconds
+ * @returns {Promise<number|null>}
+ */
+export async function evalRateLimit(key, windowSeconds = 60) {
+  if (!redis) return null;
+  try {
+    const script = `
+      local c = redis.call('INCR', KEYS[1])
+      if c == 1 then redis.call('EXPIRE', KEYS[1], ARGV[1]) end
+      return c
+    `;
+    const result = await redis.eval(script, [key], [String(windowSeconds)]);
+    if (result === null || result === undefined) return null;
+    const count = Number(result);
+    return Number.isFinite(count) ? count : null;
+  } catch {
+    return null;
   }
 }
 

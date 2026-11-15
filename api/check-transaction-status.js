@@ -40,8 +40,8 @@ export default async function handler(req, res) {
     return res.status(405).json({ error: 'Method not allowed' });
   }
 
-  // Rate Limiting Protection
-  const rateLimitResult = await rateLimit(req, res);
+  // Rate Limiting Protection (in-memory for read-only polling endpoint -> 0 Redis commands)
+  const rateLimitResult = await rateLimit(req, res, null, { memoryOnly: true });
   if (rateLimitResult.blocked) {
     return res.status(429).json({ error: rateLimitResult.message });
   }

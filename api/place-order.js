@@ -360,25 +360,11 @@ export default async function handler(req, res) {
     // Validate comments if present
     const commentsString = comments ? String(comments).trim() : null;
 
-    // 1b. Rate Limit Check (Defensive) - Redis-first with DB fallback
+    // 1b. Rate limit already enforced via rateLimit(req, res, user.id) above;
+    // keep DB fallback count check only when Redis is unavailable.
     let isRateLimited = false;
     let recentOrderCount = 0;
-    if (redis) {
-      try {
-        const orderRateKey = `smm:ratelimit:orders:${user.id}`;
-        recentOrderCount = await redis.incr(orderRateKey);
-        if (recentOrderCount === 1) {
-          await redis.expire(orderRateKey, 60);
-        }
-        if (recentOrderCount > 10) {
-          isRateLimited = true;
-        }
-      } catch (redisErr) {
-        // Fall back to database query if Redis operation fails
-      }
-    }
-
-    if (!redis || (!isRateLimited && recentOrderCount === 0)) {
+    if (!redis) {
       const { count } = await supabase
         .from('orders')
         .select('*', { count: 'exact', head: true })

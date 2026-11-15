@@ -9,7 +9,7 @@
 import { getServiceRoleClient } from './auth.js';
 import { getCached, setCached, deleteCached } from './redisClient.js';
 
-const CACHE_TTL_MS = 120 * 1000; // 120 seconds in-memory TTL (backed by 5m Redis shared cache)
+const CACHE_TTL_MS = 600 * 1000; // 10 minutes in-memory TTL (backed by 10m Redis shared cache; admin updates invalidate immediately)
 let cacheMap = new Map();
 let lastFullFetchTime = 0;
 let isFetchingFull = null;
@@ -83,20 +83,7 @@ async function refreshAllSettingsCache() {
     return;
   }
 
-  // Fast-Path: Check Redis shared cache before querying Supabase
-  try {
-    const cachedConfig = await getCached('smm:system:full_config');
-    if (cachedConfig && typeof cachedConfig === 'object') {
-      const newMap = new Map();
-      Object.entries(cachedConfig).forEach(([k, v]) => newMap.set(k, v));
-      if (newMap.size > 0) {
-        cacheMap = newMap;
-        lastFullFetchTime = now;
-        return;
-      }
-    }
-  } catch (e) {}
-
+  // Coalesce concurrent cold/expired calls BEFORE hitting Redis so N parallel getConfig() calls emit at most 1 Redis GET
   if (isFetchingFull) {
     await isFetchingFull;
     return;
@@ -104,6 +91,20 @@ async function refreshAllSettingsCache() {
 
   isFetchingFull = (async () => {
     try {
+      // Fast-Path: Check Redis shared cache before querying Supabase
+      try {
+        const cachedConfig = await getCached('smm:system:full_config', { l1TtlSeconds: 60 });
+        if (cachedConfig && typeof cachedConfig === 'object') {
+          const newMap = new Map();
+          Object.entries(cachedConfig).forEach(([k, v]) => newMap.set(k, v));
+          if (newMap.size > 0) {
+            cacheMap = newMap;
+            lastFullFetchTime = Date.now();
+            return;
+          }
+        }
+      } catch (e) {}
+
       const serviceClient = getServiceRoleClient();
       const [{ data: appSettings, error: appError }, { data: dbProviders, error: provError }] = await Promise.all([
         serviceClient.from('app_settings').select('key, value, description'),
@@ -162,13 +163,13 @@ async function refreshAllSettingsCache() {
       cacheMap = newMap;
       lastFullFetchTime = Date.now();
 
-      // Write to Redis shared cache with 5-minute TTL (300s)
+      // Write to Redis shared cache with 10-minute TTL (600s)
       try {
         const plainObj = {};
         for (const [k, v] of newMap.entries()) {
           plainObj[k] = v;
         }
-        await setCached('smm:system:full_config', plainObj, 300);
+        await setCached('smm:system:full_config', plainObj, 600, { l1TtlSeconds: 60 });
       } catch (e) {}
     } catch (err) {
       console.warn('[CONFIG] Failed to refresh settings from database:', err.message);

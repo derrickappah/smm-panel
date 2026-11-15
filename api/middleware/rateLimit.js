@@ -1,7 +1,7 @@
-import { redis } from '../utils/redisClient.js';
+import { redis, evalRateLimit } from '../utils/redisClient.js';
 import { getServiceRoleClient } from '../utils/auth.js';
 
-// Fallback in-memory maps for when Redis is unavailable or unconfigured
+// Fallback in-memory maps for when Redis is unavailable, unconfigured, or memoryOnly mode is selected
 const ipRequestCounts = new Map();
 const userRequestCounts = new Map();
 
@@ -23,59 +23,64 @@ function logRateLimitViolation(ip, userId, count, limitType) {
 
 // Cleanup interval for in-memory fallback (every minute)
 if (typeof setInterval !== 'undefined') {
-    setInterval(() => {
+    const cleanupTimer = setInterval(() => {
         ipRequestCounts.clear();
         userRequestCounts.clear();
     }, 60000);
+    cleanupTimer?.unref?.();
 }
 
 /**
- * Distributed Rate Limiting Middleware powered by Upstash Redis
- * Performs IP rate limiting (30 req/min) and User rate limiting (10 req/min)
+ * Distributed Rate Limiting Middleware powered by Upstash Redis (1 atomic Lua command)
+ * Performs IP rate limiting (30 req/min) or User rate limiting (10 req/min).
+ * @param {Object} req
+ * @param {Object} res
+ * @param {string|null} [authenticatedUserId=null]
+ * @param {Object} [options={}]
+ * @param {boolean} [options.memoryOnly=false] - Use in-memory rate limiting only (0 Redis commands)
+ * @param {boolean} [options.skipIpWhenUserPresent=true] - Skip Redis IP counter when userId is known
  */
-export async function rateLimit(req, res, authenticatedUserId = null) {
+export async function rateLimit(req, res, authenticatedUserId = null, options = {}) {
+    const { memoryOnly = false, skipIpWhenUserPresent = true } = options || {};
     const rawIp = req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown';
     const ip = typeof rawIp === 'string' ? rawIp.split(',')[0].trim() : 'unknown';
     const userId = authenticatedUserId || (req.user ? req.user.id : null);
 
-    // If Upstash Redis is active, perform distributed atomic rate-limiting
-    if (redis) {
+    // If Upstash Redis is active and memoryOnly is false, perform 1-command atomic rate-limiting
+    if (redis && !memoryOnly) {
         try {
-            const ipKey = `smm:ratelimit:ip:${ip}`;
-            const currentIpCount = await redis.incr(ipKey);
-            if (currentIpCount === 1) {
-                await redis.expire(ipKey, 60);
-            }
-
-            if (currentIpCount > 30) {
-                if (currentIpCount === 31) {
-                    logRateLimitViolation(ip, userId, currentIpCount, 'ip');
-                }
-                return {
-                    blocked: true,
-                    message: 'Too many requests from this IP. Please try again later.'
-                };
-            }
-
-            if (userId) {
-                const userKey = `smm:ratelimit:user:${userId}`;
-                const currentUserCount = await redis.incr(userKey);
-                if (currentUserCount === 1) {
-                    await redis.expire(userKey, 60);
-                }
-
-                if (currentUserCount > 10) {
-                    if (currentUserCount === 11) {
-                        logRateLimitViolation(ip, userId, currentUserCount, 'user');
+            if (!userId || !skipIpWhenUserPresent) {
+                const ipKey = `smm:ratelimit:ip:${ip}`;
+                const currentIpCount = await evalRateLimit(ipKey, 60);
+                if (currentIpCount !== null && currentIpCount > 30) {
+                    if (currentIpCount === 31) {
+                        logRateLimitViolation(ip, userId, currentIpCount, 'ip');
                     }
                     return {
                         blocked: true,
-                        message: 'Too many order requests. Limit is 10 per minute.'
+                        message: 'Too many requests from this IP. Please try again later.'
                     };
                 }
             }
 
-            return { blocked: false };
+            if (userId) {
+                const userKey = `smm:ratelimit:user:${userId}`;
+                const currentUserCount = await evalRateLimit(userKey, 60);
+                if (currentUserCount !== null) {
+                    if (currentUserCount > 10) {
+                        if (currentUserCount === 11) {
+                            logRateLimitViolation(ip, userId, currentUserCount, 'user');
+                        }
+                        return {
+                            blocked: true,
+                            message: 'Too many order requests. Limit is 10 per minute.'
+                        };
+                    }
+                    return { blocked: false };
+                }
+            } else {
+                return { blocked: false };
+            }
         } catch (err) {
             console.error('[REDIS RATE LIMIT ERROR]: Fallback to in-memory', err.message);
         }

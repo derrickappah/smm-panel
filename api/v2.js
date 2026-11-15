@@ -47,7 +47,8 @@ import {
 } from './utils/statusMapping.js';
 import { broadcastCommentOrder } from './utils/telegramBot.js';
 import { dispatchMotionOrder } from './utils/tiktokMotionDispatcher.js';
-import { redis, getCached, setCached } from './utils/redisClient.js';
+import { redis, getCached, setCached, evalRateLimit, getMemoryCached, setMemoryCached } from './utils/redisClient.js';
+import { checkUserSecurity, isApiKeyRevokedInDenylist } from './utils/securityCache.js';
 import { logUserAction } from './utils/activityLogger.js';
 
 const MAX_BULK_IDS = 100;
@@ -155,9 +156,9 @@ function getClientIp(req) {
 }
 
 /**
- * Check and increment a rate limit bucket (Redis with in-memory fallback).
+ * Check and increment a rate limit bucket (1 atomic Lua command in Redis, or memoryOnly for high-volume reads).
  */
-async function consumeRateLimit(bucketKey, limit, windowSeconds = 60) {
+async function consumeRateLimit(bucketKey, limit, windowSeconds = 60, { memoryOnly = false } = {}) {
     const nowSec = Math.floor(Date.now() / 1000);
     const windowId = Math.floor(nowSec / windowSeconds);
     const resetEpoch = (windowId + 1) * windowSeconds;
@@ -167,15 +168,12 @@ async function consumeRateLimit(bucketKey, limit, windowSeconds = 60) {
     let count = 1;
     let usedRedis = false;
 
-    if (redis) {
+    if (redis && !memoryOnly) {
         try {
-            const incrVal = await redis.incr(fullKey);
-            if (typeof incrVal === 'number' && incrVal >= 1) {
-                count = incrVal;
+            const evalVal = await evalRateLimit(fullKey, windowSeconds + 5);
+            if (typeof evalVal === 'number' && evalVal >= 1) {
+                count = evalVal;
                 usedRedis = true;
-                if (count === 1) {
-                    await redis.expire(fullKey, windowSeconds + 5).catch(() => {});
-                }
             }
         } catch {
             usedRedis = false;
@@ -439,7 +437,7 @@ function parseRequestParams(req) {
 }
 
 /**
- * Authenticate user via API key (`key` parameter) with instant revocation check (F-03).
+ * Authenticate user via API key (`key` parameter) with L1 cache + shared security denylist (F-03).
  */
 async function authenticateApiKey(rawKey, supabase) {
     const keyStr = coerceScalarString(rawKey).trim();
@@ -448,22 +446,13 @@ async function authenticateApiKey(rawKey, supabase) {
         return { error: 'Invalid API key' };
     }
 
-    // Check explicit revocation marker first (set on key rotation)
-    const revokedFlag = await getCached(`smm:revoked_apikey:${keyStr}`);
-    if (revokedFlag) {
+    // Check explicit revocation marker in shared 20s L1 denylist (0 per-request Redis commands)
+    if (await isApiKeyRevokedInDenylist(keyStr)) {
         return { error: 'Invalid API key' };
     }
 
     const cacheKey = `smm:apikey:${keyStr}`;
-    let cachedUser = await getCached(cacheKey);
-
-    if (cachedUser) {
-        // Verify against the user's active key pointer in Redis if present
-        const activeKey = await getCached(`smm:user:${cachedUser.id}:active_apikey`);
-        if (activeKey && activeKey !== keyStr) {
-            return { error: 'Invalid API key' };
-        }
-    }
+    let cachedUser = await getCached(cacheKey, { l1TtlSeconds: 60 });
 
     if (!cachedUser) {
         const { data: profile, error } = await supabase
@@ -484,26 +473,12 @@ async function authenticateApiKey(rawKey, supabase) {
             role: profile.role || 'user',
             api_key: profile.api_key
         };
-        await Promise.all([
-            setCached(cacheKey, cachedUser, 15),
-            setCached(`smm:user:${profile.id}:active_apikey`, keyStr, 300)
-        ]).catch(() => {});
+        await setCached(cacheKey, cachedUser, 300, { l1TtlSeconds: 60 }).catch(() => {});
     }
 
-    // Check if user is banned
-    const banCacheKey = `smm:user:${cachedUser.id}:banned`;
-    let isBanned = await getCached(banCacheKey);
-    if (isBanned === null || isBanned === undefined) {
-        const { data: bannedEntry } = await supabase
-            .from('banned_users')
-            .select('user_id')
-            .eq('user_id', cachedUser.id)
-            .maybeSingle();
-        isBanned = bannedEntry ? 'true' : 'false';
-        await setCached(banCacheKey, isBanned, 300);
-    }
-
-    if (isBanned === true || isBanned === 'true') {
+    // Check if user is banned via shared 20s L1 denylist (0 per-user Redis commands)
+    const sec = await checkUserSecurity(cachedUser.id);
+    if (sec.banned) {
         return { error: 'Invalid API key' };
     }
 
@@ -1674,11 +1649,16 @@ async function syncOrderLiveStatus(supabase, order) {
         return order;
     }
 
+    // Respect recent status checks (<25s) in DB to prevent upstream & cache churn on repeated polls
+    if (order.last_status_check && (Date.now() - new Date(order.last_status_check).getTime()) < 25000) {
+        return order;
+    }
+
     const target = resolveOrderUpstreamTarget(order);
     if (!target) return order;
 
     const cacheKey = `smm:apiv2:status:${target.provider}:${target.provider_order_id}`;
-    let statusInfo = await getCached(cacheKey);
+    let statusInfo = getMemoryCached(cacheKey);
 
     if (!statusInfo) {
         try {
@@ -1704,7 +1684,7 @@ async function syncOrderLiveStatus(supabase, order) {
             if (response.ok) {
                 statusInfo = await response.json().catch(() => null);
                 if (statusInfo && !statusInfo.error) {
-                    await setCached(cacheKey, statusInfo, 30);
+                    setMemoryCached(cacheKey, statusInfo, 30);
                 }
             }
         } catch {
@@ -2328,8 +2308,8 @@ export default async function handler(req, res) {
 
         const user = authResult.user;
 
-        // 3. Per-key general request rate limit (F-10)
-        const generalRl = await consumeRateLimit(`smm:ratelimit:apiv2:req:${user.id}`, GENERAL_RATE_LIMIT_PER_MIN, 60);
+        // 3. Per-key general request rate limit (in-memory per-container for read actions -> 0 Redis commands)
+        const generalRl = await consumeRateLimit(`smm:ratelimit:apiv2:req:${user.id}`, GENERAL_RATE_LIMIT_PER_MIN, 60, { memoryOnly: true });
         setRateLimitHeaders(res, generalRl);
         if (!generalRl.allowed) {
             return sendApiResponse(

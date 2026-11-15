@@ -7,7 +7,8 @@
 
 import crypto from 'crypto';
 import { getServiceRoleClient } from './auth.js';
-import { getCached, setCached, deleteCached } from './redisClient.js';
+import { getMemoryCached, setMemoryCached } from './redisClient.js';
+import { checkUserSecurity, isDeviceBannedInDenylist, markDevicesBanned } from './securityCache.js';
 import { logSecurityEvent } from './activityLogger.js';
 
 // Configuration
@@ -204,15 +205,8 @@ export async function resolveDevice(req, res = null, options = {}) {
 
   const deviceHash = hashDeviceId(deviceId);
 
-  // Fast-Path: Check Redis ban & clean-verified cache
-  const banCacheKey = `smm:device:${deviceHash}:banned`;
-  const okCacheKey = `smm:device:${deviceHash}:ok:${userId || 'anon'}`;
-  const [isBannedCached, isOkCached] = await Promise.all([
-    getCached(banCacheKey),
-    !isNew ? getCached(okCacheKey) : Promise.resolve(null)
-  ]);
-
-  if (isBannedCached === true || isBannedCached === 'true') {
+  // Fast-Path: Check shared L1 security denylist first, then container L1 clean cache
+  if (await isDeviceBannedInDenylist(deviceHash)) {
     return {
       deviceId,
       deviceHash,
@@ -222,6 +216,8 @@ export async function resolveDevice(req, res = null, options = {}) {
     };
   }
 
+  const okCacheKey = `smm:device:${deviceHash}:ok:${userId || 'anon'}`;
+  const isOkCached = !isNew ? getMemoryCached(okCacheKey) : null;
   if (isOkCached === true || isOkCached === 'true') {
     return {
       deviceId,
@@ -252,30 +248,12 @@ export async function resolveDevice(req, res = null, options = {}) {
       console.warn('Error querying user_devices:', selectError.message);
     }
 
-    // Check if target user is banned (check Redis first to save DB query)
+    // Check if target user is banned via shared L1 denylist (0 per-user Redis commands)
     let targetUserIsBanned = false;
     const checkUserId = userId || existingDevice?.user_id;
     if (checkUserId) {
-      const userBanCacheKey = `smm:user:${checkUserId}:banned`;
-      const cachedUserBan = await getCached(userBanCacheKey);
-      if (cachedUserBan === true || cachedUserBan === 'true') {
-        targetUserIsBanned = true;
-      } else if (cachedUserBan === false || cachedUserBan === 'false') {
-        targetUserIsBanned = false;
-      } else {
-        const { data: bannedEntry } = await supabase
-          .from('banned_users')
-          .select('user_id')
-          .eq('user_id', checkUserId)
-          .maybeSingle();
-
-        if (bannedEntry) {
-          targetUserIsBanned = true;
-          await setCached(userBanCacheKey, 'true', 900);
-        } else {
-          await setCached(userBanCacheKey, 'false', 900);
-        }
-      }
+      const sec = await checkUserSecurity(checkUserId);
+      targetUserIsBanned = sec.banned;
     }
 
     if (existingDevice) {
@@ -296,9 +274,10 @@ export async function resolveDevice(req, res = null, options = {}) {
         } catch (e) {}
       }
 
-      await setCached(banCacheKey, isBanned ? 'true' : 'false', isBanned ? 86400 * 7 : 300);
-      if (!isBanned) {
-        await setCached(okCacheKey, 'true', 600);
+      if (isBanned) {
+        await markDevicesBanned([deviceHash], true).catch(() => {});
+      } else {
+        setMemoryCached(okCacheKey, 'true', 600);
       }
 
       // If user is authenticated and device record either has no user_id or needs last_seen updated
@@ -348,9 +327,10 @@ export async function resolveDevice(req, res = null, options = {}) {
         isBanned = !!inserted.is_banned;
       }
 
-      await setCached(banCacheKey, isBanned ? 'true' : 'false', isBanned ? 86400 * 7 : 300);
-      if (!isBanned) {
-        await setCached(okCacheKey, 'true', 600);
+      if (isBanned) {
+        await markDevicesBanned([deviceHash], true).catch(() => {});
+      } else {
+        setMemoryCached(okCacheKey, 'true', 600);
       }
     }
   } catch (dbErr) {
@@ -375,57 +355,37 @@ export async function resolveDevice(req, res = null, options = {}) {
  * @throws {Error} Throws generic 403 error if device is banned
  */
 export async function enforceDeviceNotBanned(req, res = null, userId = null) {
-  // Fast path: skip DB lookups if this device+user pair was verified clean recently.
-  // The `:banned` key is checked first and is set to 'true' by banDeviceInDatabase,
-  // so device bans still take effect immediately.
+  // Fast path: check shared 20s-L1 security denylist (`smm:sec:denylist`) with 0 per-user/device Redis calls.
   const existingDeviceId = getDeviceIdFromRequest(req);
   if (existingDeviceId) {
     const fastHash = hashDeviceId(existingDeviceId);
-    const okCacheKey = `smm:device:${fastHash}:ok:${userId || 'anon'}`;
-    const [bannedFlag, okFlag] = await Promise.all([
-      getCached(`smm:device:${fastHash}:banned`),
-      getCached(okCacheKey)
-    ]);
-    const flaggedBanned = bannedFlag === true || bannedFlag === 'true';
-    const verifiedOk = okFlag === true || okFlag === 'true';
-    if (!flaggedBanned && verifiedOk) {
-      return { deviceId: existingDeviceId, deviceHash: fastHash, deviceRecord: null };
+    const flaggedBanned = await isDeviceBannedInDenylist(fastHash);
+    if (!flaggedBanned) {
+      if (!userId) {
+        return { deviceId: existingDeviceId, deviceHash: fastHash, deviceRecord: null };
+      }
+      const sec = await checkUserSecurity(userId);
+      if (!sec.banned) {
+        return { deviceId: existingDeviceId, deviceHash: fastHash, deviceRecord: null };
+      }
+    }
+    // Banned or restricted: fall through to log/throw via resolveDevice or direct throw
+    if (flaggedBanned) {
+      const banError = new Error('Access to this service is currently unavailable.');
+      banError.statusCode = 403;
+      banError.code = 'DEVICE_RESTRICTED';
+      throw banError;
     }
   } else if (!res) {
     // When no device cookie was sent and res is null (e.g. verifyAuth in internal API calls),
-    // setting a cookie is impossible. Avoid creating phantom throwaway device records.
+    // avoid creating phantom throwaway device records and check user ban via shared denylist.
     if (userId) {
-      const userDeviceBanCacheKey = `smm:user:${userId}:device_banned`;
-      const cachedDeviceBan = await getCached(userDeviceBanCacheKey);
-      if (cachedDeviceBan === true || cachedDeviceBan === 'true') {
+      const sec = await checkUserSecurity(userId);
+      if (sec.banned) {
         const banError = new Error('Access to this service is currently unavailable.');
         banError.statusCode = 403;
         banError.code = 'DEVICE_RESTRICTED';
         throw banError;
-      }
-      if (cachedDeviceBan === false || cachedDeviceBan === 'false') {
-        return { deviceId: null, deviceHash: null, deviceRecord: null };
-      }
-
-      // Check if user has any banned devices
-      const supabase = getServiceRoleClient();
-      const { data: bannedDevice } = await supabase
-        .from('user_devices')
-        .select('id')
-        .eq('user_id', userId)
-        .eq('is_banned', true)
-        .limit(1)
-        .maybeSingle();
-
-      if (bannedDevice) {
-        await setCached(userDeviceBanCacheKey, 'true', 86400);
-        const banError = new Error('Access to this service is currently unavailable.');
-        banError.statusCode = 403;
-        banError.code = 'DEVICE_RESTRICTED';
-        throw banError;
-      } else {
-        await setCached(userDeviceBanCacheKey, 'false', 900); // 15 min TTL
-        return { deviceId: null, deviceHash: null, deviceRecord: null };
       }
     }
     return { deviceId: null, deviceHash: null, deviceRecord: null };
@@ -434,8 +394,7 @@ export async function enforceDeviceNotBanned(req, res = null, userId = null) {
   const { deviceId, deviceHash, isBanned, deviceRecord } = await resolveDevice(req, res, { userId });
 
   if (!isBanned) {
-    // Cache the clean result for 10 minutes (also bounds last_seen_at updates to ~10-15 min)
-    await setCached(`smm:device:${deviceHash}:ok:${userId || 'anon'}`, 'true', 600);
+    setMemoryCached(`smm:device:${deviceHash}:ok:${userId || 'anon'}`, 'true', 600);
   }
 
   if (isBanned) {
@@ -497,16 +456,10 @@ export async function banDeviceInDatabase({ deviceHash, deviceId = null, reason 
     throw new Error(`Failed to ban device: ${error.message}`);
   }
 
-  // Update Redis cache for all affected device hashes
-  if (data && data.length > 0) {
-    for (const record of data) {
-      if (record.device_id_hash) {
-        await setCached(`smm:device:${record.device_id_hash}:banned`, 'true', 86400 * 30);
-      }
-    }
-  }
-  if (userId) {
-    await setCached(`smm:user:${userId}:device_banned`, 'true', 86400 * 30);
+  // Update shared security denylist in 1 batch for all affected device hashes
+  const hashes = (data || []).map(r => r.device_id_hash).filter(Boolean);
+  if (hashes.length > 0) {
+    await markDevicesBanned(hashes, true);
   }
 
   return { success: true, updatedCount: data?.length || 0 };
@@ -548,19 +501,10 @@ export async function unbanDeviceInDatabase({ deviceHash = null, deviceId = null
     throw new Error(`Failed to unban device: ${error.message}`);
   }
 
-  // Update Redis cache for all affected device hashes
-  if (data && data.length > 0) {
-    for (const record of data) {
-      if (record.device_id_hash) {
-        const cacheKey = `smm:device:${record.device_id_hash}:banned`;
-        await deleteCached(cacheKey);
-        await setCached(cacheKey, 'false', 60);
-      }
-    }
-  }
-
-  if (userId) {
-    await deleteCached(`smm:user:${userId}:device_banned`);
+  // Clear affected device hashes from shared security denylist in 1 batch
+  const hashes = (data || []).map(r => r.device_id_hash).filter(Boolean);
+  if (hashes.length > 0) {
+    await markDevicesBanned(hashes, false);
   }
 
   return { success: true, updatedCount: data?.length || 0 };

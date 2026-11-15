@@ -8,6 +8,7 @@
 import { createClient } from '@supabase/supabase-js';
 import jwt from 'jsonwebtoken';
 import { getCached, setCached } from './redisClient.js';
+import { checkUserSecurity } from './securityCache.js';
 
 /**
  * Verify Supabase JWT token from request and return authenticated user
@@ -76,44 +77,16 @@ export async function verifyAuth(req) {
     throw new Error('Invalid or expired token (and cookie fallback failed)');
   }
 
-  // Session Revocation Check: Ensure tokens issued before session revocation are rejected
-  const revokedAtCacheKey = `smm:user:${user.id}:sessions_revoked_at`;
-  const sessionsRevokedAt = await getCached(revokedAtCacheKey);
-  if (sessionsRevokedAt) {
-    const revokedTimestamp = parseInt(sessionsRevokedAt, 10);
-    const iat = tokenIat || user.iat || (jwt.decode(token)?.iat);
-    if (iat && iat < revokedTimestamp) {
-      throw new Error('Session has been revoked. Please log in again.');
-    }
+  // Unified Security Denylist Check (L1 20s cache backed by 1 shared Redis Hash):
+  // Checks both session revocation and user ban status in 0 per-user Redis commands.
+  const iat = tokenIat || user.iat || (jwt.decode(token)?.iat);
+  const { banned, revoked } = await checkUserSecurity(user.id, iat);
+
+  if (revoked) {
+    throw new Error('Session has been revoked. Please log in again.');
   }
 
-  // Ban Check: Ensure banned users are immediately blocked even if their JWT is still valid locally
-  const banCacheKey = `smm:user:${user.id}:banned`;
-  let isBanned = await getCached(banCacheKey);
-
-  if (isBanned === null || isBanned === undefined) {
-    try {
-      const adminClient = getServiceRoleClient();
-      const { data: bannedEntry } = await adminClient
-        .from('banned_users')
-        .select('user_id, reason')
-        .eq('user_id', user.id)
-        .maybeSingle();
-
-      if (bannedEntry) {
-        isBanned = 'true';
-        await setCached(banCacheKey, 'true', 900);
-      } else {
-        isBanned = 'false';
-        // 15 min TTL: ban-user.js / unban-user.js overwrite this key immediately on ban/unban
-        await setCached(banCacheKey, 'false', 900);
-      }
-    } catch (checkErr) {
-      console.warn('Error checking ban status in verifyAuth:', checkErr.message);
-    }
-  }
-
-  if (isBanned === true || isBanned === 'true') {
+  if (banned) {
     throw new Error('Account suspended: Your account has been banned. Please contact support if you believe this is an error.');
   }
 
@@ -181,7 +154,7 @@ export async function getUserRole(user, supabase) {
   }
 
   const cacheKey = `smm:user:${user.id}:role`;
-  let userRole = await getCached(cacheKey);
+  let userRole = await getCached(cacheKey, { l1TtlSeconds: 60 });
 
   if (!userRole) {
     const client = supabase || getServiceRoleClient();
@@ -204,7 +177,7 @@ export async function getUserRole(user, supabase) {
     }
 
     userRole = userRole || 'user';
-    await setCached(cacheKey, userRole, 900);
+    await setCached(cacheKey, userRole, 900, { l1TtlSeconds: 60 });
   }
 
   return userRole;

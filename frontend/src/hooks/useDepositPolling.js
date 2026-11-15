@@ -27,10 +27,10 @@ export function useDepositPolling(
   options = {}
 ) {
   const {
-    initialInterval = 5000,   // Start with 5 seconds
-    baseInterval = 15000,    // Move to 15 seconds after initial phase
-    longInterval = 30000,    // Move to 30 seconds for long-running checks
-    maxDuration = 180000,    // 3 minutes
+    initialInterval = 20000,  // Backup poll every 20s (Supabase Realtime delivers instant updates)
+    baseInterval = 25000,     // Relaxed interval after initial phase
+    longInterval = 30000,     // 30s for long-running checks
+    maxDuration = 180000,     // 3 minutes
     maxAttempts = 30,
     onStatusChange
   } = options;
@@ -178,8 +178,57 @@ export function useDepositPolling(
     }
   }, [onUpdateUser, setOptimisticBalance]);
 
+  const stopPolling = useCallback(() => {
+    if (intervalRef.current) {
+      clearInterval(intervalRef.current);
+      intervalRef.current = null;
+    }
+    isPollingRef.current = false;
+    setIsPollingState(false);
+    console.log('Stopped deposit polling');
+  }, []);
+
+  const handleResolvedTransaction = useCallback(async (transactionId, statusData) => {
+    const txStatus = statusData?.status;
+    if (txStatus === 'approved') {
+      if (onStatusChange) {
+        onStatusChange('approved');
+      }
+
+      if (!processedTransactionIdsRef.current.has(transactionId)) {
+        processedTransactionIdsRef.current.add(transactionId);
+        const success = await verifyBalanceForTransaction({
+          id: transactionId,
+          amount: statusData.amount || pendingTransaction?.amount,
+          balance: statusData.balance
+        });
+        setPendingTransaction(null);
+        stopPolling();
+        if (!success) {
+          onUpdateUser();
+        }
+      } else {
+        setPendingTransaction(null);
+        stopPolling();
+      }
+      return true;
+    }
+
+    if (txStatus === 'rejected' || txStatus === 'failed') {
+      if (onStatusChange) {
+        onStatusChange(txStatus);
+      }
+      setPendingTransaction(null);
+      stopPolling();
+      toast.error('Payment was not successful. Please try again.');
+      return true;
+    }
+
+    return false;
+  }, [onStatusChange, verifyBalanceForTransaction, pendingTransaction?.amount, setPendingTransaction, stopPolling, onUpdateUser]);
+
   /**
-   * Poll transaction status
+   * Poll transaction status (relaxed backup for Supabase Realtime)
    */
   const pollTransaction = useCallback(async () => {
     if (!pendingTransaction || !pendingTransaction.id) {
@@ -209,55 +258,32 @@ export function useDepositPolling(
     }
 
     try {
-      // Check transaction status
       const statusData = await checkTransactionStatus(transactionId);
+      const resolved = await handleResolvedTransaction(transactionId, statusData);
 
-      if (statusData.status === 'approved') {
-        // ... (rest of approved logic remains same)
-        if (onStatusChange) {
-          onStatusChange('approved');
-        }
-        
-        if (!processedTransactionIdsRef.current.has(transactionId)) {
-          processedTransactionIdsRef.current.add(transactionId);
-          const success = await verifyBalanceForTransaction({
-            id: transactionId,
-            amount: statusData.amount || pendingTransaction.amount,
-            balance: statusData.balance
-          });
-          setPendingTransaction(null);
-          stopPolling();
-          if (!success) {
-            onUpdateUser();
-          }
-        } else {
-          setPendingTransaction(null);
-          stopPolling();
-        }
-      } else if (statusData.status === 'rejected' || statusData.status === 'failed') {
-        if (onStatusChange) {
-          onStatusChange(statusData.status);
-        }
-        setPendingTransaction(null);
-        stopPolling();
-        toast.error('Payment was not successful. Please try again.');
-      } else {
-        // Still pending - adjust interval based on time elapsed
+      if (!resolved) {
         const elapsed = Date.now() - startTimeRef.current;
         let nextInterval = initialInterval;
-        
-        if (elapsed > 120000) { // > 2 minutes
+
+        if (elapsed > 120000) {
           nextInterval = longInterval;
-        } else if (elapsed > 30000) { // > 30 seconds
+        } else if (elapsed > 30000) {
           nextInterval = baseInterval;
         }
 
         if (nextInterval !== currentIntervalRef.current) {
           console.log(`Adjusting polling interval to ${nextInterval}ms`);
           currentIntervalRef.current = nextInterval;
-          resetInterval(nextInterval);
+          if (intervalRef.current) {
+            clearInterval(intervalRef.current);
+          }
+          if (isPollingRef.current && isTabVisibleRef.current) {
+            intervalRef.current = setInterval(() => {
+              pollTransaction();
+            }, nextInterval);
+          }
         }
-        
+
         console.log(`Transaction still pending (attempt ${attemptsRef.current}/${maxAttempts})`);
       }
     } catch (error) {
@@ -270,37 +296,15 @@ export function useDepositPolling(
   }, [
     pendingTransaction,
     checkTransactionStatus,
-    verifyBalanceForTransaction,
+    handleResolvedTransaction,
     markTransactionAsRejected,
-    setPendingTransaction,
+    stopPolling,
     maxAttempts,
     maxDuration,
-    onStatusChange
+    initialInterval,
+    baseInterval,
+    longInterval
   ]);
-
-  /**
-   * Stop polling
-   */
-  const stopPolling = useCallback(() => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-      intervalRef.current = null;
-    }
-    isPollingRef.current = false;
-    setIsPollingState(false);
-    console.log('Stopped deposit polling');
-  }, []);
-
-  const resetInterval = useCallback((newInterval) => {
-    if (intervalRef.current) {
-      clearInterval(intervalRef.current);
-    }
-    if (isPollingRef.current && isTabVisibleRef.current) {
-      intervalRef.current = setInterval(() => {
-        pollTransaction();
-      }, newInterval);
-    }
-  }, [pollTransaction]);
 
   /**
    * Start polling
@@ -318,14 +322,15 @@ export function useDepositPolling(
       stopPolling();
     }
 
-    console.log('Starting deposit polling for transaction:', pendingTransaction.id);
-    
+    console.log('Starting deposit listener + backup polling for transaction:', pendingTransaction.id);
+
     isPollingRef.current = true;
     setIsPollingState(true);
     attemptsRef.current = 0;
     startTimeRef.current = Date.now();
     currentIntervalRef.current = initialInterval;
 
+    // Immediate one-shot sync (covers redirects where webhook completed before Realtime attached)
     pollTransaction();
 
     if (isTabVisibleRef.current) {
@@ -336,21 +341,21 @@ export function useDepositPolling(
   }, [pendingTransaction, pollTransaction, initialInterval, stopPolling]);
 
   /**
-   * Effect to start/stop polling based on pending transaction
+   * Effect to manage Supabase Realtime subscription + backup polling based on pending transaction
    */
   useEffect(() => {
     const handleVisibilityChange = () => {
       const isVisible = document.visibilityState === 'visible';
       isTabVisibleRef.current = isVisible;
-      
+
       if (isVisible && isPollingRef.current && !intervalRef.current) {
-        console.log('Tab visible, resuming polling');
+        console.log('Tab visible, resuming backup polling');
         pollTransaction();
         intervalRef.current = setInterval(() => {
           pollTransaction();
         }, currentIntervalRef.current);
       } else if (!isVisible && intervalRef.current) {
-        console.log('Tab hidden, pausing polling');
+        console.log('Tab hidden, pausing backup polling');
         clearInterval(intervalRef.current);
         intervalRef.current = null;
       }
@@ -358,17 +363,44 @@ export function useDepositPolling(
 
     document.addEventListener('visibilitychange', handleVisibilityChange);
 
+    let realtimeChannel = null;
     if (pendingTransaction && pendingTransaction.id) {
+      const txId = pendingTransaction.id;
       startPolling();
+
+      realtimeChannel = supabase
+        .channel(`tx-status-${txId}`)
+        .on(
+          'postgres_changes',
+          {
+            event: 'UPDATE',
+            schema: 'public',
+            table: 'transactions',
+            filter: `id=eq.${txId}`
+          },
+          (payload) => {
+            const updated = payload?.new;
+            if (updated && (updated.status === 'approved' || updated.status === 'rejected' || updated.status === 'failed')) {
+              handleResolvedTransaction(txId, {
+                status: updated.status,
+                amount: updated.amount
+              });
+            }
+          }
+        )
+        .subscribe();
     } else {
       stopPolling();
     }
 
     return () => {
       document.removeEventListener('visibilitychange', handleVisibilityChange);
+      if (realtimeChannel) {
+        supabase.removeChannel(realtimeChannel);
+      }
       stopPolling();
     };
-  }, [pendingTransaction?.id, startPolling, stopPolling, pollTransaction]);
+  }, [pendingTransaction?.id, startPolling, stopPolling, pollTransaction, handleResolvedTransaction]);
 
   return {
     isPolling: isPollingState,

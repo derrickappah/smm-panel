@@ -6,7 +6,7 @@
 
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
 import { logAdminAction } from '../utils/activityLogger.js';
-import { deleteCached, setCached } from '../utils/redisClient.js';
+import { markUserBanned } from '../utils/securityCache.js';
 
 export default async function handler(req, res) {
   // CORS
@@ -72,10 +72,8 @@ export default async function handler(req, res) {
     // 4. Remove from banned_users table
     await supabase.from('banned_users').delete().eq('user_id', userId);
 
-    // 5. Clear Redis ban cache
-    const banCacheKey = `smm:user:${userId}:banned`;
-    await deleteCached(banCacheKey);
-    await setCached(banCacheKey, 'false', 60);
+    // 5. Clear shared security denylist ban entry
+    await markUserBanned(userId, false).catch(() => {});
 
     // 5b. Unban devices if requested
     let unbannedDevicesCount = 0;

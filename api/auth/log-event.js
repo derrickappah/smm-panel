@@ -10,14 +10,15 @@
 
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { logSecurityEvent, logActivity } from '../utils/activityLogger.js';
-import { redis } from '../utils/redisClient.js';
+import { redis, evalRateLimit } from '../utils/redisClient.js';
 
-// Fallback in-memory rate limiting map (max 30 log events per IP per minute)
+// Per-container in-memory rate limiting map (max 40 log events per IP per minute -> 0 Redis commands)
 const ipLogCounts = new Map();
 if (typeof setInterval !== 'undefined') {
-  setInterval(() => {
+  const timer = setInterval(() => {
     ipLogCounts.clear();
   }, 60000);
+  timer?.unref?.();
 }
 
 export default async function handler(req, res) {
@@ -30,25 +31,12 @@ export default async function handler(req, res) {
     const rawIp = req.headers['x-forwarded-for'] || req.headers['x-real-ip'] || req.socket?.remoteAddress || 'unknown';
     const ip = typeof rawIp === 'string' ? rawIp.split(',')[0].trim() : 'unknown';
 
-    // Rate limit the logging endpoint itself to prevent log flooding
-    if (redis) {
-      try {
-        const rateKey = `smm:ratelimit:log_event:${ip}`;
-        const count = await redis.incr(rateKey);
-        if (count === 1) await redis.expire(rateKey, 60);
-        if (count > 40) {
-          return res.status(429).json({ error: 'Rate limit exceeded for log events' });
-        }
-      } catch (err) {
-        // Fallback
-      }
-    } else {
-      const count = ipLogCounts.get(ip) || 0;
-      if (count > 40) {
-        return res.status(429).json({ error: 'Rate limit exceeded for log events' });
-      }
-      ipLogCounts.set(ip, count + 1);
+    // Rate limit the logging endpoint itself in-memory to avoid burning Redis quota on normal login telemetry
+    const count = ipLogCounts.get(ip) || 0;
+    if (count >= 40) {
+      return res.status(429).json({ error: 'Rate limit exceeded for log events' });
     }
+    ipLogCounts.set(ip, count + 1);
 
     const {
       action_type,
@@ -84,15 +72,14 @@ export default async function handler(req, res) {
       sanitizedMetadata.email = String(email).trim().toLowerCase();
     }
 
-    // Check for high-velocity brute-force / repeated login failures
+    // Check for high-velocity brute-force / repeated login failures (1 atomic Lua command)
     let isHighVelocity = false;
     if (action_type === 'login_failed') {
       const failKey = `smm:auth:fail:${ip}:${sanitizedMetadata.email || 'unknown'}`;
       if (redis) {
         try {
-          const failCount = await redis.incr(failKey);
-          if (failCount === 1) await redis.expire(failKey, 300); // 5 min window
-          if (failCount >= 5) {
+          const failCount = await evalRateLimit(failKey, 300); // 5 min window
+          if (failCount !== null && failCount >= 5) {
             isHighVelocity = true;
           }
         } catch (err) {}
