@@ -3,6 +3,10 @@ import { useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useUserRole } from './useUserRole';
 import { broadcastCatalogChange, ensureCatalogSync, invalidateCatalogCaches } from '@/lib/catalogSync';
+import {
+  isMissingPostOrderVideoColumnError,
+  stripPostOrderVideoFieldsOrThrow,
+} from '@/lib/postOrderVideoProgress';
 import { toast } from 'sonner';
 
 // Fetch all promotion packages
@@ -87,11 +91,22 @@ export const useCreatePromotionPackage = () => {
 
   return useMutation({
     mutationFn: async (packageData) => {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('promotion_packages')
         .insert(packageData)
         .select()
         .single();
+
+      if (error && isMissingPostOrderVideoColumnError(error)) {
+        const fallbackPayload = stripPostOrderVideoFieldsOrThrow(packageData);
+        const retry = await supabase
+          .from('promotion_packages')
+          .insert(fallbackPayload)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw error;
       return data;
@@ -113,12 +128,24 @@ export const useUpdatePromotionPackage = () => {
 
   return useMutation({
     mutationFn: async ({ packageId, updates }) => {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('promotion_packages')
         .update(updates)
         .eq('id', packageId)
         .select()
         .single();
+
+      if (error && isMissingPostOrderVideoColumnError(error)) {
+        const fallbackUpdates = stripPostOrderVideoFieldsOrThrow(updates);
+        const retry = await supabase
+          .from('promotion_packages')
+          .update(fallbackUpdates)
+          .eq('id', packageId)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw error;
       return data;

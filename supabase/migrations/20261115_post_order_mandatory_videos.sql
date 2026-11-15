@@ -229,3 +229,6 @@ VALUES
   ('post_order_global_video_url', '', 'Direct video URL for global mandatory post-order video'),
   ('post_order_global_video_title', 'Important Order Instructions', 'Title shown on global mandatory post-order video modal')
 ON CONFLICT (key) DO NOTHING;
+
+-- 8. Refresh PostgREST schema cache so new columns & RPCs are immediately visible
+NOTIFY pgrst, 'reload schema';

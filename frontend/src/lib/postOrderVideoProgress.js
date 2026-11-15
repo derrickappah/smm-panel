@@ -75,3 +75,38 @@ export function formatVideoTime(seconds) {
   }
   return `${mins}:${String(secs).padStart(2, '0')}`;
 }
+
+/**
+ * Returns true if a Supabase/PostgREST error indicates the post_order_video_* columns
+ * have not been migrated or are not yet in PostgREST's schema cache.
+ */
+export function isMissingPostOrderVideoColumnError(error) {
+  if (!error) return false;
+  const msg = String(error.message || '').toLowerCase();
+  return (
+    error.code === 'PGRST204' ||
+    error.code === '42703' ||
+    msg.includes('post_order_video') ||
+    msg.includes('schema cache')
+  );
+}
+
+/**
+ * Strips post_order_video_* columns from a service/package payload when falling back
+ * on pre-migration databases, or throws a clear migration error if the admin tried to enable it.
+ */
+export function stripPostOrderVideoFieldsOrThrow(payload) {
+  if (payload?.post_order_video_enabled || payload?.post_order_video_url) {
+    throw new Error(
+      'Database migration required: please run supabase/migrations/20261115_post_order_mandatory_videos.sql in the Supabase SQL Editor before enabling Post-Order Mandatory Videos.'
+    );
+  }
+  const {
+    post_order_video_enabled: _enabled,
+    post_order_video_url: _url,
+    post_order_video_title: _title,
+    ...rest
+  } = payload || {};
+  return rest;
+}
+

@@ -5,6 +5,8 @@ import {
   evaluateSeekTarget,
   formatVideoTime,
   hasMetWatchThreshold,
+  isMissingPostOrderVideoColumnError,
+  stripPostOrderVideoFieldsOrThrow,
 } from './postOrderVideoProgress';
 
 describe('postOrderVideoProgress', () => {
@@ -71,5 +73,38 @@ describe('postOrderVideoProgress', () => {
     expect(formatVideoTime(0)).toBe('0:00');
     expect(formatVideoTime(65)).toBe('1:05');
     expect(formatVideoTime(3661)).toBe('1:01:01');
+  });
+
+  test('detects missing post_order_video schema cache errors and safely strips disabled fields', () => {
+    expect(
+      isMissingPostOrderVideoColumnError({
+        code: 'PGRST204',
+        message: "Could not find the 'post_order_video_enabled' column of 'services' in the schema cache",
+      })
+    ).toBe(true);
+    expect(isMissingPostOrderVideoColumnError({ code: '42703', message: 'column does not exist' })).toBe(true);
+    expect(isMissingPostOrderVideoColumnError({ code: '23505', message: 'duplicate key value' })).toBe(false);
+    expect(isMissingPostOrderVideoColumnError(null)).toBe(false);
+
+    expect(
+      stripPostOrderVideoFieldsOrThrow({
+        name: 'Followers',
+        rate: 1.5,
+        post_order_video_enabled: false,
+        post_order_video_url: null,
+        post_order_video_title: null,
+      })
+    ).toEqual({
+      name: 'Followers',
+      rate: 1.5,
+    });
+
+    expect(() =>
+      stripPostOrderVideoFieldsOrThrow({
+        name: 'Followers',
+        post_order_video_enabled: true,
+        post_order_video_url: 'https://example.com/video.mp4',
+      })
+    ).toThrow(/Database migration required/);
   });
 });

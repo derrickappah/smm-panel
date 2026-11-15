@@ -3,6 +3,10 @@ import { useEffect } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useUserRole } from './useUserRole';
 import { broadcastCatalogChange, ensureCatalogSync, invalidateCatalogCaches } from '@/lib/catalogSync';
+import {
+  isMissingPostOrderVideoColumnError,
+  stripPostOrderVideoFieldsOrThrow,
+} from '@/lib/postOrderVideoProgress';
 import { toast } from 'sonner';
 
 // Fetch all services
@@ -85,11 +89,22 @@ export const useCreateService = () => {
         serviceData.display_order = maxOrder + 1;
       }
 
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('services')
         .insert(serviceData)
         .select()
         .single();
+
+      if (error && isMissingPostOrderVideoColumnError(error)) {
+        const fallbackPayload = stripPostOrderVideoFieldsOrThrow(serviceData);
+        const retry = await supabase
+          .from('services')
+          .insert(fallbackPayload)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw error;
       return data;
@@ -111,12 +126,24 @@ export const useUpdateService = () => {
 
   return useMutation({
     mutationFn: async ({ serviceId, updates }) => {
-      const { data, error } = await supabase
+      let { data, error } = await supabase
         .from('services')
         .update(updates)
         .eq('id', serviceId)
         .select()
         .single();
+
+      if (error && isMissingPostOrderVideoColumnError(error)) {
+        const fallbackUpdates = stripPostOrderVideoFieldsOrThrow(updates);
+        const retry = await supabase
+          .from('services')
+          .update(fallbackUpdates)
+          .eq('id', serviceId)
+          .select()
+          .single();
+        data = retry.data;
+        error = retry.error;
+      }
 
       if (error) throw error;
       return data;
