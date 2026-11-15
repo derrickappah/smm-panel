@@ -11,6 +11,7 @@ import { TooltipProvider } from "@/components/ui/tooltip";
 import { useNavigate, useLocation } from "react-router-dom";
 import WhatsAppButton from "@/components/WhatsAppButton";
 import { supabase, isConfigured } from "@/lib/supabase";
+import { isJwtAuthError } from "@/lib/sessionExpiry";
 import { queryClient } from "@/lib/queryClient";
 import { prefetchPaymentSettings } from "@/hooks/usePaymentMethods";
 import { initDeviceSession } from "@/lib/deviceSession";
@@ -234,7 +235,53 @@ function App() {
 
   const loadUserProfile = useCallback(async (userId, retryCount = 0, sessionUser = null) => {
     if (!userId) return;
-    
+
+    const handleTerminalFailure = async (failureError) => {
+      if (isJwtAuthError(failureError)) {
+        try {
+          await supabase.auth.signOut();
+        } catch {}
+        setUser(null);
+        try {
+          sessionStorage.removeItem('boostup_cached_user_profile');
+        } catch {}
+        return;
+      }
+
+      if (sessionUser && sessionUser.id === userId) {
+        const fallbackName = sessionUser.user_metadata?.full_name ||
+                             sessionUser.user_metadata?.name ||
+                             (sessionUser.email ? sessionUser.email.split('@')[0] : 'User');
+        setUser((prev) => prev?.id === userId ? prev : {
+          id: sessionUser.id,
+          email: sessionUser.email,
+          name: fallbackName,
+          role: 'user',
+          balance: 0.0,
+          phone_number: sessionUser.user_metadata?.phone_number || null,
+          _isFallback: true,
+        });
+      } else {
+        setUser(null);
+        try {
+          sessionStorage.removeItem('boostup_cached_user_profile');
+        } catch {}
+      }
+    };
+
+    const scheduleRetry = async (failureError) => {
+      let nextSessionUser = sessionUser;
+      if (isJwtAuthError(failureError)) {
+        try {
+          const { data: refreshData } = await supabase.auth.refreshSession();
+          nextSessionUser = refreshData?.session?.user || nextSessionUser;
+        } catch {}
+      }
+      setTimeout(() => {
+        loadUserProfile(userId, retryCount + 1, nextSessionUser);
+      }, 500);
+    };
+
     console.log(`[PROFILE] Loading profile for: ${userId} (attempt ${retryCount + 1})`);
     let isRetrying = false;
     try {
@@ -248,31 +295,10 @@ function App() {
         console.error("[PROFILE] Error loading profile:", error.message || error);
         if (retryCount < 2) {
           isRetrying = true;
-          setTimeout(() => {
-            loadUserProfile(userId, retryCount + 1, sessionUser);
-          }, 500);
+          await scheduleRetry(error);
           return;
         }
-        // If a valid auth session exists, preserve existing user or use minimal session fallback
-        // rather than kicking an authenticated user back to /auth on transient network errors
-        if (sessionUser && sessionUser.id === userId) {
-          const fallbackName = sessionUser.user_metadata?.full_name ||
-                               sessionUser.user_metadata?.name ||
-                               (sessionUser.email ? sessionUser.email.split('@')[0] : 'User');
-          setUser((prev) => prev?.id === userId ? prev : {
-            id: sessionUser.id,
-            email: sessionUser.email,
-            name: fallbackName,
-            role: 'user',
-            balance: 0.0,
-            phone_number: sessionUser.user_metadata?.phone_number || null,
-          });
-        } else {
-          setUser(null);
-          try {
-            sessionStorage.removeItem('boostup_cached_user_profile');
-          } catch {}
-        }
+        await handleTerminalFailure(error);
       } else if (profile) {
         console.log(`[PROFILE] Profile loaded successfully for ${profile.email} (Role: ${profile.role})`);
         setUser(profile);
@@ -335,26 +361,10 @@ function App() {
       console.error("[PROFILE] Exception in loadUserProfile:", error);
       if (retryCount < 2) {
         isRetrying = true;
-        setTimeout(() => {
-          loadUserProfile(userId, retryCount + 1, sessionUser);
-        }, 500);
+        await scheduleRetry(error);
         return;
       }
-      if (sessionUser && sessionUser.id === userId) {
-        const fallbackName = sessionUser.user_metadata?.full_name ||
-                             sessionUser.user_metadata?.name ||
-                             (sessionUser.email ? sessionUser.email.split('@')[0] : 'User');
-        setUser((prev) => prev?.id === userId ? prev : {
-          id: sessionUser.id,
-          email: sessionUser.email,
-          name: fallbackName,
-          role: 'user',
-          balance: 0.0,
-          phone_number: sessionUser.user_metadata?.phone_number || null,
-        });
-      } else {
-        setUser(null);
-      }
+      await handleTerminalFailure(error);
     } finally {
       if (!isRetrying) {
         setLoading(false);

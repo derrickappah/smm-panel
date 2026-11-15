@@ -3463,8 +3463,8 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         </div> */}
       </div>
 
-      {/* Phone collection prompt for OAuth/Google users missing a phone number */}
-      {displayUser && (!displayUser.phone_number || String(displayUser.phone_number).trim().length < 10) && (
+      {/* Phone collection prompt for OAuth/Google users missing a verified DB phone number */}
+      {displayUser && !displayUser._isFallback && (!displayUser.phone_number || String(displayUser.phone_number).trim().length < 10) && (
         <PhoneCollectionModal
           user={displayUser}
           onLogout={onLogout}

@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { supabase } from '@/lib/supabase';
+import { isJwtAuthError } from '@/lib/sessionExpiry';
 import { toast } from 'sonner';
 import { Loader2 } from 'lucide-react';
 import { Button } from '@/components/ui/button';
@@ -50,6 +51,9 @@ const PhoneCollectionModal = ({ user, onComplete, onLogout }) => {
         .maybeSingle();
 
       if (checkErr && checkErr.code !== 'PGRST116') {
+        if (isJwtAuthError(checkErr)) {
+          throw checkErr;
+        }
         console.warn('[PhoneCollect] Check query warning:', checkErr);
       }
 
@@ -87,7 +91,11 @@ const PhoneCollectionModal = ({ user, onComplete, onLogout }) => {
     } catch (err) {
       console.error('[PhoneCollect] Update error:', err);
       const msg = err.message || 'Failed to save phone number. Please try again.';
-      setError(msg.includes('already registered') ? 'This WhatsApp number is already registered to another account' : msg);
+      if (isJwtAuthError(err)) {
+        setError('Your session has expired. Please sign out and sign in again.');
+      } else {
+        setError(msg.includes('already registered') ? 'This WhatsApp number is already registered to another account' : msg);
+      }
     } finally {
       setLoading(false);
     }
