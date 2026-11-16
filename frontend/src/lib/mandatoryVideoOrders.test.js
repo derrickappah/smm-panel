@@ -2,6 +2,7 @@ import {
   formatWatchDuration,
   getWatchStatusMeta,
   getAutoCompleteCountdownMeta,
+  getAdminProcessedMeta,
 } from './mandatoryVideoOrders';
 
 describe('mandatoryVideoOrders helpers', () => {
@@ -65,5 +66,26 @@ describe('mandatoryVideoOrders helpers', () => {
     );
     expect(completed.label).toBe('Auto-complete finished');
     expect(completed.isOverdue).toBe(false);
+  });
+
+  test('getAdminProcessedMeta distinguishes processed, needs processing, and excluded orders', () => {
+    const processed = getAdminProcessedMeta({
+      status: 'completed',
+      admin_processed: true,
+      admin_processed_by_name: 'Derrick',
+      admin_processed_at: '2026-11-16T14:00:00Z',
+    });
+    expect(processed.isProcessed).toBe(true);
+    expect(processed.key).toBe('processed');
+    expect(processed.byName).toBe('Derrick');
+
+    const pending = getAdminProcessedMeta({ status: 'completed', admin_processed: false });
+    expect(pending.isProcessed).toBe(false);
+    expect(pending.isExcluded).toBe(false);
+    expect(pending.label).toBe('Needs Processing');
+
+    const excluded = getAdminProcessedMeta({ status: 'refunded', admin_processed: false });
+    expect(excluded.isExcluded).toBe(true);
+    expect(excluded.key).toBe('excluded');
   });
 });

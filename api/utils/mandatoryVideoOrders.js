@@ -3,6 +3,12 @@ import { completeDueOrders, isMissingAutoCompleteColumnError } from './autoCompl
 const WATCH_CHUNK_SIZE = 80;
 const MAX_WATCH_FILTER_SCAN = 400;
 
+export function isMissingAdminProcessedError(error) {
+  if (!error) return false;
+  const message = String(error.message || '').toLowerCase();
+  return message.includes('admin_processed');
+}
+
 export function isMissingVideoSchemaError(error) {
   if (!error) return false;
   const code = String(error.code || '');
@@ -14,6 +20,7 @@ export function isMissingVideoSchemaError(error) {
     code === 'PGRST205' ||
     message.includes('post_order_video') ||
     message.includes('auto_complete') ||
+    message.includes('admin_processed') ||
     message.includes('does not exist') ||
     message.includes('schema cache')
   );
@@ -22,8 +29,12 @@ export function isMissingVideoSchemaError(error) {
 export function buildOrderSelectFields({
   includeAutoComplete = true,
   includeVideoCatalogMeta = true,
+  includeAdminProcessed = false,
 } = {}) {
   const autoCol = includeAutoComplete ? ' auto_complete_at,' : '';
+  const processedCols = includeAdminProcessed
+    ? ' admin_processed, admin_processed_at, admin_processed_by, admin_processed_by_name,'
+    : '';
   const serviceExtra = includeVideoCatalogMeta
     ? ', post_order_video_enabled, post_order_video_title, post_order_video_url'
     : '';
@@ -37,7 +48,7 @@ export function buildOrderSelectFields({
     smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id,
     component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo,
     dynamic_provider, dynamic_order_id, comments, last_provider_error, provider_error_details,
-    created_at, completed_at, refund_status, last_status_check,${autoCol}
+    created_at, completed_at, refund_status, last_status_check,${autoCol}${processedCols}
     services (
       id, api_service_id, name, platform, service_type, send_to_telegram, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id,
       worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo${serviceExtra}${serviceAutoExtra}
@@ -57,11 +68,24 @@ export async function applyOrderFilters(query, {
   dateFilter = '',
   searchTerm = '',
   searchType = 'all',
+  adminProcessedFilter = 'all',
 }) {
   let q = query;
   const hasStatus = Boolean(statusFilter && statusFilter !== 'all');
   const hasDate = Boolean(dateFilter);
   const hasSearch = Boolean(searchTerm && String(searchTerm).trim());
+
+  if (adminProcessedFilter === 'processed') {
+    q = q.eq('admin_processed', true);
+  } else if (adminProcessedFilter === 'unprocessed') {
+    q = q
+      .eq('admin_processed', false)
+      .neq('status', 'canceled')
+      .neq('status', 'cancelled')
+      .neq('status', 'refunded')
+      .neq('status', 'submission_failed')
+      .or('refund_status.is.null,refund_status.neq.succeeded');
+  }
 
   if (hasStatus) {
     if (statusFilter === 'refunded') {
@@ -253,11 +277,159 @@ function buildFilteredWatchQuery(supabase, { videoWatchFilter = 'all', videoTarg
 }
 
 async function fetchOrdersWithSchemaFallback(supabase, buildQuery) {
-  let result = await buildQuery({ includeAutoComplete: true, includeVideoCatalogMeta: true });
+  let result = await buildQuery({
+    includeAutoComplete: true,
+    includeVideoCatalogMeta: true,
+    includeAdminProcessed: true,
+  });
+
   if (result.error && isMissingVideoSchemaError(result.error)) {
-    result = await buildQuery({ includeAutoComplete: false, includeVideoCatalogMeta: false });
+    result = await buildQuery({
+      includeAutoComplete: true,
+      includeVideoCatalogMeta: true,
+      includeAdminProcessed: false,
+    });
   }
+
+  if (result.error && isMissingVideoSchemaError(result.error)) {
+    result = await buildQuery({
+      includeAutoComplete: false,
+      includeVideoCatalogMeta: false,
+      includeAdminProcessed: false,
+    });
+  }
+
   return result;
+}
+
+async function fetchAdminProcessedStats(supabase, scopeClauses = []) {
+  if (!supabase || scopeClauses.length === 0) {
+    return {
+      adminProcessedSchemaReady: true,
+      adminProcessedCount: 0,
+      needsProcessingCount: 0,
+    };
+  }
+
+  const scopeExpr = scopeClauses.join(',');
+
+  const [processedRes, unprocessedRes] = await Promise.all([
+    supabase
+      .from('orders')
+      .select('id', { count: 'exact', head: true })
+      .or(scopeExpr)
+      .eq('admin_processed', true),
+    supabase
+      .from('orders')
+      .select('id', { count: 'exact', head: true })
+      .or(scopeExpr)
+      .eq('admin_processed', false)
+      .neq('status', 'canceled')
+      .neq('status', 'cancelled')
+      .neq('status', 'refunded')
+      .neq('status', 'submission_failed')
+      .or('refund_status.is.null,refund_status.neq.succeeded'),
+  ]);
+
+  const err = processedRes.error || unprocessedRes.error;
+  if (err && isMissingVideoSchemaError(err)) {
+    return {
+      adminProcessedSchemaReady: false,
+      adminProcessedCount: 0,
+      needsProcessingCount: 0,
+    };
+  }
+
+  return {
+    adminProcessedSchemaReady: true,
+    adminProcessedCount: processedRes.count || 0,
+    needsProcessingCount: unprocessedRes.count || 0,
+  };
+}
+
+/**
+ * Updates `admin_processed` tracking fields on one or more orders.
+ */
+export async function setOrdersAdminProcessed({
+  supabase,
+  orderIds = [],
+  processed = true,
+  adminUser = null,
+}) {
+  if (!supabase) {
+    throw new Error('Supabase client is required');
+  }
+
+  const normalizedIds = Array.from(
+    new Set(
+      (Array.isArray(orderIds) ? orderIds : [orderIds])
+        .map((id) => String(id || '').trim())
+        .filter(Boolean)
+    )
+  ).slice(0, 100);
+
+  if (normalizedIds.length === 0) {
+    return { updatedOrders: [], updatedCount: 0, migrationRequired: false };
+  }
+
+  const isProcessed = Boolean(processed);
+  let adminDisplayName =
+    adminUser?.user_metadata?.name ||
+    adminUser?.email ||
+    'Admin';
+
+  if (isProcessed && adminUser?.id) {
+    try {
+      const { data: profile } = await supabase
+        .from('profiles')
+        .select('name, email')
+        .eq('id', adminUser.id)
+        .single();
+      if (profile?.name || profile?.email) {
+        adminDisplayName = profile.name || profile.email;
+      }
+    } catch {
+      // Non-fatal; fallback to email/Admin label
+    }
+  }
+
+  const updates = isProcessed
+    ? {
+        admin_processed: true,
+        admin_processed_at: new Date().toISOString(),
+        admin_processed_by: adminUser?.id || null,
+        admin_processed_by_name: adminDisplayName,
+      }
+    : {
+        admin_processed: false,
+        admin_processed_at: null,
+        admin_processed_by: null,
+        admin_processed_by_name: null,
+      };
+
+  const { data, error } = await supabase
+    .from('orders')
+    .update(updates)
+    .in('id', normalizedIds)
+    .select('id, admin_processed, admin_processed_at, admin_processed_by, admin_processed_by_name');
+
+  if (error) {
+    if (isMissingVideoSchemaError(error) || isMissingAdminProcessedError(error)) {
+      return {
+        migrationRequired: true,
+        updatedOrders: [],
+        updatedCount: 0,
+        errorMessage: error.message,
+      };
+    }
+    throw error;
+  }
+
+  return {
+    migrationRequired: false,
+    updatedOrders: data || [],
+    updatedCount: (data || []).length,
+  };
 }
 
 async function fetchWatchesByOrderIds(supabase, orderIds) {
@@ -299,6 +471,7 @@ export async function queryMandatoryVideoOrders({
   searchType = 'all',
   videoWatchFilter = 'all',
   videoTargetFilter = 'all',
+  adminProcessedFilter = 'all',
 }) {
   await completeDueOrders(supabase);
 
@@ -307,12 +480,47 @@ export async function queryMandatoryVideoOrders({
     fetchWatchSummaryStats(supabase),
   ]);
 
+  const serviceIdSet = new Set(catalog.services.map((s) => s.id));
+  const packageIdSet = new Set(catalog.packages.map((p) => p.id));
+  const extraOrderIdSet = new Set();
+
+  if (watchStats.watchTableReady) {
+    const { data: recentWatches } = await supabase
+      .from('post_order_video_watches')
+      .select('order_id, service_id, promotion_package_id, source_type')
+      .order('created_at', { ascending: false })
+      .limit(200);
+
+    for (const w of recentWatches || []) {
+      if (w.service_id) serviceIdSet.add(w.service_id);
+      else if (w.promotion_package_id) packageIdSet.add(w.promotion_package_id);
+      else if (w.order_id && extraOrderIdSet.size < WATCH_CHUNK_SIZE) {
+        extraOrderIdSet.add(String(w.order_id));
+      }
+    }
+  }
+
+  const globalScopeClauses = [];
+  if (serviceIdSet.size > 0) {
+    globalScopeClauses.push(`service_id.in.(${Array.from(serviceIdSet).slice(0, WATCH_CHUNK_SIZE).join(',')})`);
+  }
+  if (packageIdSet.size > 0) {
+    globalScopeClauses.push(`promotion_package_id.in.(${Array.from(packageIdSet).slice(0, WATCH_CHUNK_SIZE).join(',')})`);
+  }
+  if (extraOrderIdSet.size > 0) {
+    globalScopeClauses.push(`id.in.(${Array.from(extraOrderIdSet).slice(0, WATCH_CHUNK_SIZE).join(',')})`);
+  }
+
+  const processedStats = await fetchAdminProcessedStats(supabase, globalScopeClauses);
+  const effectiveAdminProcessedFilter = processedStats.adminProcessedSchemaReady ? adminProcessedFilter : 'all';
+
   const from = pageNum * limitNum;
   const to = from + limitNum - 1;
   const hasOrderFilters = Boolean(
     (statusFilter && statusFilter !== 'all') ||
     dateFilter ||
-    (searchTerm && String(searchTerm).trim())
+    (searchTerm && String(searchTerm).trim()) ||
+    (effectiveAdminProcessedFilter && effectiveAdminProcessedFilter !== 'all')
   );
 
   // Path A: Watch-state filtered ('watched' | 'pending' | 'dismissed') or explicit 'global' source
@@ -324,6 +532,7 @@ export async function queryMandatoryVideoOrders({
         catalog,
         summary: {
           ...watchStats,
+          ...processedStats,
           schemaReady: false,
         },
       };
@@ -347,10 +556,16 @@ export async function queryMandatoryVideoOrders({
         const chunk = orderIds.slice(i, i + WATCH_CHUNK_SIZE);
         const { data: chunkOrders, error: chunkError } = await fetchOrdersWithSchemaFallback(
           supabase,
-          ({ includeAutoComplete, includeVideoCatalogMeta }) =>
+          ({ includeAutoComplete, includeVideoCatalogMeta, includeAdminProcessed }) =>
             supabase
               .from('orders')
-              .select(buildOrderSelectFields({ includeAutoComplete, includeVideoCatalogMeta }))
+              .select(
+                buildOrderSelectFields({
+                  includeAutoComplete,
+                  includeVideoCatalogMeta,
+                  includeAdminProcessed,
+                })
+              )
               .in('id', chunk)
         );
         if (chunkError) throw chunkError;
@@ -373,12 +588,13 @@ export async function queryMandatoryVideoOrders({
         catalog,
         summary: {
           ...watchStats,
+          ...processedStats,
           schemaReady: catalog.serviceSchemaReady && watchStats.watchTableReady,
         },
       };
     }
 
-    // With order status/date/search filters combined with watch filter: scan recent watches in chunks
+    // With order status/date/search/processed filters combined with watch filter: scan recent watches in chunks
     const { data: candidateWatches, error: scanError } = await buildFilteredWatchQuery(
       supabase,
       { videoWatchFilter, videoTargetFilter }
@@ -394,10 +610,16 @@ export async function queryMandatoryVideoOrders({
       const chunk = candidateIds.slice(i, i + WATCH_CHUNK_SIZE);
       const { data: chunkOrders, error: chunkError } = await fetchOrdersWithSchemaFallback(
         supabase,
-        async ({ includeAutoComplete, includeVideoCatalogMeta }) => {
+        async ({ includeAutoComplete, includeVideoCatalogMeta, includeAdminProcessed }) => {
           const base = supabase
             .from('orders')
-            .select(buildOrderSelectFields({ includeAutoComplete, includeVideoCatalogMeta }))
+            .select(
+              buildOrderSelectFields({
+                includeAutoComplete,
+                includeVideoCatalogMeta,
+                includeAdminProcessed,
+              })
+            )
             .in('id', chunk);
           const { query: filtered } = await applyOrderFilters(base, {
             supabase,
@@ -405,6 +627,7 @@ export async function queryMandatoryVideoOrders({
             dateFilter,
             searchTerm,
             searchType,
+            adminProcessedFilter: effectiveAdminProcessedFilter,
           });
           return await filtered.order('created_at', { ascending: false });
         }
@@ -422,47 +645,20 @@ export async function queryMandatoryVideoOrders({
       catalog,
       summary: {
         ...watchStats,
+        ...processedStats,
         schemaReady: catalog.serviceSchemaReady && watchStats.watchTableReady,
       },
     };
   }
 
   // Path B: All watch states for video-enabled services/packages/watches
-  const serviceIdSet = new Set(catalog.services.map((s) => s.id));
-  const packageIdSet = new Set(catalog.packages.map((p) => p.id));
-  const extraOrderIdSet = new Set();
-
-  if (watchStats.watchTableReady && videoTargetFilter === 'all') {
-    const { data: recentWatches } = await supabase
-      .from('post_order_video_watches')
-      .select('order_id, service_id, promotion_package_id, source_type')
-      .order('created_at', { ascending: false })
-      .limit(200);
-
-    for (const w of recentWatches || []) {
-      if (w.service_id) serviceIdSet.add(w.service_id);
-      else if (w.promotion_package_id) packageIdSet.add(w.promotion_package_id);
-      else if (w.order_id && extraOrderIdSet.size < WATCH_CHUNK_SIZE) {
-        extraOrderIdSet.add(String(w.order_id));
-      }
-    }
-  }
-
   const targetClauses = [];
   if (typeof videoTargetFilter === 'string' && videoTargetFilter.startsWith('service:')) {
     targetClauses.push(`service_id.eq.${videoTargetFilter.slice('service:'.length)}`);
   } else if (typeof videoTargetFilter === 'string' && videoTargetFilter.startsWith('package:')) {
     targetClauses.push(`promotion_package_id.eq.${videoTargetFilter.slice('package:'.length)}`);
   } else {
-    if (serviceIdSet.size > 0) {
-      targetClauses.push(`service_id.in.(${Array.from(serviceIdSet).slice(0, WATCH_CHUNK_SIZE).join(',')})`);
-    }
-    if (packageIdSet.size > 0) {
-      targetClauses.push(`promotion_package_id.in.(${Array.from(packageIdSet).slice(0, WATCH_CHUNK_SIZE).join(',')})`);
-    }
-    if (extraOrderIdSet.size > 0) {
-      targetClauses.push(`id.in.(${Array.from(extraOrderIdSet).slice(0, WATCH_CHUNK_SIZE).join(',')})`);
-    }
+    targetClauses.push(...globalScopeClauses);
   }
 
   if (targetClauses.length === 0) {
@@ -472,6 +668,7 @@ export async function queryMandatoryVideoOrders({
       catalog,
       summary: {
         ...watchStats,
+        ...processedStats,
         schemaReady: catalog.serviceSchemaReady && watchStats.watchTableReady,
       },
     };
@@ -479,10 +676,17 @@ export async function queryMandatoryVideoOrders({
 
   const { data: orders, count: totalCount, error: ordersError } = await fetchOrdersWithSchemaFallback(
     supabase,
-    async ({ includeAutoComplete, includeVideoCatalogMeta }) => {
+    async ({ includeAutoComplete, includeVideoCatalogMeta, includeAdminProcessed }) => {
       let q = supabase
         .from('orders')
-        .select(buildOrderSelectFields({ includeAutoComplete, includeVideoCatalogMeta }), { count: 'exact' })
+        .select(
+          buildOrderSelectFields({
+            includeAutoComplete,
+            includeVideoCatalogMeta,
+            includeAdminProcessed,
+          }),
+          { count: 'exact' }
+        )
         .or(targetClauses.join(','));
 
       const { query: filtered } = await applyOrderFilters(q, {
@@ -491,6 +695,7 @@ export async function queryMandatoryVideoOrders({
         dateFilter,
         searchTerm,
         searchType,
+        adminProcessedFilter: effectiveAdminProcessedFilter,
       });
 
       return await filtered.order('created_at', { ascending: false }).range(from, to);
@@ -513,6 +718,7 @@ export async function queryMandatoryVideoOrders({
     catalog,
     summary: {
       ...watchStats,
+      ...processedStats,
       schemaReady: catalog.serviceSchemaReady && watchStats.watchTableReady,
     },
   };

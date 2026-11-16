@@ -111,3 +111,44 @@ export function getAutoCompleteCountdownMeta(order, nowMs = Date.now()) {
     remainingMs,
   };
 }
+
+export function getAdminProcessedMeta(order) {
+  const status = String(order?.status || '').toLowerCase();
+  const isExcluded =
+    ['canceled', 'cancelled', 'refunded', 'submission_failed'].includes(status) ||
+    order?.refund_status === 'succeeded';
+
+  if (order?.admin_processed) {
+    return {
+      isProcessed: true,
+      isExcluded: false,
+      key: 'processed',
+      label: 'Processed',
+      badgeClass: 'bg-emerald-100 text-emerald-800 border-emerald-300',
+      byName: order.admin_processed_by_name || null,
+      processedAt: order.admin_processed_at || null,
+    };
+  }
+
+  if (isExcluded) {
+    return {
+      isProcessed: false,
+      isExcluded: true,
+      key: 'excluded',
+      label: 'Closed (Canceled/Refunded)',
+      badgeClass: 'bg-gray-100 text-gray-600 border-gray-200',
+      byName: null,
+      processedAt: null,
+    };
+  }
+
+  return {
+    isProcessed: false,
+    isExcluded: false,
+    key: 'pending',
+    label: 'Needs Processing',
+    badgeClass: 'bg-amber-100 text-amber-800 border-amber-300',
+    byName: null,
+    processedAt: null,
+  };
+}

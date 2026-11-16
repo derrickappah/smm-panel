@@ -10,6 +10,7 @@ import {
   applyOrderFilters,
   buildOrderSelectFields,
   queryMandatoryVideoOrders,
+  setOrdersAdminProcessed,
 } from '../utils/mandatoryVideoOrders.js';
 
 export default async function handler(req, res) {
@@ -51,6 +52,9 @@ export default async function handler(req, res) {
 
     const body = req.method === 'POST' ? req.body : req.query;
     const {
+      action = '',
+      orderIds = [],
+      processed = true,
       page = 0,
       limit = 50,
       statusFilter = 'all',
@@ -61,7 +65,8 @@ export default async function handler(req, res) {
       orderTypeFilter = 'all',
       mandatoryVideoOnly = false,
       videoWatchFilter = 'all',
-      videoTargetFilter = 'all'
+      videoTargetFilter = 'all',
+      adminProcessedFilter = 'all'
     } = body;
 
     const pageNum = Math.max(0, parseInt(page, 10) || 0);
@@ -76,6 +81,30 @@ export default async function handler(req, res) {
       supabase = authResult.supabase;
     }
 
+    if (action === 'set_admin_processed' && req.method === 'POST') {
+      const updateResult = await setOrdersAdminProcessed({
+        supabase,
+        orderIds,
+        processed,
+        adminUser: authResult.user,
+      });
+
+      if (updateResult.migrationRequired) {
+        return res.status(409).json({
+          success: false,
+          migrationRequired: true,
+          error: 'Database migration required: please run supabase/migrations/20261117_admin_processed_orders.sql in Supabase SQL Editor.',
+          details: updateResult.errorMessage,
+        });
+      }
+
+      return res.status(200).json({
+        success: true,
+        updatedOrders: updateResult.updatedOrders,
+        updatedCount: updateResult.updatedCount,
+      });
+    }
+
     if (mandatoryVideoOnly === true || mandatoryVideoOnly === 'true') {
       const videoResult = await queryMandatoryVideoOrders({
         supabase,
@@ -87,6 +116,7 @@ export default async function handler(req, res) {
         searchType,
         videoWatchFilter,
         videoTargetFilter,
+        adminProcessedFilter,
       });
 
       const searchTimeMs = Math.round(performance.now() - startTime);

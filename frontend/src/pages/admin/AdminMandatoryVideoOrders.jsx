@@ -10,9 +10,11 @@ import {
   formatWatchDuration,
   getWatchStatusMeta,
   getAutoCompleteCountdownMeta,
+  getAdminProcessedMeta,
 } from '@/lib/mandatoryVideoOrders';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
+import { Checkbox } from '@/components/ui/checkbox';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import {
   Dialog,
@@ -39,6 +41,9 @@ import {
   Package,
   Tag,
   Globe,
+  ClipboardCheck,
+  Undo2,
+  CheckSquare,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -75,6 +80,7 @@ async function fetchFallbackFromSupabase({
   statusFilter,
   videoWatchFilter,
   videoTargetFilter,
+  adminProcessedFilter = 'all',
   dateFilter,
   searchTerm,
 }) {
@@ -113,13 +119,26 @@ async function fetchFallbackFromSupabase({
 
   const orderIds = (watchRows || []).map((w) => String(w.order_id));
   let ordersData = [];
+  let adminProcessedSchemaReady = true;
   if (orderIds.length > 0) {
-    const { data } = await supabase
+    let { data, error: ordErr } = await supabase
       .from('orders')
       .select(
-        'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status, service_name, created_at, completed_at, refund_status, auto_complete_at, services(id, name, platform, post_order_video_enabled, post_order_video_title, post_order_video_url, auto_complete_enabled, auto_complete_minutes), promotion_packages(id, name, platform, post_order_video_enabled, post_order_video_title, post_order_video_url, auto_complete_enabled, auto_complete_minutes), profiles(name, email, phone_number)'
+        'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status, service_name, created_at, completed_at, refund_status, auto_complete_at, admin_processed, admin_processed_at, admin_processed_by, admin_processed_by_name, services(id, name, platform, post_order_video_enabled, post_order_video_title, post_order_video_url, auto_complete_enabled, auto_complete_minutes), promotion_packages(id, name, platform, post_order_video_enabled, post_order_video_title, post_order_video_url, auto_complete_enabled, auto_complete_minutes), profiles(name, email, phone_number)'
       )
       .in('id', orderIds);
+
+    if (ordErr && String(ordErr.message || '').toLowerCase().includes('admin_processed')) {
+      adminProcessedSchemaReady = false;
+      const retry = await supabase
+        .from('orders')
+        .select(
+          'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status, service_name, created_at, completed_at, refund_status, auto_complete_at, services(id, name, platform, post_order_video_enabled, post_order_video_title, post_order_video_url, auto_complete_enabled, auto_complete_minutes), promotion_packages(id, name, platform, post_order_video_enabled, post_order_video_title, post_order_video_url, auto_complete_enabled, auto_complete_minutes), profiles(name, email, phone_number)'
+        )
+        .in('id', orderIds);
+      data = retry.data;
+    }
+
     ordersData = data || [];
   }
 
@@ -132,6 +151,14 @@ async function fetchFallbackFromSupabase({
     })
     .filter(Boolean);
 
+  if (adminProcessedSchemaReady && adminProcessedFilter && adminProcessedFilter !== 'all') {
+    merged = merged.filter((o) => {
+      const meta = getAdminProcessedMeta(o);
+      return adminProcessedFilter === 'processed'
+        ? meta.isProcessed
+        : !meta.isProcessed && !meta.isExcluded;
+    });
+  }
   if (statusFilter && statusFilter !== 'all') {
     merged = merged.filter((o) => String(o.status || '').toLowerCase() === statusFilter.toLowerCase());
   }
@@ -153,10 +180,16 @@ async function fetchFallbackFromSupabase({
     summary: {
       watchTableReady: true,
       schemaReady: true,
+      adminProcessedSchemaReady,
       totalWatches: count || merged.length,
       watchedCount: merged.filter((o) => o.video_watch?.completed).length,
       pendingWatchCount: merged.filter((o) => o.video_watch && !o.video_watch.completed && !o.video_watch.dismissed_on_error).length,
       dismissedCount: merged.filter((o) => o.video_watch?.dismissed_on_error).length,
+      adminProcessedCount: merged.filter((o) => o.admin_processed).length,
+      needsProcessingCount: merged.filter((o) => {
+        const meta = getAdminProcessedMeta(o);
+        return !meta.isProcessed && !meta.isExcluded;
+      }).length,
     },
   };
 }
@@ -172,19 +205,24 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
   const [summary, setSummary] = useState({
     watchTableReady: true,
     schemaReady: true,
+    adminProcessedSchemaReady: true,
     totalWatches: 0,
     watchedCount: 0,
     pendingWatchCount: 0,
     dismissedCount: 0,
+    adminProcessedCount: 0,
+    needsProcessingCount: 0,
   });
 
   const [loading, setLoading] = useState(true);
   const [syncingDue, setSyncingDue] = useState(false);
+  const [bulkUpdating, setBulkUpdating] = useState(false);
   const [page, setPage] = useState(0);
 
   const [statusFilter, setStatusFilter] = useState('all');
   const [videoWatchFilter, setVideoWatchFilter] = useState('all');
   const [videoTargetFilter, setVideoTargetFilter] = useState('all');
+  const [adminProcessedFilter, setAdminProcessedFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
   const [searchInput, setSearchInput] = useState('');
   const debouncedSearch = useDebounce(searchInput, 350);
@@ -192,6 +230,7 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
   const [copiedId, setCopiedId] = useState(null);
   const [previewVideo, setPreviewVideo] = useState(null);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
+  const [selectedOrderIds, setSelectedOrderIds] = useState(() => new Set());
   const [nowMs, setNowMs] = useState(() => Date.now());
 
   const fetchOrders = useCallback(async () => {
@@ -217,6 +256,7 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
             mandatoryVideoOnly: true,
             videoWatchFilter,
             videoTargetFilter,
+            adminProcessedFilter,
           }),
         });
 
@@ -226,7 +266,7 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
             setOrders(json.orders || []);
             setTotalCount(json.total || 0);
             if (json.catalog) setCatalog(json.catalog);
-            if (json.summary) setSummary(json.summary);
+            if (json.summary) setSummary((prev) => ({ ...prev, ...json.summary }));
             setLoading(false);
             return;
           }
@@ -238,29 +278,35 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
         statusFilter,
         videoWatchFilter,
         videoTargetFilter,
+        adminProcessedFilter,
         dateFilter,
         searchTerm: debouncedSearch,
       });
       setOrders(fallback.orders);
       setTotalCount(fallback.total);
       setCatalog(fallback.catalog);
-      setSummary(fallback.summary);
+      setSummary((prev) => ({ ...prev, ...fallback.summary }));
     } catch (err) {
       console.error('[AdminMandatoryVideoOrders] Fetch failed:', err);
       toast.error(err?.message || 'Failed to load mandatory video service orders');
     } finally {
       setLoading(false);
     }
-  }, [page, statusFilter, dateFilter, debouncedSearch, videoWatchFilter, videoTargetFilter]);
+  }, [page, statusFilter, dateFilter, debouncedSearch, videoWatchFilter, videoTargetFilter, adminProcessedFilter]);
 
   useEffect(() => {
     fetchOrders();
   }, [fetchOrders]);
 
-  // Reset to page 0 whenever filters change
+  // Reset to page 0 and clear bulk selection whenever filters change
   useEffect(() => {
     setPage(0);
-  }, [statusFilter, dateFilter, debouncedSearch, videoWatchFilter, videoTargetFilter]);
+    setSelectedOrderIds(new Set());
+  }, [statusFilter, dateFilter, debouncedSearch, videoWatchFilter, videoTargetFilter, adminProcessedFilter]);
+
+  useEffect(() => {
+    setSelectedOrderIds(new Set());
+  }, [page]);
 
   // Live 1s countdown tick while any visible order has an active auto-complete timer
   const hasActiveCountdown = useMemo(
@@ -363,12 +409,168 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
     [fetchOrders]
   );
 
+  const handleToggleAdminProcessed = useCallback(
+    async (orderIdsInput, nextProcessed) => {
+      const ids = Array.from(
+        new Set(
+          (Array.isArray(orderIdsInput) ? orderIdsInput : [orderIdsInput])
+            .map((id) => String(id || '').trim())
+            .filter(Boolean)
+        )
+      );
+      if (ids.length === 0) return;
+
+      const isSingle = ids.length === 1;
+      if (isSingle) setUpdatingOrderId(ids[0]);
+      else setBulkUpdating(true);
+
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        const token = session?.access_token;
+        let handled = false;
+
+        if (token) {
+          try {
+            const res = await fetch('/api/admin/orders-list', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                Authorization: `Bearer ${token}`,
+              },
+              body: JSON.stringify({
+                action: 'set_admin_processed',
+                orderIds: ids,
+                processed: Boolean(nextProcessed),
+              }),
+            });
+
+            const json = await res.json().catch(() => ({}));
+            if (res.status === 409 || json?.migrationRequired) {
+              setSummary((prev) => ({ ...prev, adminProcessedSchemaReady: false }));
+              toast.error(
+                json?.error ||
+                  'Please run supabase/migrations/20261117_admin_processed_orders.sql in Supabase SQL Editor first.'
+              );
+              return;
+            }
+
+            if (res.ok && json?.success) {
+              const updatedById = new Map(
+                (json.updatedOrders || []).map((row) => [String(row.id), row])
+              );
+              setOrders((prev) =>
+                prev.map((o) => {
+                  const updated = updatedById.get(String(o.id));
+                  return updated ? { ...o, ...updated } : o;
+                })
+              );
+              handled = true;
+            }
+          } catch (apiErr) {
+            console.warn('[AdminMandatoryVideoOrders] API processed update failed, trying direct Supabase:', apiErr);
+          }
+        }
+
+        if (!handled) {
+          const payload = nextProcessed
+            ? {
+                admin_processed: true,
+                admin_processed_at: new Date().toISOString(),
+                admin_processed_by: session?.user?.id || null,
+                admin_processed_by_name: session?.user?.email || 'Admin',
+              }
+            : {
+                admin_processed: false,
+                admin_processed_at: null,
+                admin_processed_by: null,
+                admin_processed_by_name: null,
+              };
+
+          const { data: updatedRows, error: directErr } = await supabase
+            .from('orders')
+            .update(payload)
+            .in('id', ids)
+            .select('id, admin_processed, admin_processed_at, admin_processed_by, admin_processed_by_name');
+
+          if (directErr) {
+            if (String(directErr.message || '').toLowerCase().includes('admin_processed')) {
+              setSummary((prev) => ({ ...prev, adminProcessedSchemaReady: false }));
+              toast.error(
+                'Database migration required: run supabase/migrations/20261117_admin_processed_orders.sql in Supabase SQL Editor.'
+              );
+              return;
+            }
+            throw directErr;
+          }
+
+          const updatedById = new Map((updatedRows || []).map((r) => [String(r.id), r]));
+          setOrders((prev) =>
+            prev.map((o) => {
+              const updated = updatedById.get(String(o.id));
+              return updated ? { ...o, ...updated } : o;
+            })
+          );
+        }
+
+        if (!isSingle) {
+          setSelectedOrderIds(new Set());
+        }
+
+        toast.success(
+          ids.length === 1
+            ? nextProcessed
+              ? `Order #${ids[0].slice(0, 8)} marked as processed`
+              : `Order #${ids[0].slice(0, 8)} marked as unprocessed`
+            : nextProcessed
+              ? `${ids.length} orders marked as processed`
+              : `${ids.length} orders marked as unprocessed`
+        );
+
+        fetchOrders();
+      } catch (err) {
+        toast.error(err?.message || 'Failed to update processed status');
+      } finally {
+        if (isSingle) setUpdatingOrderId(null);
+        else setBulkUpdating(false);
+      }
+    },
+    [fetchOrders]
+  );
+
+  const toggleSelectOrder = useCallback((orderId, checked) => {
+    const id = String(orderId);
+    setSelectedOrderIds((prev) => {
+      const next = new Set(prev);
+      if (checked) next.add(id);
+      else next.delete(id);
+      return next;
+    });
+  }, []);
+
+  const allVisibleSelected = useMemo(
+    () => orders.length > 0 && orders.every((o) => selectedOrderIds.has(String(o.id))),
+    [orders, selectedOrderIds]
+  );
+
+  const toggleSelectAllVisible = useCallback(
+    (checked) => {
+      if (!checked) {
+        setSelectedOrderIds(new Set());
+        return;
+      }
+      setSelectedOrderIds(new Set(orders.map((o) => String(o.id))));
+    },
+    [orders]
+  );
+
   const resetFilters = useCallback(() => {
     setStatusFilter('all');
     setVideoWatchFilter('all');
     setVideoTargetFilter('all');
+    setAdminProcessedFilter('all');
     setDateFilter('');
     setSearchInput('');
+    setSelectedOrderIds(new Set());
     setPage(0);
   }, []);
 
@@ -446,20 +648,30 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
       </div>
 
       {/* Pre-migration warning if SQL migrations haven't been run yet */}
-      {summary.schemaReady === false && (
+      {(summary.schemaReady === false || summary.adminProcessedSchemaReady === false) && (
         <div className="bg-amber-50 border border-amber-300 rounded-xl p-4 flex items-start gap-3">
           <AlertTriangle className="w-5 h-5 text-amber-600 shrink-0 mt-0.5" />
           <div className="text-sm text-amber-900">
             <p className="font-semibold">Database migration required on live Supabase</p>
             <p className="mt-0.5 text-amber-800">
-              One or more mandatory video or auto-complete columns/tables are not yet created in Supabase. Run{' '}
-              <code className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-xs">
-                supabase/migrations/20261115_post_order_mandatory_videos.sql
-              </code>{' '}
-              and{' '}
-              <code className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-xs">
-                supabase/migrations/20261116_auto_complete_orders.sql
-              </code>{' '}
+              One or more mandatory video, auto-complete, or admin processing columns/tables are not yet created in Supabase. Run{' '}
+              {summary.schemaReady === false && (
+                <>
+                  <code className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-xs">
+                    supabase/migrations/20261115_post_order_mandatory_videos.sql
+                  </code>
+                  {', '}
+                  <code className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-xs">
+                    supabase/migrations/20261116_auto_complete_orders.sql
+                  </code>
+                  {summary.adminProcessedSchemaReady === false ? ', and ' : ''}
+                </>
+              )}
+              {summary.adminProcessedSchemaReady === false && (
+                <code className="px-1.5 py-0.5 rounded bg-amber-100 text-amber-950 text-xs">
+                  supabase/migrations/20261117_admin_processed_orders.sql
+                </code>
+              )}{' '}
               in Supabase Dashboard → SQL Editor.
             </p>
           </div>
@@ -467,7 +679,30 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
       )}
 
       {/* Summary Stats */}
-      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
+      <div className="grid grid-cols-2 lg:grid-cols-5 gap-4">
+        <button
+          type="button"
+          onClick={() =>
+            setAdminProcessedFilter((prev) => (prev === 'unprocessed' ? 'all' : 'unprocessed'))
+          }
+          className={`text-left bg-white rounded-xl p-4 shadow-sm border transition-all ${
+            adminProcessedFilter === 'unprocessed'
+              ? 'border-amber-500 ring-2 ring-amber-200'
+              : 'border-amber-200 hover:border-amber-400'
+          }`}
+        >
+          <div className="flex items-center justify-between text-xs font-medium text-amber-800">
+            <span>Needs Processing</span>
+            <ClipboardCheck className="w-4 h-4 text-amber-600" />
+          </div>
+          <div className="mt-2 text-2xl font-bold text-amber-700">
+            {summary.needsProcessingCount ?? 0}
+          </div>
+          <p className="mt-1 text-xs text-gray-600">
+            {summary.adminProcessedCount ?? 0} processed by admin • Click to filter
+          </p>
+        </button>
+
         <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
           <div className="flex items-center justify-between text-xs font-medium text-gray-500">
             <span>Filtered Orders</span>
@@ -612,8 +847,8 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
       )}
 
       {/* Filter Bar */}
-      <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm">
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-6 gap-3">
+      <div className="bg-white border border-gray-200 rounded-xl p-4 shadow-sm space-y-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-7 gap-3">
           <div className="relative xl:col-span-2">
             <Search className="w-4 h-4 text-gray-400 absolute left-3 top-1/2 -translate-y-1/2" />
             <Input
@@ -623,6 +858,17 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
               className="pl-9"
             />
           </div>
+
+          <Select value={adminProcessedFilter} onValueChange={setAdminProcessedFilter}>
+            <SelectTrigger>
+              <SelectValue placeholder="Admin Processing" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Processing States</SelectItem>
+              <SelectItem value="unprocessed">Needs Processing</SelectItem>
+              <SelectItem value="processed">Processed by Admin</SelectItem>
+            </SelectContent>
+          </Select>
 
           <Select value={videoWatchFilter} onValueChange={setVideoWatchFilter}>
             <SelectTrigger>
@@ -663,6 +909,55 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
             Reset Filters
           </Button>
         </div>
+
+        {/* Bulk Processing Toolbar */}
+        {!loading && orders.length > 0 && (
+          <div className="pt-2 border-t border-gray-100 flex flex-wrap items-center justify-between gap-3">
+            <label className="inline-flex items-center gap-2 text-xs font-medium text-gray-700 cursor-pointer select-none">
+              <Checkbox
+                checked={allVisibleSelected}
+                onCheckedChange={(checked) => toggleSelectAllVisible(Boolean(checked))}
+                aria-label="Select all orders on this page"
+              />
+              <span>
+                Select all on page ({selectedOrderIds.size} selected)
+              </span>
+            </label>
+
+            {selectedOrderIds.size > 0 && (
+              <div className="flex flex-wrap items-center gap-2">
+                <Button
+                  size="sm"
+                  disabled={bulkUpdating}
+                  onClick={() => handleToggleAdminProcessed(Array.from(selectedOrderIds), true)}
+                  className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
+                >
+                  <CheckSquare className="w-3.5 h-3.5" />
+                  Mark {selectedOrderIds.size} Processed
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  disabled={bulkUpdating}
+                  onClick={() => handleToggleAdminProcessed(Array.from(selectedOrderIds), false)}
+                  className="h-8 text-xs gap-1.5"
+                >
+                  <Undo2 className="w-3.5 h-3.5" />
+                  Mark Unprocessed
+                </Button>
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  disabled={bulkUpdating}
+                  onClick={() => setSelectedOrderIds(new Set())}
+                  className="h-8 text-xs text-gray-600"
+                >
+                  Clear
+                </Button>
+              </div>
+            )}
+          </div>
+        )}
       </div>
 
       {/* Orders List */}
@@ -698,11 +993,19 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
               <table className="w-full text-sm text-left">
                 <thead className="bg-gray-50 border-b border-gray-200 text-xs font-semibold uppercase text-gray-600">
                   <tr>
+                    <th className="pl-4 pr-2 py-3 w-10">
+                      <Checkbox
+                        checked={allVisibleSelected}
+                        onCheckedChange={(checked) => toggleSelectAllVisible(Boolean(checked))}
+                        aria-label="Select all visible orders"
+                      />
+                    </th>
                     <th className="px-4 py-3">Order &amp; Date</th>
                     <th className="px-4 py-3">Customer</th>
                     <th className="px-4 py-3">Service / Link</th>
                     <th className="px-4 py-3">Video Watch Progress</th>
                     <th className="px-4 py-3">Status &amp; Auto-Complete</th>
+                    <th className="px-4 py-3">Manual Fulfillment</th>
                     <th className="px-4 py-3">Qty / Cost</th>
                     <th className="px-4 py-3 text-right">Actions</th>
                   </tr>
@@ -711,6 +1014,7 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                   {orders.map((order) => {
                     const watch = order.video_watch || null;
                     const watchMeta = getWatchStatusMeta(watch);
+                    const processedMeta = getAdminProcessedMeta(order);
                     const countdown = getAutoCompleteCountdownMeta(order, nowMs);
                     const sourceObj = order.promotion_package_id ? order.promotion_packages : order.services;
                     const displayServiceName =
@@ -720,9 +1024,25 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                     const videoTitle =
                       watch?.video_title || sourceObj?.post_order_video_title || 'Mandatory Order Video';
                     const isUpdating = updatingOrderId === order.id;
+                    const isSelected = selectedOrderIds.has(String(order.id));
 
                     return (
-                      <tr key={order.id} className="hover:bg-gray-50/70 align-top">
+                      <tr
+                        key={order.id}
+                        className={`align-top transition-colors ${
+                          processedMeta.isProcessed
+                            ? 'bg-emerald-50/30 hover:bg-emerald-50/50'
+                            : 'hover:bg-gray-50/70'
+                        }`}
+                      >
+                        <td className="pl-4 pr-2 py-3.5">
+                          <Checkbox
+                            checked={isSelected}
+                            onCheckedChange={(checked) => toggleSelectOrder(order.id, Boolean(checked))}
+                            aria-label={`Select order ${String(order.id).slice(0, 8)}`}
+                          />
+                        </td>
+
                         {/* Order ID & Date */}
                         <td className="px-4 py-3.5 whitespace-nowrap">
                           <div className="flex items-center gap-1.5">
@@ -869,6 +1189,59 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                           )}
                         </td>
 
+                        {/* Manual Fulfillment */}
+                        <td className="px-4 py-3.5 min-w-[180px]">
+                          <span
+                            className={`inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold border ${processedMeta.badgeClass}`}
+                          >
+                            {processedMeta.isProcessed ? (
+                              <CheckCircle2 className="w-3.5 h-3.5 shrink-0" />
+                            ) : (
+                              <Clock className="w-3.5 h-3.5 shrink-0" />
+                            )}
+                            <span>{processedMeta.label}</span>
+                          </span>
+
+                          {processedMeta.isProcessed && (
+                            <div className="text-[11px] text-gray-600 mt-1 space-y-0.5">
+                              {processedMeta.byName && <div>By: {processedMeta.byName}</div>}
+                              {processedMeta.processedAt && (
+                                <div>{formatOrderDate(processedMeta.processedAt)}</div>
+                              )}
+                            </div>
+                          )}
+
+                          {!processedMeta.isExcluded && (
+                            <div className="mt-2">
+                              <Button
+                                size="sm"
+                                variant={processedMeta.isProcessed ? 'outline' : 'default'}
+                                disabled={isUpdating || bulkUpdating}
+                                onClick={() =>
+                                  handleToggleAdminProcessed(order.id, !processedMeta.isProcessed)
+                                }
+                                className={
+                                  processedMeta.isProcessed
+                                    ? 'h-7 px-2.5 text-xs text-gray-700 border-gray-300 hover:bg-gray-100'
+                                    : 'h-7 px-2.5 text-xs bg-emerald-600 hover:bg-emerald-700 text-white'
+                                }
+                              >
+                                {processedMeta.isProcessed ? (
+                                  <>
+                                    <Undo2 className="w-3.5 h-3.5 mr-1" />
+                                    Undo
+                                  </>
+                                ) : (
+                                  <>
+                                    <ClipboardCheck className="w-3.5 h-3.5 mr-1" />
+                                    Mark Processed
+                                  </>
+                                )}
+                              </Button>
+                            </div>
+                          )}
+                        </td>
+
                         {/* Cost / Quantity */}
                         <td className="px-4 py-3.5 whitespace-nowrap">
                           <div className="font-semibold text-gray-900">
@@ -942,6 +1315,7 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
               {orders.map((order) => {
                 const watch = order.video_watch || null;
                 const watchMeta = getWatchStatusMeta(watch);
+                const processedMeta = getAdminProcessedMeta(order);
                 const countdown = getAutoCompleteCountdownMeta(order, nowMs);
                 const sourceObj = order.promotion_package_id ? order.promotion_packages : order.services;
                 const displayServiceName =
@@ -949,39 +1323,63 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                 const videoUrl = watch?.video_url || sourceObj?.post_order_video_url || null;
                 const videoTitle = watch?.video_title || sourceObj?.post_order_video_title || 'Mandatory Order Video';
                 const isUpdating = updatingOrderId === order.id;
+                const isSelected = selectedOrderIds.has(String(order.id));
 
                 return (
-                  <div key={order.id} className="p-4 space-y-3">
+                  <div
+                    key={order.id}
+                    className={`p-4 space-y-3 ${processedMeta.isProcessed ? 'bg-emerald-50/30' : ''}`}
+                  >
                     <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <div className="flex items-center gap-1.5">
-                          <span className="font-mono font-semibold text-sm text-gray-900">
-                            #{String(order.id).slice(0, 8)}
-                          </span>
-                          <button
-                            type="button"
-                            onClick={() => handleCopy(order.id, `mobile-id-${order.id}`)}
-                            className="text-gray-400 hover:text-gray-700"
-                            title="Copy Full Order ID"
-                          >
-                            {copiedId === `mobile-id-${order.id}` ? (
-                              <Check className="w-3.5 h-3.5 text-emerald-600" />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" />
-                            )}
-                          </button>
-                        </div>
-                        <div className="text-xs text-gray-500">
-                          {formatOrderDate(order.created_at)}
+                      <div className="flex items-start gap-2.5">
+                        <Checkbox
+                          checked={isSelected}
+                          onCheckedChange={(checked) => toggleSelectOrder(order.id, Boolean(checked))}
+                          aria-label={`Select order ${String(order.id).slice(0, 8)}`}
+                          className="mt-0.5"
+                        />
+                        <div>
+                          <div className="flex items-center gap-1.5">
+                            <span className="font-mono font-semibold text-sm text-gray-900">
+                              #{String(order.id).slice(0, 8)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => handleCopy(order.id, `mobile-id-${order.id}`)}
+                              className="text-gray-400 hover:text-gray-700"
+                              title="Copy Full Order ID"
+                            >
+                              {copiedId === `mobile-id-${order.id}` ? (
+                                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                              ) : (
+                                <Copy className="w-3.5 h-3.5" />
+                              )}
+                            </button>
+                          </div>
+                          <div className="text-xs text-gray-500">
+                            {formatOrderDate(order.created_at)}
+                          </div>
                         </div>
                       </div>
-                      <span
-                        className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border capitalize ${getStatusBadgeClass(
-                          order.status
-                        )}`}
-                      >
-                        {order.status}
-                      </span>
+                      <div className="flex flex-col items-end gap-1">
+                        <span
+                          className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold border capitalize ${getStatusBadgeClass(
+                            order.status
+                          )}`}
+                        >
+                          {order.status}
+                        </span>
+                        <span
+                          className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold border ${processedMeta.badgeClass}`}
+                        >
+                          {processedMeta.isProcessed ? (
+                            <CheckCircle2 className="w-3 h-3" />
+                          ) : (
+                            <Clock className="w-3 h-3" />
+                          )}
+                          <span>{processedMeta.label}</span>
+                        </span>
+                      </div>
                     </div>
 
                     <div>
@@ -1059,7 +1457,41 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                       </div>
                     )}
 
+                    {processedMeta.isProcessed && (processedMeta.byName || processedMeta.processedAt) && (
+                      <div className="text-[11px] text-emerald-800 bg-emerald-50 border border-emerald-200 rounded px-2.5 py-1">
+                        Processed{processedMeta.byName ? ` by ${processedMeta.byName}` : ''}
+                        {processedMeta.processedAt ? ` • ${formatOrderDate(processedMeta.processedAt)}` : ''}
+                      </div>
+                    )}
+
                     <div className="flex flex-wrap items-center gap-2 pt-1">
+                      {!processedMeta.isExcluded && (
+                        <Button
+                          size="sm"
+                          variant={processedMeta.isProcessed ? 'outline' : 'default'}
+                          disabled={isUpdating || bulkUpdating}
+                          onClick={() =>
+                            handleToggleAdminProcessed(order.id, !processedMeta.isProcessed)
+                          }
+                          className={
+                            processedMeta.isProcessed
+                              ? 'text-gray-700 border-gray-300'
+                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                          }
+                        >
+                          {processedMeta.isProcessed ? (
+                            <>
+                              <Undo2 className="w-3.5 h-3.5 mr-1" />
+                              Undo Processed
+                            </>
+                          ) : (
+                            <>
+                              <ClipboardCheck className="w-3.5 h-3.5 mr-1" />
+                              Mark Processed
+                            </>
+                          )}
+                        </Button>
+                      )}
                       {!isFinalizedStatus(order.status) && (
                         <Button
                           size="sm"

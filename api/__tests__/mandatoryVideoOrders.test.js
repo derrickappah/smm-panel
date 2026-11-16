@@ -1,7 +1,10 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { queryMandatoryVideoOrders } from '../utils/mandatoryVideoOrders.js';
+import {
+  queryMandatoryVideoOrders,
+  setOrdersAdminProcessed,
+} from '../utils/mandatoryVideoOrders.js';
 
 function createQueryChain(resolver) {
   const state = {
@@ -60,8 +63,13 @@ function createQueryChain(resolver) {
       state.range = [from, to];
       return chain;
     },
-    update() {
+    single() {
+      state.isSingle = true;
+      return chain;
+    },
+    update(payload) {
       state.isUpdate = true;
+      state.updatePayload = payload;
       return chain;
     },
     then(onFulfilled, onRejected) {
@@ -231,4 +239,137 @@ test('queryMandatoryVideoOrders degrades gracefully before SQL migrations are ap
   assert.equal(result.orders.length, 0);
   assert.equal(result.total, 0);
   assert.equal(result.summary.schemaReady, false);
+});
+
+test('setOrdersAdminProcessed marks orders processed with admin identity and clears on toggle-off', async () => {
+  const capturedUpdates = [];
+  const supabase = {
+    from(table) {
+      return createQueryChain((state) => {
+        if (table === 'profiles') {
+          return { data: { name: 'Derrick Admin', email: 'admin@example.com' }, error: null };
+        }
+        if (table === 'orders' && state.isUpdate) {
+          capturedUpdates.push({
+            payload: state.updatePayload,
+            ids: state.filters.find((f) => f.op === 'in' && f.col === 'id')?.vals,
+          });
+          return {
+            data: [
+              {
+                id: 'ord-1',
+                admin_processed: state.updatePayload.admin_processed,
+                admin_processed_at: state.updatePayload.admin_processed_at,
+                admin_processed_by: state.updatePayload.admin_processed_by,
+                admin_processed_by_name: state.updatePayload.admin_processed_by_name,
+              },
+            ],
+            error: null,
+          };
+        }
+        return { data: [], error: null };
+      });
+    },
+  };
+
+  const markRes = await setOrdersAdminProcessed({
+    supabase,
+    orderIds: ['ord-1', 'ord-1'],
+    processed: true,
+    adminUser: { id: 'admin-1', email: 'admin@example.com' },
+  });
+
+  assert.equal(markRes.migrationRequired, false);
+  assert.equal(markRes.updatedCount, 1);
+  assert.deepEqual(capturedUpdates[0].ids, ['ord-1']);
+  assert.equal(capturedUpdates[0].payload.admin_processed, true);
+  assert.equal(capturedUpdates[0].payload.admin_processed_by, 'admin-1');
+  assert.equal(capturedUpdates[0].payload.admin_processed_by_name, 'Derrick Admin');
+  assert.ok(capturedUpdates[0].payload.admin_processed_at);
+
+  const unmarkRes = await setOrdersAdminProcessed({
+    supabase,
+    orderIds: ['ord-1'],
+    processed: false,
+    adminUser: { id: 'admin-1', email: 'admin@example.com' },
+  });
+
+  assert.equal(unmarkRes.updatedOrders[0].admin_processed, false);
+  assert.equal(capturedUpdates[1].payload.admin_processed_at, null);
+  assert.equal(capturedUpdates[1].payload.admin_processed_by, null);
+  assert.equal(capturedUpdates[1].payload.admin_processed_by_name, null);
+});
+
+test('setOrdersAdminProcessed returns migrationRequired when admin_processed column does not exist yet', async () => {
+  const supabase = {
+    from(table) {
+      return createQueryChain((state) => {
+        if (table === 'profiles') return { data: null, error: null };
+        if (table === 'orders' && state.isUpdate) {
+          return {
+            data: null,
+            error: { code: 'PGRST204', message: "Could not find the 'admin_processed' column of 'orders' in the schema cache" },
+          };
+        }
+        return { data: [], error: null };
+      });
+    },
+  };
+
+  const res = await setOrdersAdminProcessed({
+    supabase,
+    orderIds: ['ord-99'],
+    processed: true,
+    adminUser: { id: 'admin-1', email: 'admin@example.com' },
+  });
+
+  assert.equal(res.migrationRequired, true);
+  assert.equal(res.updatedCount, 0);
+});
+
+test('queryMandatoryVideoOrders applies adminProcessedFilter and returns needsProcessing summary', async () => {
+  let seenProcessedFilter = null;
+  const supabase = {
+    from(table) {
+      return createQueryChain((state) => {
+        if (state.isUpdate) return { data: [], error: null };
+        if (table === 'services') {
+          return {
+            data: [{ id: 'svc-1', name: 'Video Likes', post_order_video_enabled: true }],
+            error: null,
+          };
+        }
+        if (table === 'promotion_packages') return { data: [], error: null };
+        if (table === 'post_order_video_watches') {
+          return state.headOpt ? { count: 2, error: null } : { data: [], count: 0, error: null };
+        }
+        if (table === 'orders') {
+          if (state.headOpt) {
+            const isProc = state.filters.find((f) => f.col === 'admin_processed')?.val;
+            return { count: isProc ? 3 : 5, error: null };
+          }
+          seenProcessedFilter = state.filters.find((f) => f.col === 'admin_processed')?.val;
+          return {
+            data: [
+              { id: 'ord-5', status: 'completed', admin_processed: false, created_at: '2026-11-16T10:00:00Z' },
+            ],
+            count: 1,
+            error: null,
+          };
+        }
+        return { data: [], error: null };
+      });
+    },
+  };
+
+  const result = await queryMandatoryVideoOrders({
+    supabase,
+    adminProcessedFilter: 'unprocessed',
+  });
+
+  assert.equal(seenProcessedFilter, false);
+  assert.equal(result.summary.adminProcessedSchemaReady, true);
+  assert.equal(result.summary.adminProcessedCount, 3);
+  assert.equal(result.summary.needsProcessingCount, 5);
+  assert.equal(result.orders[0].admin_processed, false);
 });
