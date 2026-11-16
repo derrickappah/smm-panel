@@ -57,9 +57,10 @@ describe('sessionExpiry helpers', () => {
     expect(isSessionExpiringWithin({ access_token: token, expires_at: nowAtFailure + 1800 }, 120, nowAtFailure)).toBe(false);
   });
 
-  test('isJwtAuthError identifies PGRST303 / 401 JWT expiry without matching network errors', () => {
+  test('isJwtAuthError identifies PGRST303 / 401 / Storage JWT exp errors without matching network errors', () => {
     expect(isJwtAuthError({ code: 'PGRST303', message: 'JWT expired' })).toBe(true);
     expect(isJwtAuthError({ status: 401, message: 'Unauthorized' })).toBe(true);
+    expect(isJwtAuthError({ statusCode: '403', message: '"exp" claim timestamp check failed' })).toBe(true);
     expect(isJwtAuthError({ message: 'Failed to fetch' })).toBe(false);
     expect(isJwtAuthError(null)).toBe(false);
   });

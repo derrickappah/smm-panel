@@ -100,13 +100,15 @@ export function isSessionExpiringWithin(
  */
 export function isJwtAuthError(error) {
   if (!error) return false;
-  const code = String(error.code || '').toUpperCase();
-  const msg = String(error.message || error.details || error.hint || '').toLowerCase();
+  const code = String(error.code || error.statusCode || '').toUpperCase();
+  const msg = String(error.message || error.details || error.hint || error.error || '').toLowerCase();
   return (
     error.status === 401 ||
     code === 'PGRST303' ||
     code === '401' ||
     msg.includes('jwt expired') ||
-    msg.includes('invalid jwt')
+    msg.includes('invalid jwt') ||
+    msg.includes('claim timestamp check failed') ||
+    msg.includes('token is expired')
   );
 }

@@ -9,6 +9,7 @@ import { supabase } from '@/lib/supabase';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
 import { toast } from 'sonner';
 import ServiceVideoGuideCard from '@/components/dashboard/ServiceVideoGuideCard';
+import { uploadVideoFile } from '@/lib/videoUpload';
 import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
 import AutoCompleteConfigCard from '@/components/admin/AutoCompleteConfigCard';
 import {
@@ -84,72 +85,20 @@ const ServiceEditForm = ({ service, onSave, onCancel, services = [] }) => {
     const file = e.target.files?.[0];
     if (!file) return;
 
-    // Validate file type
-    const validVideoTypes = ['video/mp4', 'video/quicktime', 'video/webm', 'video/mkv', 'video/x-matroska'];
-    const extension = file.name.split('.').pop()?.toLowerCase();
-    const isValidExtension = ['mp4', 'mov', 'webm', 'mkv'].includes(extension || '');
-
-    if (!validVideoTypes.includes(file.type) && !isValidExtension) {
-      toast.error('Please upload a valid video file (.mp4, .mov, .webm)');
-      return;
-    }
-
-    // Validate size (max 100MB)
-    const maxSize = 100 * 1024 * 1024;
-    if (file.size > maxSize) {
-      toast.error('Video file size must be less than 100MB');
-      return;
-    }
-
     setIsUploading(true);
     setUploadProgress(10);
 
     try {
-      const cleanFileName = file.name.replace(/[^a-zA-Z0-9.-]/g, '_');
-      const fileName = `${Date.now()}_${cleanFileName}`;
+      const publicUrl = await uploadVideoFile(file, {
+        onProgress: setUploadProgress,
+        buildTargets: (fileName) => [
+          { bucket: 'service-videos', path: fileName },
+          { bucket: 'service-videos', path: `service-guides/${fileName}` },
+          { bucket: 'storage', path: `video-tutorials/${fileName}` },
+          { bucket: 'storage', path: fileName },
+        ],
+      });
 
-      let publicUrl = '';
-      let uploadSuccess = false;
-      let lastErrorMsg = '';
-
-      // Try uploading to 'service-videos' bucket first, fallback to 'storage'
-      const uploadTargets = [
-        { bucket: 'service-videos', path: fileName },
-        { bucket: 'service-videos', path: `service-guides/${fileName}` },
-        { bucket: 'storage', path: `video-tutorials/${fileName}` },
-        { bucket: 'storage', path: fileName }
-      ];
-
-      for (const target of uploadTargets) {
-        setUploadProgress(40);
-        const { error: uploadError } = await supabase.storage
-          .from(target.bucket)
-          .upload(target.path, file, {
-            cacheControl: '3600',
-            upsert: false,
-          });
-
-        if (!uploadError) {
-          const { data: urlData } = supabase.storage
-            .from(target.bucket)
-            .getPublicUrl(target.path);
-
-          if (urlData?.publicUrl) {
-            publicUrl = urlData.publicUrl;
-            uploadSuccess = true;
-            break;
-          }
-        } else {
-          lastErrorMsg = uploadError.message;
-          console.warn(`Storage upload attempt failed for ${target.bucket}/${target.path}:`, uploadError);
-        }
-      }
-
-      if (!uploadSuccess) {
-        throw new Error(lastErrorMsg || 'Failed to upload video to storage bucket. Please check Supabase storage settings or paste direct URL.');
-      }
-
-      setUploadProgress(100);
       setFormData(prev => ({ ...prev, video_url: publicUrl }));
       toast.success('Video uploaded successfully!');
     } catch (err) {
