@@ -152,3 +152,74 @@ export function getAdminProcessedMeta(order) {
     processedAt: null,
   };
 }
+
+/**
+ * Pure helper to apply an optimistic admin_processed state change across a list of orders
+ * without reloading the whole table, also computing exact summary count deltas.
+ */
+export function applyOptimisticAdminProcessed(
+  orders = [],
+  {
+    orderIds = [],
+    processed = true,
+    adminName = 'You',
+    processedAt = new Date().toISOString(),
+    adminProcessedFilter = 'all',
+  } = {}
+) {
+  const idSet = new Set((Array.isArray(orderIds) ? orderIds : [orderIds]).map((id) => String(id)));
+  const nextProcessed = Boolean(processed);
+
+  let processedDelta = 0;
+  let needsDelta = 0;
+  let visibleRemovedCount = 0;
+
+  const updatedList = [];
+  for (const order of orders) {
+    if (!idSet.has(String(order.id))) {
+      updatedList.push(order);
+      continue;
+    }
+
+    const prevMeta = getAdminProcessedMeta(order);
+    if (prevMeta.isProcessed !== nextProcessed) {
+      processedDelta += nextProcessed ? 1 : -1;
+      if (!prevMeta.isExcluded) {
+        needsDelta += nextProcessed ? -1 : 1;
+      }
+    }
+
+    const updatedOrder = nextProcessed
+      ? {
+          ...order,
+          admin_processed: true,
+          admin_processed_at: processedAt,
+          admin_processed_by_name: adminName || order.admin_processed_by_name || 'Admin',
+        }
+      : {
+          ...order,
+          admin_processed: false,
+          admin_processed_at: null,
+          admin_processed_by: null,
+          admin_processed_by_name: null,
+        };
+
+    const matchesActiveFilter =
+      adminProcessedFilter === 'all' ||
+      (adminProcessedFilter === 'processed' && nextProcessed) ||
+      (adminProcessedFilter === 'unprocessed' && !nextProcessed);
+
+    if (matchesActiveFilter) {
+      updatedList.push(updatedOrder);
+    } else {
+      visibleRemovedCount += 1;
+    }
+  }
+
+  return {
+    orders: updatedList,
+    processedDelta,
+    needsDelta,
+    visibleRemovedCount,
+  };
+}

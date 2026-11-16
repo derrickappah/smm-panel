@@ -3,6 +3,7 @@ import {
   getWatchStatusMeta,
   getAutoCompleteCountdownMeta,
   getAdminProcessedMeta,
+  applyOptimisticAdminProcessed,
 } from './mandatoryVideoOrders';
 
 describe('mandatoryVideoOrders helpers', () => {
@@ -87,5 +88,39 @@ describe('mandatoryVideoOrders helpers', () => {
     const excluded = getAdminProcessedMeta({ status: 'refunded', admin_processed: false });
     expect(excluded.isExcluded).toBe(true);
     expect(excluded.key).toBe('excluded');
+  });
+
+  test('applyOptimisticAdminProcessed updates order in place and computes summary deltas', () => {
+    const initial = [
+      { id: 'ord-1', status: 'completed', admin_processed: false },
+      { id: 'ord-2', status: 'completed', admin_processed: false },
+    ];
+
+    const res = applyOptimisticAdminProcessed(initial, {
+      orderIds: ['ord-1'],
+      processed: true,
+      adminName: 'Derrick',
+      processedAt: '2026-11-16T14:45:00.000Z',
+      adminProcessedFilter: 'all',
+    });
+
+    expect(res.orders).toHaveLength(2);
+    expect(res.orders[0].admin_processed).toBe(true);
+    expect(res.orders[0].admin_processed_by_name).toBe('Derrick');
+    expect(res.orders[1].admin_processed).toBe(false);
+    expect(res.processedDelta).toBe(1);
+    expect(res.needsDelta).toBe(-1);
+    expect(res.visibleRemovedCount).toBe(0);
+
+    const filteredRes = applyOptimisticAdminProcessed(initial, {
+      orderIds: ['ord-1'],
+      processed: true,
+      adminName: 'Derrick',
+      processedAt: '2026-11-16T14:45:00.000Z',
+      adminProcessedFilter: 'unprocessed',
+    });
+    expect(filteredRes.orders).toHaveLength(1);
+    expect(filteredRes.orders[0].id).toBe('ord-2');
+    expect(filteredRes.visibleRemovedCount).toBe(1);
   });
 });

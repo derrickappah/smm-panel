@@ -11,6 +11,7 @@ import {
   getWatchStatusMeta,
   getAutoCompleteCountdownMeta,
   getAdminProcessedMeta,
+  applyOptimisticAdminProcessed,
 } from '@/lib/mandatoryVideoOrders';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
@@ -216,7 +217,6 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
 
   const [loading, setLoading] = useState(true);
   const [syncingDue, setSyncingDue] = useState(false);
-  const [bulkUpdating, setBulkUpdating] = useState(false);
   const [page, setPage] = useState(0);
 
   const [statusFilter, setStatusFilter] = useState('all');
@@ -421,13 +421,64 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
       if (ids.length === 0) return;
 
       const isSingle = ids.length === 1;
-      if (isSingle) setUpdatingOrderId(ids[0]);
-      else setBulkUpdating(true);
+      const targetProcessed = Boolean(nextProcessed);
+      const idSet = new Set(ids);
+
+      // Snapshot previous state for atomic rollback on failure
+      const previousOrders = orders;
+      const previousTotalCount = totalCount;
+
+      const optimistic = applyOptimisticAdminProcessed(orders, {
+        orderIds: ids,
+        processed: targetProcessed,
+        adminName: 'You',
+        processedAt: new Date().toISOString(),
+        adminProcessedFilter,
+      });
+
+      setOrders(optimistic.orders);
+      setSummary((prev) => ({
+        ...prev,
+        adminProcessedCount: Math.max(0, (prev.adminProcessedCount ?? 0) + optimistic.processedDelta),
+        needsProcessingCount: Math.max(0, (prev.needsProcessingCount ?? 0) + optimistic.needsDelta),
+      }));
+      if (optimistic.visibleRemovedCount > 0) {
+        setTotalCount((prev) => Math.max(0, prev - optimistic.visibleRemovedCount));
+      }
+      if (!isSingle) {
+        setSelectedOrderIds(new Set());
+      } else {
+        setSelectedOrderIds((prev) => {
+          if (!prev.has(ids[0]) || optimistic.visibleRemovedCount === 0) return prev;
+          const next = new Set(prev);
+          next.delete(ids[0]);
+          return next;
+        });
+      }
+
+      const rollbackOptimistic = () => {
+        const previousById = new Map(previousOrders.map((o) => [String(o.id), o]));
+        setOrders((current) => {
+          // Restore any removed rows or revert modified rows cleanly without clobbering unrelated concurrent edits
+          if (optimistic.visibleRemovedCount > 0) {
+            return previousOrders;
+          }
+          return current.map((o) => (idSet.has(String(o.id)) ? previousById.get(String(o.id)) || o : o));
+        });
+        setSummary((prev) => ({
+          ...prev,
+          adminProcessedCount: Math.max(0, (prev.adminProcessedCount ?? 0) - optimistic.processedDelta),
+          needsProcessingCount: Math.max(0, (prev.needsProcessingCount ?? 0) - optimistic.needsDelta),
+        }));
+        if (optimistic.visibleRemovedCount > 0) {
+          setTotalCount(previousTotalCount);
+        }
+      };
 
       try {
         const { data: { session } } = await supabase.auth.getSession();
         const token = session?.access_token;
-        let handled = false;
+        let updatedRows = null;
 
         if (token) {
           try {
@@ -440,12 +491,13 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
               body: JSON.stringify({
                 action: 'set_admin_processed',
                 orderIds: ids,
-                processed: Boolean(nextProcessed),
+                processed: targetProcessed,
               }),
             });
 
             const json = await res.json().catch(() => ({}));
             if (res.status === 409 || json?.migrationRequired) {
+              rollbackOptimistic();
               setSummary((prev) => ({ ...prev, adminProcessedSchemaReady: false }));
               toast.error(
                 json?.error ||
@@ -455,29 +507,22 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
             }
 
             if (res.ok && json?.success) {
-              const updatedById = new Map(
-                (json.updatedOrders || []).map((row) => [String(row.id), row])
-              );
-              setOrders((prev) =>
-                prev.map((o) => {
-                  const updated = updatedById.get(String(o.id));
-                  return updated ? { ...o, ...updated } : o;
-                })
-              );
-              handled = true;
+              updatedRows = json.updatedOrders || [];
             }
           } catch (apiErr) {
             console.warn('[AdminMandatoryVideoOrders] API processed update failed, trying direct Supabase:', apiErr);
           }
         }
 
-        if (!handled) {
-          const payload = nextProcessed
+        if (!updatedRows) {
+          const adminName =
+            session?.user?.user_metadata?.name || session?.user?.email || 'Admin';
+          const payload = targetProcessed
             ? {
                 admin_processed: true,
                 admin_processed_at: new Date().toISOString(),
                 admin_processed_by: session?.user?.id || null,
-                admin_processed_by_name: session?.user?.email || 'Admin',
+                admin_processed_by_name: adminName,
               }
             : {
                 admin_processed: false,
@@ -486,7 +531,7 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                 admin_processed_by_name: null,
               };
 
-          const { data: updatedRows, error: directErr } = await supabase
+          const { data: directData, error: directErr } = await supabase
             .from('orders')
             .update(payload)
             .in('id', ids)
@@ -494,6 +539,7 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
 
           if (directErr) {
             if (String(directErr.message || '').toLowerCase().includes('admin_processed')) {
+              rollbackOptimistic();
               setSummary((prev) => ({ ...prev, adminProcessedSchemaReady: false }));
               toast.error(
                 'Database migration required: run supabase/migrations/20261117_admin_processed_orders.sql in Supabase SQL Editor.'
@@ -502,8 +548,12 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
             }
             throw directErr;
           }
+          updatedRows = directData || [];
+        }
 
-          const updatedById = new Map((updatedRows || []).map((r) => [String(r.id), r]));
+        // Silently reconcile authoritative server fields without reloading the table
+        if (updatedRows.length > 0) {
+          const updatedById = new Map(updatedRows.map((row) => [String(row.id), row]));
           setOrders((prev) =>
             prev.map((o) => {
               const updated = updatedById.get(String(o.id));
@@ -512,29 +562,21 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
           );
         }
 
-        if (!isSingle) {
-          setSelectedOrderIds(new Set());
-        }
-
         toast.success(
           ids.length === 1
-            ? nextProcessed
+            ? targetProcessed
               ? `Order #${ids[0].slice(0, 8)} marked as processed`
               : `Order #${ids[0].slice(0, 8)} marked as unprocessed`
-            : nextProcessed
+            : targetProcessed
               ? `${ids.length} orders marked as processed`
               : `${ids.length} orders marked as unprocessed`
         );
-
-        fetchOrders();
       } catch (err) {
+        rollbackOptimistic();
         toast.error(err?.message || 'Failed to update processed status');
-      } finally {
-        if (isSingle) setUpdatingOrderId(null);
-        else setBulkUpdating(false);
       }
     },
-    [fetchOrders]
+    [orders, totalCount, adminProcessedFilter]
   );
 
   const toggleSelectOrder = useCallback((orderId, checked) => {
@@ -928,7 +970,6 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
               <div className="flex flex-wrap items-center gap-2">
                 <Button
                   size="sm"
-                  disabled={bulkUpdating}
                   onClick={() => handleToggleAdminProcessed(Array.from(selectedOrderIds), true)}
                   className="h-8 text-xs bg-emerald-600 hover:bg-emerald-700 text-white gap-1.5"
                 >
@@ -938,7 +979,6 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                 <Button
                   size="sm"
                   variant="outline"
-                  disabled={bulkUpdating}
                   onClick={() => handleToggleAdminProcessed(Array.from(selectedOrderIds), false)}
                   className="h-8 text-xs gap-1.5"
                 >
@@ -948,7 +988,6 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                 <Button
                   size="sm"
                   variant="ghost"
-                  disabled={bulkUpdating}
                   onClick={() => setSelectedOrderIds(new Set())}
                   className="h-8 text-xs text-gray-600"
                 >
@@ -1216,7 +1255,7 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                               <Button
                                 size="sm"
                                 variant={processedMeta.isProcessed ? 'outline' : 'default'}
-                                disabled={isUpdating || bulkUpdating}
+                                disabled={isUpdating}
                                 onClick={() =>
                                   handleToggleAdminProcessed(order.id, !processedMeta.isProcessed)
                                 }
@@ -1469,7 +1508,7 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                         <Button
                           size="sm"
                           variant={processedMeta.isProcessed ? 'outline' : 'default'}
-                          disabled={isUpdating || bulkUpdating}
+                          disabled={isUpdating}
                           onClick={() =>
                             handleToggleAdminProcessed(order.id, !processedMeta.isProcessed)
                           }
