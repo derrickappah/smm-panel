@@ -1,6 +1,7 @@
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { KNOWN_ENV_VARIABLES, getConfig, setConfig, deleteConfig, invalidateConfigCache } from '../utils/config.js';
+import { deleteCached } from '../utils/redisClient.js';
 import { logActivity } from '../utils/activityLogger.js';
 
 /**
@@ -264,6 +265,20 @@ export default async function handler(req, res) {
       return res.status(200).json({
         success: true,
         message: `Database override for '${key}' removed. Reverted to default/environment.`
+      });
+    }
+
+    // 5b. ACTION: INVALIDATE CONFIG & PAYMENT CACHE
+    if (action === 'invalidate_cache') {
+      await Promise.all([
+        invalidateConfigCache(),
+        deleteCached('smm:config:bachs_v1').catch(() => {}),
+        deleteCached('smm:config:expresspay_v1').catch(() => {})
+      ]);
+
+      return res.status(200).json({
+        success: true,
+        message: 'Configuration cache invalidated successfully.'
       });
     }
 

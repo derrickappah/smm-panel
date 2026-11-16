@@ -1,6 +1,6 @@
 import { verifyAuth, getServiceRoleClient } from '../../utils/auth.js';
 import { logUserAction } from '../../utils/activityLogger.js';
-import { getConfig } from '../../utils/config.js';
+import { getConfig, invalidateConfigCache } from '../../utils/config.js';
 
 import crypto from 'crypto';
 
@@ -60,13 +60,31 @@ export default async function handler(req, res) {
         const supabase = getServiceRoleClient();
 
         // Check if Hubtel is enabled in cached app_settings (verifyAuth already checked banned_users)
-        const [hubtelEnabled, hubtelMinDeposit] = await Promise.all([
+        let [hubtelEnabled, hubtelMinDeposit] = await Promise.all([
             getConfig('payment_method_hubtel_enabled'),
             getConfig('payment_method_hubtel_min_deposit')
         ]);
 
+        // If cached setting indicates disabled, double-check Supabase directly so recently
+        // enabled methods in Admin Settings take effect immediately without cache lag
         if (hubtelEnabled === 'false') {
-            return res.status(400).json({ error: "Payment method 'hubtel' is currently disabled. Please choose another payment method." });
+            const { data: directSettings } = await supabase
+                .from('app_settings')
+                .select('key, value')
+                .in('key', ['payment_method_hubtel_enabled', 'payment_method_hubtel_min_deposit']);
+
+            const directMap = new Map((directSettings || []).map(row => [row.key, row.value]));
+            const directEnabled = directMap.get('payment_method_hubtel_enabled');
+
+            if (directEnabled === 'true') {
+                hubtelEnabled = 'true';
+                if (directMap.has('payment_method_hubtel_min_deposit')) {
+                    hubtelMinDeposit = directMap.get('payment_method_hubtel_min_deposit');
+                }
+                await invalidateConfigCache();
+            } else {
+                return res.status(400).json({ error: "Payment method 'hubtel' is currently disabled. Please choose another payment method." });
+            }
         }
 
         const minDeposit = parseFloat(hubtelMinDeposit) || 1;

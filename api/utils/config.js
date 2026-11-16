@@ -187,7 +187,7 @@ async function refreshAllSettingsCache() {
 export function invalidateConfigCache() {
   cacheMap.clear();
   lastFullFetchTime = 0;
-  deleteCached('smm:system:full_config').catch(() => {});
+  return deleteCached('smm:system:full_config').catch(() => {});
 }
 
 /**
@@ -295,11 +295,12 @@ export async function setConfig(key, value, description = '') {
 
   if (error) throw error;
 
-  // Update in-memory cache immediately
+  // Update in-memory cache immediately and clear shared Redis cache
   cacheMap.set(key.trim(), {
     value: stringVal.trim(),
     description: description.trim()
   });
+  await deleteCached('smm:system:full_config').catch(() => {});
 
   return true;
 }
@@ -319,5 +320,6 @@ export async function deleteConfig(key) {
   if (error) throw error;
 
   cacheMap.delete(key.trim());
+  await deleteCached('smm:system:full_config').catch(() => {});
   return true;
 }

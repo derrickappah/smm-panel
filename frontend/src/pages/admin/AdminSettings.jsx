@@ -192,6 +192,23 @@ const AdminSettings = memo(() => {
   });
   const [savingGlobalVideo, setSavingGlobalVideo] = useState(false);
 
+  const invalidateBackendConfigCache = useCallback(async () => {
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return;
+      await fetch('/api/admin/env-settings', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({ action: 'invalidate_cache' })
+      });
+    } catch {
+      // Best-effort cache invalidation
+    }
+  }, []);
+
   const fetchGlobalPostOrderVideoSettings = useCallback(async () => {
     try {
       const { data, error } = await supabase
@@ -302,6 +319,7 @@ const AdminSettings = memo(() => {
         if (error) throw error;
       }
 
+      await invalidateBackendConfigCache();
       toast.success('Bachs configuration saved successfully!');
     } catch (err) {
       console.error('Failed to save Bachs settings:', err);
@@ -346,6 +364,7 @@ const AdminSettings = memo(() => {
         if (error) throw error;
       }
 
+      await invalidateBackendConfigCache();
       toast.success('expressPay configuration saved successfully!');
     } catch (err) {
       console.error('Failed to save expressPay settings:', err);
@@ -680,6 +699,8 @@ const AdminSettings = memo(() => {
       queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
 
+      await invalidateBackendConfigCache();
+
       // Broadcast update across tabs and realtime clients
       try {
         if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
@@ -803,6 +824,8 @@ const AdminSettings = memo(() => {
       }));
       queryClient.invalidateQueries({ queryKey: ['admin', 'payment-settings'] });
       queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
+
+      await invalidateBackendConfigCache();
 
       // Log settings change
       try {
@@ -1061,6 +1084,8 @@ const AdminSettings = memo(() => {
       queryClient.invalidateQueries({ queryKey: ['admin', 'payment-settings'] });
       queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
 
+      await invalidateBackendConfigCache();
+
       // Log settings change
       try {
         await logUserActivity({
@@ -1108,6 +1133,8 @@ const AdminSettings = memo(() => {
       setRequireOtp(enabled);
       queryClient.invalidateQueries({ queryKey: ['admin', 'payment-settings'] });
       queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
+
+      await invalidateBackendConfigCache();
 
       // Log settings change
       try {
