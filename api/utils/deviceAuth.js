@@ -33,24 +33,50 @@ function getDeviceSecret() {
 }
 
 /**
- * Generate a cryptographically secure random device identifier (256-bit entropy)
- * @returns {string} 64-character hex string
+ * Compute short HMAC signature for a raw device ID so clients cannot forge arbitrary IDs.
+ * @param {string} rawId
+ * @returns {string}
  */
-export function generateDeviceId() {
-  return crypto.randomBytes(32).toString('hex');
+function signRawDeviceId(rawId) {
+  const secret = getDeviceSecret();
+  return crypto.createHmac('sha256', secret).update(`devsig:${rawId}`).digest('hex').slice(0, 32);
 }
 
 /**
- * Validate incoming device ID format and size
- * Rejects malformed, oversized, or invalid tokens before database operations
+ * Generate a cryptographically secure, HMAC-signed device identifier
+ * Format: "<64-char-hex-id>.<32-char-hex-hmac>"
+ * @returns {string}
+ */
+export function generateDeviceId() {
+  const rawId = crypto.randomBytes(32).toString('hex');
+  const sig = signRawDeviceId(rawId);
+  return `${rawId}.${sig}`;
+}
+
+/**
+ * Validate incoming device ID format and HMAC signature.
+ * Rejects malformed, oversized, or client-forged tokens before database operations.
  * @param {string} deviceId
  * @returns {boolean}
  */
 export function isValidDeviceId(deviceId) {
   if (!deviceId || typeof deviceId !== 'string') return false;
   const trimmed = deviceId.trim();
-  // Valid format: 32 to 128 characters, alphanumeric/hex/dashes
-  return /^[a-zA-Z0-9_-]{32,128}$/.test(trimmed);
+  const parts = trimmed.split('.');
+  if (parts.length !== 2) return false;
+  const [rawId, providedSig] = parts;
+  if (!/^[a-f0-9]{64}$/i.test(rawId) || !/^[a-f0-9]{32}$/i.test(providedSig)) {
+    return false;
+  }
+  const expectedSig = signRawDeviceId(rawId);
+  try {
+    return crypto.timingSafeEqual(
+      Buffer.from(providedSig, 'utf8'),
+      Buffer.from(expectedSig, 'utf8')
+    );
+  } catch {
+    return false;
+  }
 }
 
 /**

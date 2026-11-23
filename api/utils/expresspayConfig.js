@@ -1,9 +1,9 @@
 import { getServiceRoleClient } from './auth.js';
 import { getCached, setCached } from './redisClient.js';
 
-const FALLBACK_MERCHANT_ID = process.env.EXPRESSPAY_MERCHANT_ID || '513907792936';
-const FALLBACK_API_KEY = process.env.EXPRESSPAY_API_KEY || 'JsFpZgcWt50KtHr5rXfvY-1jNHXNF9xp8t9sGVLgXT-YlYUb6hjS6Ogv4lccgiT-7luN8ciOkJrhud7I5gn';
-const FALLBACK_MODE = (process.env.EXPRESSPAY_MODE || 'live').toLowerCase().trim();
+const FALLBACK_MERCHANT_ID = process.env.EXPRESSPAY_MERCHANT_ID || '';
+const FALLBACK_API_KEY = process.env.EXPRESSPAY_API_KEY || '';
+const FALLBACK_MODE = (process.env.EXPRESSPAY_MODE || 'sandbox').toLowerCase().trim();
 const EXPRESSPAY_CONFIG_CACHE_KEY = 'smm:config:expresspay_v1';
 const EXPRESSPAY_CONFIG_TTL_SECONDS = 300; // 5 minutes
 

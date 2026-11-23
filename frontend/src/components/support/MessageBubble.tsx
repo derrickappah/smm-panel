@@ -29,15 +29,33 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
     }
   };
 
+  const getSafeAttachmentUrl = (rawUrl?: string | null): string | null => {
+    if (!rawUrl || typeof rawUrl !== 'string') return null;
+    try {
+      const parsed = new URL(rawUrl.trim());
+      if (parsed.protocol === 'https:') {
+        return parsed.toString();
+      }
+      return null;
+    } catch {
+      return null;
+    }
+  };
+
   const handleImageClick = (url: string) => {
-    window.open(url, '_blank');
+    const safeUrl = getSafeAttachmentUrl(url);
+    if (!safeUrl) return;
+    window.open(safeUrl, '_blank', 'noopener,noreferrer');
   };
 
   const handleFileDownload = (url: string, filename?: string) => {
+    const safeUrl = getSafeAttachmentUrl(url);
+    if (!safeUrl) return;
     const link = document.createElement('a');
-    link.href = url;
+    link.href = safeUrl;
     link.download = filename || 'attachment';
     link.target = '_blank';
+    link.rel = 'noopener noreferrer';
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
@@ -119,22 +137,22 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
           .then(({ data, error }) => {
             if (error) {
               console.error('Error creating signed URL:', error);
-              // Fallback to original URL
-              setImageUrl(message.attachment_url);
+              // Fallback to original URL only if safe https URL
+              setImageUrl(getSafeAttachmentUrl(message.attachment_url));
             } else {
-              setImageUrl(data.signedUrl);
+              setImageUrl(getSafeAttachmentUrl(data.signedUrl));
             }
             setImageLoading(false);
           })
           .catch((error) => {
             console.error('Error creating signed URL:', error);
-            // Fallback to original URL
-            setImageUrl(message.attachment_url);
+            // Fallback to original URL only if safe https URL
+            setImageUrl(getSafeAttachmentUrl(message.attachment_url));
             setImageLoading(false);
           });
       } else {
-        // If we can't extract path, use original URL
-        setImageUrl(message.attachment_url);
+        // If we can't extract path, use original URL only if safe https URL
+        setImageUrl(getSafeAttachmentUrl(message.attachment_url));
         setImageLoading(false);
       }
     } else {

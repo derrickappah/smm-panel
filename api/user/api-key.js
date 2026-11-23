@@ -19,6 +19,8 @@ function generateNewApiKey() {
 
 export default async function handler(req, res) {
     setCorsHeaders(req, res);
+    res.setHeader('Cache-Control', 'private, no-store, no-cache, must-revalidate, max-age=0');
+    res.setHeader('Vary', 'Authorization');
 
     if (req.method === 'OPTIONS') {
         return res.status(200).end();

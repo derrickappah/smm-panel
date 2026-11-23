@@ -108,7 +108,20 @@
       ]
     },
     {
-      "source": "/(.*)\\.(jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov)",
+      "source": "/api/(.*)",
+      "headers": [
+        {
+          "key": "Cache-Control",
+          "value": "private, no-store, no-cache, must-revalidate, max-age=0"
+        },
+        {
+          "key": "Vary",
+          "value": "Authorization"
+        }
+      ]
+    },
+    {
+      "source": "/((?!api/).*)\\.(jpg|jpeg|gif|png|webp|svg|woff|woff2|ttf|otf|css|js|mp4|webm|mov)",
       "headers": [
         {
           "key": "Cache-Control",

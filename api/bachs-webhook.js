@@ -64,12 +64,12 @@ function verifyBachsSignature(rawBody, reqHeaders, webhookSecret) {
     return false;
   }
 
-  // Prevent replay attacks (allow 5-minute clock drift)
+  // Prevent replay attacks (strict 5-minute clock drift tolerance)
   const tsNum = parseInt(timestamp, 10);
   const now = Math.floor(Date.now() / 1000);
   if (isNaN(tsNum) || Math.abs(now - tsNum) > 300) {
-    console.warn('[Bachs Webhook] Timestamp outside 300s tolerance:', { tsNum, now });
-    // Still allow in development/testing if clock drift happens, but log warning
+    console.warn('[Bachs Webhook] Timestamp outside 300s tolerance — rejecting:', { tsNum, now });
+    return false;
   }
 
   const payload = `${timestamp}.${rawBody.toString('utf8')}`;
@@ -191,10 +191,78 @@ export default async function handler(req, res) {
         return res.status(200).json({ received: true, status: 'not_found' });
       }
 
-      // 3. Idempotency Check
+      // 3. Method Scoping & Idempotency Check
+      if (transaction.deposit_method && transaction.deposit_method !== 'bachs') {
+        console.warn('[Bachs Webhook] Deposit method mismatch:', {
+          transactionId: transaction.id,
+          deposit_method: transaction.deposit_method
+        });
+        await logSecurityEvent({
+          action_type: 'BACHS_WEBHOOK_METHOD_MISMATCH',
+          description: `Bachs webhook targeted non-Bachs transaction (${transaction.deposit_method})`,
+          metadata: { transactionId: transaction.id, deposit_method: transaction.deposit_method, chargeId },
+          req
+        });
+        return res.status(200).json({ received: true, status: 'method_mismatch' });
+      }
+
       if (transaction.status === 'approved' || transaction.status === 'completed') {
         console.log('[Bachs Webhook] Transaction already approved:', transaction.id);
         return res.status(200).json({ received: true, status: 'already_approved' });
+      }
+
+      // 3b. Re-verify charge directly against Bachs API before crediting
+      if (!config.secretKey || !chargeId) {
+        console.error('[Bachs Webhook] Missing Bachs secret key or chargeId for provider verification');
+        return res.status(500).json({ error: 'Payment provider verification unavailable' });
+      }
+
+      try {
+        const verifyRes = await fetch(
+          `${config.baseUrl}/v1/payments/${encodeURIComponent(chargeId)}`,
+          {
+            method: 'GET',
+            headers: {
+              Authorization: `Bearer ${config.secretKey}`,
+              Accept: 'application/json'
+            }
+          }
+        );
+
+        if (!verifyRes.ok) {
+          console.error('[Bachs Webhook] Provider verification failed:', { chargeId, status: verifyRes.status });
+          await logSecurityEvent({
+            action_type: 'BACHS_WEBHOOK_PROVIDER_VERIFY_FAILED',
+            description: `Bachs charge ${chargeId} failed provider API verification (HTTP ${verifyRes.status})`,
+            metadata: { transactionId: transaction.id, chargeId, httpStatus: verifyRes.status },
+            req
+          });
+          return res.status(401).json({ error: 'Charge verification failed' });
+        }
+
+        const verifiedCharge = await verifyRes.json();
+        const verifiedData = verifiedCharge?.data || verifiedCharge;
+        const verifiedStatus = String(verifiedData?.status || '').toLowerCase();
+        const verifiedTxId = verifiedData?.meta?.transaction_id || verifiedData?.metadata?.transaction_id;
+
+        if (verifiedStatus !== 'succeeded' && verifiedStatus !== 'completed') {
+          console.warn('[Bachs Webhook] Charge not succeeded on provider:', { chargeId, verifiedStatus });
+          return res.status(200).json({ received: true, status: 'provider_not_succeeded' });
+        }
+
+        if (verifiedTxId && verifiedTxId !== transaction.id) {
+          console.error('[Bachs Webhook] Verified charge transaction_id mismatch:', { verifiedTxId, txId: transaction.id });
+          await logSecurityEvent({
+            action_type: 'BACHS_WEBHOOK_TX_MISMATCH',
+            description: 'Verified Bachs charge metadata.transaction_id does not match target transaction',
+            metadata: { transactionId: transaction.id, verifiedTxId, chargeId },
+            req
+          });
+          return res.status(401).json({ error: 'Transaction verification mismatch' });
+        }
+      } catch (verifyErr) {
+        console.error('[Bachs Webhook] Error contacting Bachs API for verification:', verifyErr);
+        return res.status(502).json({ error: 'Failed to verify payment with provider' });
       }
 
       // 4. Redis Concurrency Lock (25s)
@@ -261,7 +329,9 @@ export default async function handler(req, res) {
         let query = supabase.from('transactions').update({
           status: 'failed',
           bachs_status: eventType
-        });
+        })
+        .eq('deposit_method', 'bachs')
+        .eq('status', 'pending');
 
         if (transactionId) {
           query = query.eq('id', transactionId);

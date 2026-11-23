@@ -1,5 +1,39 @@
-import { verifyAuth } from './utils/auth.js';
+import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
 import { setCorsHeaders } from './utils/corsHeaders.js';
+
+const ALLOWED_REDIRECT_HOSTS = new Set([
+  'www.boostupgh.com',
+  'boostupgh.com',
+  'localhost'
+]);
+
+const ALLOWED_CALLBACK_HOSTS = new Set([
+  'www.boostupgh.com',
+  'boostupgh.com',
+  'spihsvdchouynfbsotwq.supabase.co'
+]);
+
+function validateTrustedUrl(rawUrl, allowedHosts, defaultUrl) {
+  if (!rawUrl || typeof rawUrl !== 'string' || !rawUrl.trim()) {
+    return { valid: true, url: defaultUrl };
+  }
+  let normalized = rawUrl.trim();
+  if (!normalized.startsWith('http://') && !normalized.startsWith('https://')) {
+    normalized = `https://${normalized}`;
+  }
+  try {
+    const parsed = new URL(normalized);
+    if (parsed.protocol !== 'https:' && parsed.hostname !== 'localhost') {
+      return { valid: false, url: null };
+    }
+    if (!allowedHosts.has(parsed.hostname.toLowerCase())) {
+      return { valid: false, url: null };
+    }
+    return { valid: true, url: parsed.toString() };
+  } catch {
+    return { valid: false, url: null };
+  }
+}
 
 
 export default async function handler(req, res) {
@@ -32,21 +66,52 @@ export default async function handler(req, res) {
 
 
     const {
-      amount,
-      currency = 'GHS',
       email,
       externalref,
       callback,
       redirect,
       reusable = '0',
-      accountnumber,
       metadata = {}
     } = req.body;
 
     // Validate required fields
-    if (!amount || !externalref) {
+    if (!externalref || typeof externalref !== 'string') {
       return res.status(400).json({
-        error: 'Missing required fields: amount and externalref are required'
+        error: 'Missing required field: externalref is required'
+      });
+    }
+
+    // Bind checkout strictly to the authenticated user's pending deposit row
+    const supabase = getServiceRoleClient();
+    const { data: transaction, error: txError } = await supabase
+      .from('transactions')
+      .select('id, user_id, amount, status, deposit_method, reference')
+      .eq('reference', externalref.trim())
+      .eq('user_id', user.id)
+      .maybeSingle();
+
+    if (txError || !transaction) {
+      return res.status(404).json({
+        error: 'Pending deposit transaction not found for this account'
+      });
+    }
+
+    if (transaction.status !== 'pending') {
+      return res.status(400).json({
+        error: `Deposit transaction is not pending (current status: ${transaction.status})`
+      });
+    }
+
+    if (transaction.deposit_method && transaction.deposit_method !== 'moolre_web') {
+      return res.status(400).json({
+        error: 'Deposit transaction is not configured for Moolre Web'
+      });
+    }
+
+    const authoritativeAmount = Number(transaction.amount);
+    if (!Number.isFinite(authoritativeAmount) || authoritativeAmount <= 0) {
+      return res.status(400).json({
+        error: 'Invalid deposit amount on transaction record'
       });
     }
 
@@ -59,10 +124,10 @@ export default async function handler(req, res) {
           ? String(user.email).trim()
           : `user-${String(user?.id || 'customer').slice(0, 8)}@boostupgh.com`);
 
-    // Get Moolre credentials from environment variables
+    // Get Moolre credentials from environment variables (never allow client override of accountnumber)
     const moolreApiUser = process.env.MOOLRE_API_USER;
     const moolreApiPubkey = process.env.MOOLRE_API_PUBKEY;
-    const moolreAccountNumber = accountnumber || process.env.MOOLRE_ACCOUNT_NUMBER;
+    const moolreAccountNumber = process.env.MOOLRE_ACCOUNT_NUMBER;
 
     if (!moolreApiUser || !moolreApiPubkey || !moolreAccountNumber) {
       console.error('Moolre credentials are not configured');
@@ -71,31 +136,40 @@ export default async function handler(req, res) {
       });
     }
 
-    // Prepare the request to Moolre embed/link API
-    // Ensure redirect URL is properly formatted (absolute URL)
-    let redirectUrl = redirect || '';
-    if (redirectUrl && !redirectUrl.startsWith('http://') && !redirectUrl.startsWith('https://')) {
-      // If relative URL, make it absolute (this shouldn't happen but handle it)
-      redirectUrl = `https://${redirectUrl}`;
+    // Validate redirect and callback URLs against trusted hosts
+    const redirectCheck = validateTrustedUrl(
+      redirect,
+      ALLOWED_REDIRECT_HOSTS,
+      'https://www.boostupgh.com/dashboard'
+    );
+    if (!redirectCheck.valid) {
+      return res.status(400).json({ error: 'Invalid redirect URL host' });
     }
 
-    // Ensure callback URL is properly formatted
-    let callbackUrl = callback || '';
-    if (callbackUrl && !callbackUrl.startsWith('http://') && !callbackUrl.startsWith('https://')) {
-      callbackUrl = `https://${callbackUrl}`;
+    const callbackCheck = validateTrustedUrl(
+      callback,
+      ALLOWED_CALLBACK_HOSTS,
+      'https://www.boostupgh.com/api/moolre-web-callback'
+    );
+    if (!callbackCheck.valid) {
+      return res.status(400).json({ error: 'Invalid callback URL host' });
     }
 
     const moolreRequest = {
       type: 1,
-      amount: amount.toString(),
+      amount: authoritativeAmount.toString(),
       email: safeEmail,
-      externalref: externalref,
-      callback: callbackUrl,
-      redirect: redirectUrl,
-      reusable: reusable,
-      currency: currency,
+      externalref: transaction.reference,
+      callback: callbackCheck.url,
+      redirect: redirectCheck.url,
+      reusable: reusable === '1' ? '1' : '0',
+      currency: 'GHS',
       accountnumber: moolreAccountNumber,
-      metadata: metadata
+      metadata: {
+        ...(metadata && typeof metadata === 'object' ? metadata : {}),
+        transaction_id: transaction.id,
+        user_id: user.id
+      }
     };
 
     console.log('Sending request to Moolre API:', {

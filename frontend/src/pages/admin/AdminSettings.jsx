@@ -173,14 +173,14 @@ const AdminSettings = memo(() => {
   const [savingMoolreConfig, setSavingMoolreConfig] = useState(false);
 
   // expressPay Ghana State
-  const [expresspayMerchantId, setExpresspayMerchantId] = useState('513907792936');
-  const [expresspayApiKey, setExpresspayApiKey] = useState('JsFpZgcWt50KtHr5rXfvY-1jNHXNF9xp8t9sGVLgXT-YlYUb6hjS6Ogv4lccgiT-7luN8ciOkJrhud7I5gn');
+  const [expresspayMerchantId, setExpresspayMerchantId] = useState('');
+  const [expresspayApiKey, setExpresspayApiKey] = useState('');
   const [expresspayMode, setExpresspayMode] = useState('live');
   const [savingExpresspayConfig, setSavingExpresspayConfig] = useState(false);
 
   // Bachs Gateway State
-  const [bachsSecretKey, setBachsSecretKey] = useState('sk_live_8955eece_mZYQVJcXXVDY44FMrw1FD4I7N3oSO3YwkazheZy4Dso');
-  const [bachsWebhookSecret, setBachsWebhookSecret] = useState('whsec_a17bca8edf93c8434b28979069d14a1d0cd442dbeb22b1753aacdb6957202cc3');
+  const [bachsSecretKey, setBachsSecretKey] = useState('');
+  const [bachsWebhookSecret, setBachsWebhookSecret] = useState('');
   const [bachsMode, setBachsMode] = useState('live');
   const [savingBachsConfig, setSavingBachsConfig] = useState(false);
 
