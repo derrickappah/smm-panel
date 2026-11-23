@@ -85,8 +85,8 @@ export default async function handler(req, res) {
     const supabase = getServiceRoleClient();
     const { data: transaction, error: txError } = await supabase
       .from('transactions')
-      .select('id, user_id, amount, status, deposit_method, reference')
-      .eq('reference', externalref.trim())
+      .select('id, user_id, amount, status, deposit_method, moolre_reference')
+      .eq('moolre_reference', externalref.trim())
       .eq('user_id', user.id)
       .maybeSingle();
 
@@ -159,7 +159,7 @@ export default async function handler(req, res) {
       type: 1,
       amount: authoritativeAmount.toString(),
       email: safeEmail,
-      externalref: transaction.reference,
+      externalref: transaction.moolre_reference,
       callback: callbackCheck.url,
       redirect: redirectCheck.url,
       reusable: reusable === '1' ? '1' : '0',
