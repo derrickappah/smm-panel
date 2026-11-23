@@ -3,6 +3,7 @@ import { supabase } from '@/lib/supabase';
 import { getCurrentUser } from '@/lib/currentUser';
 import { checkOrdersStatusBatch } from '@/lib/orderStatusCheck';
 import { getNextAutoCompleteDelayMs } from '@/lib/autoCompleteConfig';
+import { formatOrderQuantityDisplay, hasVariableQuantityRange } from '@/lib/packageQuantityRange';
 import { cancelOrders, getCancelResult } from '@/lib/orderCancel';
 import Navbar from '@/components/Navbar';
 import { Button } from '@/components/ui/button';
@@ -84,10 +85,11 @@ const OrderHistory = ({ user, onLogout }) => {
       if (!authUser) return;
 
       const baseHistorySelect = 'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id, component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo, created_at, completed_at, refund_status, total_cost, last_status_check, reconciliation_log, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo), order_refunds(amount, type, remains)';
-      const fetchHistoryOrders = (includeAutoComplete) =>
+      const fullHistorySelect = 'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, quantity_max, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, dynamic_provider, dynamic_order_id, component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo, created_at, completed_at, refund_status, total_cost, last_status_check, reconciliation_log, is_reward, promotion_packages(name, platform, service_type, is_combo, quantity_max), services(id, name, platform, smmgen_service_id, smmcost_service_id, jbsmmpanel_service_id, worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo), order_refunds(amount, type, remains)';
+      const fetchHistoryOrders = (includeExtended) =>
         supabase
           .from('orders')
-          .select(includeAutoComplete ? `${baseHistorySelect}, auto_complete_at` : baseHistorySelect)
+          .select(includeExtended ? `${fullHistorySelect}, auto_complete_at` : baseHistorySelect)
           .eq('user_id', authUser.id)
           .order('created_at', { ascending: false });
 
@@ -101,7 +103,13 @@ const OrderHistory = ({ user, onLogout }) => {
           .order('created_at', { ascending: false })
       ]);
 
-      if (ordersRes.error && (ordersRes.error.code === '42703' || ordersRes.error.code === 'PGRST204' || String(ordersRes.error.message || '').includes('auto_complete_at'))) {
+      if (
+        ordersRes.error &&
+        (ordersRes.error.code === '42703' ||
+          ordersRes.error.code === 'PGRST204' ||
+          String(ordersRes.error.message || '').includes('auto_complete_at') ||
+          String(ordersRes.error.message || '').includes('quantity_max'))
+      ) {
         ordersRes = await fetchHistoryOrders(false);
       }
 
@@ -169,6 +177,7 @@ const OrderHistory = ({ user, onLogout }) => {
           display_order_id: displayId,
           link: order.link,
           quantity: order.quantity,
+          quantity_max: order.quantity_max ?? null,
           total_cost: parseFloat(order.total_cost || 0),
           refund_amount: refundAmount,
           status: order.status,
@@ -719,7 +728,14 @@ const OrderHistory = ({ user, onLogout }) => {
 
                               {/* Quantity */}
                               <div className="text-center flex flex-col items-center gap-1">
-                                <p className="font-semibold text-gray-900 text-sm">+{Number(order.quantity || 0).toLocaleString()}</p>
+                                <p className="font-semibold text-gray-900 text-sm">
+                                  {formatOrderQuantityDisplay(order, { includePlus: true })}
+                                </p>
+                                {hasVariableQuantityRange(order) && (
+                                  <span className="text-[10px] font-medium px-1.5 py-0.5 rounded bg-purple-50 text-purple-700 border border-purple-200">
+                                    Estimated Range
+                                  </span>
+                                )}
                               </div>
 
                               {/* Cost */}

@@ -20,6 +20,7 @@ import { redis, evalRateLimit } from '../utils/redisClient.js';
 import { resolveAndCreatePostOrderVideo } from '../utils/postOrderVideo.js';
 import {
     resolveAutoCompleteAt,
+    resolvePackageQuantityMax,
     updateOrderWithAutoCompleteFallback,
 } from '../utils/autoCompleteOrder.js';
 
@@ -171,6 +172,8 @@ export default async function handler(req, res) {
         let serviceUrlType = null;
         let serviceItemName = 'SMM Service';
         let serviceRecord = null;
+        let effectiveQuantity = quantity;
+        let orderQuantityMax = null;
 
         if (service_id) {
             const { data: service, error: sErr } = await supabase
@@ -278,6 +281,8 @@ export default async function handler(req, res) {
 
             serviceRecord = pkg;
             serviceItemName = pkg.name || 'SMM Package';
+            effectiveQuantity = parseInt(pkg.quantity, 10) || quantity;
+            orderQuantityMax = resolvePackageQuantityMax(pkg, effectiveQuantity);
 
             // Calculate authoritative cost for packages server-side
             calculatedTotalCost = Math.round(Number(pkg.price) * 100) / 100;
@@ -342,7 +347,7 @@ export default async function handler(req, res) {
         }
 
         // ── STEP 4: Idempotency Check & Concurrency Mutex ─────────────────────
-        const hashData = `${user.id}-${service_id || package_id}-${cleanedLink}-${quantity}-${Math.floor(Date.now() / 60000)}`;
+        const hashData = `${user.id}-${service_id || package_id}-${cleanedLink}-${effectiveQuantity}-${Math.floor(Date.now() / 60000)}`;
         const idempotencyHash = crypto.createHash('md5').update(hashData).digest('hex');
 
         // Distributed lock to serialize concurrent identical order submissions
@@ -385,7 +390,7 @@ export default async function handler(req, res) {
             p_service_id: service_id || null,
             p_package_id: package_id || null,
             p_link: cleanedLink,
-            p_quantity: parseInt(quantity),
+            p_quantity: parseInt(effectiveQuantity, 10),
             p_total_cost: calculatedTotalCost,
             p_idempotency_key: idempotencyHash,
         });
@@ -432,6 +437,7 @@ export default async function handler(req, res) {
                     comments: pcAction,
                     last_status_check: new Date().toISOString(),
                     ...(autoCompleteAt ? { auto_complete_at: autoCompleteAt } : {}),
+                    ...(orderQuantityMax ? { quantity_max: orderQuantityMax } : {}),
                 }
             );
 
@@ -442,7 +448,7 @@ export default async function handler(req, res) {
                     service_name: serviceItemName,
                     action: pcAction,
                     link: cleanedLink,
-                    quantity: parseInt(quantity, 10),
+                    quantity: parseInt(effectiveQuantity, 10),
                     total_cost: calculatedTotalCost
                 });
                 console.log('[ORDER] TikTok Motion dispatch result:', JSON.stringify(motionDispatchResult));
@@ -487,6 +493,7 @@ export default async function handler(req, res) {
                     comments: comments || null,
                     last_status_check: new Date().toISOString(),
                     ...(autoCompleteAt ? { auto_complete_at: autoCompleteAt } : {}),
+                    ...(orderQuantityMax ? { quantity_max: orderQuantityMax } : {}),
                 }
             );
 
@@ -497,7 +504,7 @@ export default async function handler(req, res) {
                     service_name: serviceItemName,
                     platform: serviceRecord?.platform || 'social',
                     link: cleanedLink,
-                    quantity: parseInt(quantity, 10),
+                    quantity: parseInt(effectiveQuantity, 10),
                     comments: comments || ''
                 });
                 console.log('[ORDER] Telegram broadcast result:', JSON.stringify(broadcastResult));
@@ -544,7 +551,7 @@ export default async function handler(req, res) {
                     const providerResponse = await placeProviderOrder(component.provider, {
                         service: component.service_id,
                         link: cleanedLink,
-                        quantity,
+                        quantity: effectiveQuantity,
                         comments: comments || undefined,
                     });
 
@@ -623,9 +630,11 @@ export default async function handler(req, res) {
             } else if (someSuccess && componentResults.some(r => r.status === 'failed')) {
                 updateData.status = 'partial';
                 if (autoCompleteAt) updateData.auto_complete_at = autoCompleteAt;
+                if (orderQuantityMax) updateData.quantity_max = orderQuantityMax;
             } else {
                 updateData.status = 'processing';
                 if (autoCompleteAt) updateData.auto_complete_at = autoCompleteAt;
+                if (orderQuantityMax) updateData.quantity_max = orderQuantityMax;
             }
 
             await updateOrderWithAutoCompleteFallback(
@@ -804,11 +813,13 @@ export default async function handler(req, res) {
                     last_status_check: noProviderNowIso,
                     last_provider_error: null,
                     auto_complete_at: autoCompleteAt,
+                    ...(orderQuantityMax ? { quantity_max: orderQuantityMax } : {}),
                 }
                 : {
                     status: 'pending',
                     submitted_at: noProviderNowIso,
                     last_provider_error: 'No provider configured for this service',
+                    ...(orderQuantityMax ? { quantity_max: orderQuantityMax } : {}),
                 }
         );
 

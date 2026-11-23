@@ -1,6 +1,7 @@
 import React from 'react';
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog';
 import { ShoppingCart, Calendar, DollarSign, Package, Link as LinkIcon, AlertCircle, Tag } from 'lucide-react';
+import { formatOrderQuantityDisplay, hasVariableQuantityRange } from '@/lib/packageQuantityRange';
 
 const OrderDetailsDialog = ({ order, open, onOpenChange }) => {
   if (!order) return null;
@@ -222,8 +223,10 @@ const OrderDetailsDialog = ({ order, open, onOpenChange }) => {
                   <ShoppingCart className="w-5 h-5 text-indigo-600" />
                   <h4 className="text-sm font-semibold text-gray-700 uppercase tracking-wide">Quantity</h4>
                 </div>
-                <p className="text-2xl font-bold text-gray-900">{order.quantity}</p>
-                <p className="text-xs text-gray-500 mt-1">units</p>
+                <p className="text-2xl font-bold text-gray-900">{formatOrderQuantityDisplay(order)}</p>
+                <p className="text-xs text-gray-500 mt-1">
+                  {hasVariableQuantityRange(order) ? 'estimated range (base min stored)' : 'units'}
+                </p>
               </div>
 
               {/* Total Cost */}

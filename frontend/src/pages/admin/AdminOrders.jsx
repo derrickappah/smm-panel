@@ -13,6 +13,7 @@ import { processManualRefund } from '@/lib/refunds';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
 import { checkOrdersStatusBatch } from '@/lib/orderStatusCheck';
+import { formatOrderQuantityDisplay, hasVariableQuantityRange } from '@/lib/packageQuantityRange';
 
 import AdminComboOrdersView from '@/components/admin/AdminComboOrdersView';
 
@@ -901,8 +902,10 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
           </div>
         </div>
         <div className="col-span-1">
-          <p className="font-semibold text-gray-900 text-base">{order.quantity}</p>
-          <p className="text-xs text-gray-500">units</p>
+          <p className="font-semibold text-gray-900 text-base">{formatOrderQuantityDisplay(order)}</p>
+          <p className="text-xs text-gray-500">
+            {hasVariableQuantityRange(order) ? 'est. range' : 'units'}
+          </p>
         </div>
         <div className="col-span-1.5">
           <p className="text-sm text-gray-700">{new Date(order.created_at).toLocaleDateString()}</p>
@@ -1344,7 +1347,9 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                 </Button>
               )}
             </div>
-            <p className="text-xs text-gray-500">{order.quantity} units</p>
+            <p className="text-xs text-gray-500">
+              {formatOrderQuantityDisplay(order)} {hasVariableQuantityRange(order) ? 'est.' : 'units'}
+            </p>
           </div>
         </div>
         <div className="pt-2 border-t border-gray-200 space-y-2">

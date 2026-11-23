@@ -1,4 +1,4 @@
-import React, { useEffect, useCallback, useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
     Carousel,
@@ -6,31 +6,14 @@ import {
     CarouselItem
 } from "@/components/ui/carousel";
 import { Button } from '@/components/ui/button';
-import { Sparkles, ArrowRight, Tag, Layers, Clock, Zap } from 'lucide-react';
+import { Tag } from 'lucide-react';
 import { cn } from "@/lib/utils";
+import { formatQuantityCompact, hasVariableQuantityRange } from '@/lib/packageQuantityRange';
 
 const PromotionBanner = ({ packages, onPackageSelect, user }) => {
     const navigate = useNavigate();
     const [api, setApi] = useState(null);
     const [currentIndex, setCurrentIndex] = useState(0);
-
-    const formatQuantity = (quantity) => {
-        if (quantity >= 1000000) return `${(quantity / 1000000).toFixed(1)}M`;
-        if (quantity >= 1000) return `${(quantity / 1000).toFixed(1)}K`;
-        return quantity.toString();
-    };
-
-    const getPlatformStyles = (platform) => {
-        const p = platform?.toLowerCase();
-        if (p?.includes('instagram')) return "from-rose-500 via-purple-600 to-indigo-600";
-        if (p?.includes('tiktok')) return "from-black via-gray-800 to-red-600";
-        if (p?.includes('youtube')) return "from-red-600 to-crimson-800";
-        if (p?.includes('twitter') || p?.includes('x')) return "from-sky-400 to-blue-600";
-        if (p?.includes('facebook')) return "from-blue-600 to-blue-800";
-        if (p?.includes('whatsapp')) return "from-green-500 to-emerald-600";
-        if (p?.includes('telegram')) return "from-blue-400 to-indigo-500";
-        return "from-indigo-600 to-purple-600";
-    };
 
     // Track active slide
     useEffect(() => {
@@ -112,9 +95,14 @@ const PromotionBanner = ({ packages, onPackageSelect, user }) => {
                                         {pkg.name}
                                     </h3>
                                     <div className="flex flex-col gap-0.5">
-                                        <div className="flex items-center gap-2">
+                                        <div className="flex items-center gap-2 flex-wrap">
                                             <span className="text-xs font-semibold text-gray-700">Quantity:</span>
-                                            <span className="text-xs font-bold text-gray-600">{formatQuantity(pkg.quantity)}</span>
+                                            <span className="text-xs font-bold text-gray-600">{formatQuantityCompact(pkg)}</span>
+                                            {hasVariableQuantityRange(pkg) && (
+                                                <span className="text-[10px] font-medium px-1.5 py-0.5 bg-purple-50 text-purple-700 rounded border border-purple-200">
+                                                    Est. Range
+                                                </span>
+                                            )}
                                         </div>
                                     </div>
                                 </div>

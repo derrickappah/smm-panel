@@ -21,6 +21,7 @@ export function isMissingVideoSchemaError(error) {
     message.includes('post_order_video') ||
     message.includes('auto_complete') ||
     message.includes('admin_processed') ||
+    message.includes('quantity_max') ||
     message.includes('does not exist') ||
     message.includes('schema cache')
   );
@@ -30,8 +31,11 @@ export function buildOrderSelectFields({
   includeAutoComplete = true,
   includeVideoCatalogMeta = true,
   includeAdminProcessed = false,
+  includeQuantityMax = true,
 } = {}) {
   const autoCol = includeAutoComplete ? ' auto_complete_at,' : '';
+  const quantityMaxCol = includeQuantityMax ? ' quantity_max,' : '';
+  const pkgQuantityMaxCol = includeQuantityMax ? ', quantity_max' : '';
   const processedCols = includeAdminProcessed
     ? ' admin_processed, admin_processed_at, admin_processed_by, admin_processed_by_name,'
     : '';
@@ -43,7 +47,7 @@ export function buildOrderSelectFields({
     : '';
 
   return `
-    id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, total_cost, status,
+    id, api_order_id, user_id, service_id, promotion_package_id, link, quantity,${quantityMaxCol} total_cost, status,
     start_count, remains, runs, interval, api_order_params,
     smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id,
     component_provider_order_ids, combo_id, combo_name, combo_item_name, service_name, is_combo,
@@ -54,7 +58,7 @@ export function buildOrderSelectFields({
       worldofsmm_service_id, g1618_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo${serviceExtra}${serviceAutoExtra}
     ),
     promotion_packages (
-      id, api_service_id, name, platform, service_type, smmgen_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo${serviceExtra}${serviceAutoExtra}
+      id, api_service_id, name, platform, service_type, quantity${pkgQuantityMaxCol}, smmgen_service_id, oldsmm_service_id, apiowner_service_id, tiksta_service_id, smmraja_service_id, smmtake_service_id, quickmedia_service_id, is_combo${serviceExtra}${serviceAutoExtra}
     ),
     profiles (
       name, email, phone_number, role
@@ -281,13 +285,15 @@ async function fetchOrdersWithSchemaFallback(supabase, buildQuery) {
     includeAutoComplete: true,
     includeVideoCatalogMeta: true,
     includeAdminProcessed: true,
+    includeQuantityMax: true,
   });
 
   if (result.error && isMissingVideoSchemaError(result.error)) {
     result = await buildQuery({
       includeAutoComplete: true,
       includeVideoCatalogMeta: true,
-      includeAdminProcessed: false,
+      includeAdminProcessed: !isMissingAdminProcessedError(result.error),
+      includeQuantityMax: false,
     });
   }
 
@@ -296,6 +302,7 @@ async function fetchOrdersWithSchemaFallback(supabase, buildQuery) {
       includeAutoComplete: false,
       includeVideoCatalogMeta: false,
       includeAdminProcessed: false,
+      includeQuantityMax: false,
     });
   }
 
@@ -556,7 +563,7 @@ export async function queryMandatoryVideoOrders({
         const chunk = orderIds.slice(i, i + WATCH_CHUNK_SIZE);
         const { data: chunkOrders, error: chunkError } = await fetchOrdersWithSchemaFallback(
           supabase,
-          ({ includeAutoComplete, includeVideoCatalogMeta, includeAdminProcessed }) =>
+          ({ includeAutoComplete, includeVideoCatalogMeta, includeAdminProcessed, includeQuantityMax }) =>
             supabase
               .from('orders')
               .select(
@@ -564,6 +571,7 @@ export async function queryMandatoryVideoOrders({
                   includeAutoComplete,
                   includeVideoCatalogMeta,
                   includeAdminProcessed,
+                  includeQuantityMax,
                 })
               )
               .in('id', chunk)
@@ -610,7 +618,7 @@ export async function queryMandatoryVideoOrders({
       const chunk = candidateIds.slice(i, i + WATCH_CHUNK_SIZE);
       const { data: chunkOrders, error: chunkError } = await fetchOrdersWithSchemaFallback(
         supabase,
-        async ({ includeAutoComplete, includeVideoCatalogMeta, includeAdminProcessed }) => {
+        async ({ includeAutoComplete, includeVideoCatalogMeta, includeAdminProcessed, includeQuantityMax }) => {
           const base = supabase
             .from('orders')
             .select(
@@ -618,6 +626,7 @@ export async function queryMandatoryVideoOrders({
                 includeAutoComplete,
                 includeVideoCatalogMeta,
                 includeAdminProcessed,
+                includeQuantityMax,
               })
             )
             .in('id', chunk);
@@ -676,7 +685,7 @@ export async function queryMandatoryVideoOrders({
 
   const { data: orders, count: totalCount, error: ordersError } = await fetchOrdersWithSchemaFallback(
     supabase,
-    async ({ includeAutoComplete, includeVideoCatalogMeta, includeAdminProcessed }) => {
+    async ({ includeAutoComplete, includeVideoCatalogMeta, includeAdminProcessed, includeQuantityMax }) => {
       let q = supabase
         .from('orders')
         .select(
@@ -684,6 +693,7 @@ export async function queryMandatoryVideoOrders({
             includeAutoComplete,
             includeVideoCatalogMeta,
             includeAdminProcessed,
+            includeQuantityMax,
           }),
           { count: 'exact' }
         )

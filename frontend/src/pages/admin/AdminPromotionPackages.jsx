@@ -16,6 +16,7 @@ import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Tag, GripVertical, Se
 import { toast } from 'sonner';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
+import { Switch } from '@/components/ui/switch';
 import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
 import AutoCompleteConfigCard from '@/components/admin/AutoCompleteConfigCard';
 import {
@@ -23,6 +24,12 @@ import {
   hasExternalProviderConfigured,
   normalizeAutoCompleteFields,
 } from '@/lib/autoCompleteConfig';
+import {
+  formatQuantityCompact,
+  formatQuantityRangeFull,
+  hasVariableQuantityRange,
+  normalizePackageQuantityFields,
+} from '@/lib/packageQuantityRange';
 import {
   DndContext,
   closestCenter,
@@ -51,6 +58,76 @@ const normalizeComboPackages = (comboPackageIds) => {
     }
     return null;
   }).filter(Boolean);
+};
+
+const PackageQuantityRangeField = ({ formState, setFormState }) => {
+  const isVariable = Boolean(formState.has_variable_quantity);
+  const previewRecord = {
+    quantity: formState.quantity,
+    quantity_max: isVariable ? formState.quantity_max : null,
+  };
+
+  return (
+    <div className="p-3 border border-purple-200 rounded-lg bg-purple-50/40 space-y-3">
+      <div className="flex items-center justify-between gap-2">
+        <div>
+          <Label className="text-sm font-semibold text-purple-950">
+            Variable Result Range
+          </Label>
+          <p className="text-xs text-purple-700">
+            Enable when delivery varies (e.g., 1,000 - 4,000 for fixed price). Base/Min quantity is recorded on placed orders.
+          </p>
+        </div>
+        <Switch
+          checked={isVariable}
+          onCheckedChange={(checked) =>
+            setFormState((prev) => ({
+              ...prev,
+              has_variable_quantity: Boolean(checked),
+              quantity_max: checked ? prev.quantity_max || '' : '',
+            }))
+          }
+          aria-label="Toggle Variable Result Range"
+        />
+      </div>
+
+      <div className={isVariable ? 'grid sm:grid-cols-2 gap-3' : ''}>
+        <div>
+          <Label>{isVariable ? 'Min Quantity (Base)' : 'Quantity (Fixed)'}</Label>
+          <Input
+            type="number"
+            min="1"
+            placeholder="1000"
+            value={formState.quantity}
+            onChange={(e) => setFormState((prev) => ({ ...prev, quantity: e.target.value }))}
+            className="bg-white mt-1"
+            required
+          />
+        </div>
+        {isVariable && (
+          <div>
+            <Label>Max Quantity (Estimated Upper Bound)</Label>
+            <Input
+              type="number"
+              min="2"
+              placeholder="4000"
+              value={formState.quantity_max ?? ''}
+              onChange={(e) => setFormState((prev) => ({ ...prev, quantity_max: e.target.value }))}
+              className="bg-white mt-1"
+              required
+            />
+          </div>
+        )}
+      </div>
+
+      {isVariable && Number(formState.quantity) > 0 && Number(formState.quantity_max) > Number(formState.quantity) && (
+        <p className="text-xs font-medium text-purple-800">
+          Customer preview: <span className="font-semibold">{formatQuantityCompact(previewRecord)}</span> cards •{' '}
+          <span className="font-semibold">{formatQuantityRangeFull(previewRecord, undefined, { estimatedLabel: true })}</span> order view
+        </p>
+      )}
+    </div>
+  );
 };
 
 // Sortable Promotion Package Item Component
@@ -155,7 +232,10 @@ const SortablePromotionPackageItem = memo(({
                     Includes {pkg.combo_package_ids.length} package{pkg.combo_package_ids.length !== 1 ? 's' : ''}
                   </p>
                 )}
-                <p><span className="font-medium">Quantity:</span> {formatQuantity(pkg.quantity)} ({pkg.quantity.toLocaleString()})</p>
+                <p>
+                  <span className="font-medium">Quantity:</span>{' '}
+                  {formatQuantityCompact(pkg)} ({formatQuantityRangeFull(pkg, undefined, { estimatedLabel: true })})
+                </p>
                 <p><span className="font-medium">Price:</span> {pkg.price} GHS</p>
                 {pkg.description && (
                   <div className="flex gap-1">
@@ -296,6 +376,8 @@ const AdminPromotionPackages = memo(() => {
     platform: '',
     service_type: '',
     quantity: '',
+    quantity_max: '',
+    has_variable_quantity: false,
     price: '',
     description: '',
     post_order_video_enabled: false,
@@ -364,13 +446,15 @@ const AdminPromotionPackages = memo(() => {
   const handleCreatePackage = useCallback(async (e) => {
     e.preventDefault();
     try {
+      const quantityFields = normalizePackageQuantityFields(packageForm);
       const autoCompleteFields = normalizeAutoCompleteFields(packageForm);
       await createPackage.mutateAsync({
         name: packageForm.name,
         send_to_telegram: Boolean(packageForm.send_to_telegram),
         platform: packageForm.platform,
         service_type: packageForm.service_type,
-        quantity: parseInt(packageForm.quantity),
+        quantity: quantityFields.quantity,
+        quantity_max: quantityFields.quantity_max,
         price: parseFloat(packageForm.price),
         description: packageForm.description || null,
         post_order_video_enabled: Boolean(packageForm.post_order_video_enabled),
@@ -406,6 +490,8 @@ const AdminPromotionPackages = memo(() => {
         platform: '',
         service_type: '',
         quantity: '',
+        quantity_max: '',
+        has_variable_quantity: false,
         price: '',
         description: '',
         post_order_video_enabled: false,
@@ -433,7 +519,11 @@ const AdminPromotionPackages = memo(() => {
         combo_smmgen_service_ids: []
       });
     } catch (error) {
-      if (error?.message?.includes('Auto-complete time')) {
+      if (
+        error?.message?.includes('Auto-complete time') ||
+        error?.message?.includes('Max quantity') ||
+        error?.message?.includes('Quantity must be')
+      ) {
         toast.error(error.message);
       }
       // Other errors handled by mutation
@@ -647,18 +737,8 @@ const AdminPromotionPackages = memo(() => {
               />
             </div>
           </div>
-          <div className="grid md:grid-cols-3 gap-4">
-            <div>
-              <Label>Quantity (Fixed)</Label>
-              <Input
-                type="number"
-                placeholder="1000000"
-                value={packageForm.quantity}
-                onChange={(e) => setPackageForm({ ...packageForm, quantity: e.target.value })}
-                required
-              />
-              <p className="text-xs text-gray-500 mt-1">Fixed quantity for this package</p>
-            </div>
+          <PackageQuantityRangeField formState={packageForm} setFormState={setPackageForm} />
+          <div className="grid md:grid-cols-2 gap-4">
             <div>
               <Label>Price (GHS)</Label>
               <Input
@@ -1122,6 +1202,8 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
     platform: pkg.platform,
     service_type: pkg.service_type,
     quantity: pkg.quantity,
+    quantity_max: pkg.quantity_max != null ? String(pkg.quantity_max) : '',
+    has_variable_quantity: hasVariableQuantityRange(pkg),
     price: pkg.price,
     description: pkg.description || '',
     post_order_video_enabled: pkg.post_order_video_enabled === true,
@@ -1152,8 +1234,10 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
 
   const handleSubmit = (e) => {
     e.preventDefault();
+    let quantityFields;
     let autoCompleteFields;
     try {
+      quantityFields = normalizePackageQuantityFields(formData);
       autoCompleteFields = normalizeAutoCompleteFields(formData);
     } catch (err) {
       toast.error(err.message);
@@ -1166,7 +1250,8 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
       send_to_pc: Boolean(formData.send_to_pc),
       platform: formData.platform,
       service_type: formData.service_type,
-      quantity: parseInt(formData.quantity),
+      quantity: quantityFields.quantity,
+      quantity_max: quantityFields.quantity_max,
       price: parseFloat(formData.price),
       description: formData.description || null,
       post_order_video_enabled: Boolean(formData.post_order_video_enabled),
@@ -1233,16 +1318,8 @@ const PackageEditForm = ({ pkg, onSave, onCancel, packages = [], dynamicProvider
           />
         </div>
       </div>
-      <div className="grid md:grid-cols-3 gap-4">
-        <div>
-          <Label>Quantity</Label>
-          <Input
-            type="number"
-            value={formData.quantity}
-            onChange={(e) => setFormData({ ...formData, quantity: e.target.value })}
-            required
-          />
-        </div>
+      <PackageQuantityRangeField formState={formData} setFormState={setFormData} />
+      <div className="grid md:grid-cols-2 gap-4">
         <div>
           <Label>Price (GHS)</Label>
           <Input

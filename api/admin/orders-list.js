@@ -133,7 +133,7 @@ export default async function handler(req, res) {
     }
 
     // Helper to build and execute paginated query with status, date, and search filters
-    const executeOrdersQuery = async (includeAutoComplete = true) => {
+    const executeOrdersQuery = async ({ includeAutoComplete = true, includeQuantityMax = true } = {}) => {
       const hasSearch = Boolean(searchTerm && searchTerm.trim());
       const hasStatus = Boolean(statusFilter && statusFilter !== 'all');
       const hasDate = Boolean(dateFilter);
@@ -150,7 +150,11 @@ export default async function handler(req, res) {
       let q = supabase
         .from('orders')
         .select(
-          buildOrderSelectFields({ includeAutoComplete, includeVideoCatalogMeta: false }),
+          buildOrderSelectFields({
+            includeAutoComplete,
+            includeVideoCatalogMeta: false,
+            includeQuantityMax,
+          }),
           { count: countStrategy }
         );
 
@@ -177,13 +181,35 @@ export default async function handler(req, res) {
       return await filtered.order('created_at', { ascending: false }).range(from, to);
     };
 
-    // Execute paginated order query (fallback cleanly if auto_complete_at is not yet migrated)
-    let { data: orders, error: ordersError, count: totalCount } = await executeOrdersQuery(true);
-    if (ordersError && (ordersError.code === '42703' || ordersError.code === 'PGRST204' || String(ordersError.message || '').includes('auto_complete_at'))) {
-      const retry = await executeOrdersQuery(false);
+    // Execute paginated order query (fallback cleanly if newer columns are not yet migrated)
+    let { data: orders, error: ordersError, count: totalCount } = await executeOrdersQuery({
+      includeAutoComplete: true,
+      includeQuantityMax: true,
+    });
+    if (
+      ordersError &&
+      (ordersError.code === '42703' ||
+        ordersError.code === 'PGRST204' ||
+        String(ordersError.message || '').includes('auto_complete_at') ||
+        String(ordersError.message || '').includes('quantity_max'))
+    ) {
+      const retry = await executeOrdersQuery({
+        includeAutoComplete: !String(ordersError.message || '').includes('auto_complete_at'),
+        includeQuantityMax: !String(ordersError.message || '').includes('quantity_max'),
+      });
       orders = retry.data;
       ordersError = retry.error;
       totalCount = retry.count;
+
+      if (ordersError && (ordersError.code === '42703' || ordersError.code === 'PGRST204')) {
+        const finalRetry = await executeOrdersQuery({
+          includeAutoComplete: false,
+          includeQuantityMax: false,
+        });
+        orders = finalRetry.data;
+        ordersError = finalRetry.error;
+        totalCount = finalRetry.count;
+      }
     }
 
     if (ordersError) {

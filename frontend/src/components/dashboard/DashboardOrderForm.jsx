@@ -6,6 +6,10 @@ import { Select, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { Search, Layers } from 'lucide-react';
 import PlatformIcon from '@/components/PlatformIcon';
 import ServiceVideoGuideCard from '@/components/dashboard/ServiceVideoGuideCard';
+import {
+  formatQuantityRangeFull,
+  hasVariableQuantityRange,
+} from '@/lib/packageQuantityRange';
 
 const normalizeComboServices = (comboServiceIds) => {
   if (!Array.isArray(comboServiceIds)) return [];
@@ -413,7 +417,11 @@ const DashboardOrderForm = React.memo(({
             type="text"
             inputMode="numeric"
             placeholder="1,000"
-            value={orderForm.quantity}
+            value={
+              selectedPackage && hasVariableQuantityRange(selectedPackage)
+                ? formatQuantityRangeFull(selectedPackage)
+                : orderForm.quantity
+            }
             onChange={handleQuantityChange}
             disabled={!!selectedPackage || isCustomCommentsService}
             className="w-full h-11 rounded-lg border-gray-300 focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 disabled:bg-gray-100 disabled:cursor-not-allowed"
@@ -421,7 +429,10 @@ const DashboardOrderForm = React.memo(({
           {selectedPackage && (
             <div className="mt-2 p-3 bg-purple-50 border border-purple-200 rounded-lg">
               <p className="text-xs text-purple-700">
-                <span className="font-medium">Package Quantity:</span> {selectedPackage.quantity.toLocaleString()} (Fixed)
+                <span className="font-medium">Package Quantity:</span>{' '}
+                {hasVariableQuantityRange(selectedPackage)
+                  ? formatQuantityRangeFull(selectedPackage, undefined, { estimatedLabel: true })
+                  : `${Number(selectedPackage.quantity || 0).toLocaleString()} (Fixed)`}
               </p>
             </div>
           )}

@@ -98,10 +98,11 @@ const fetchRecentOrders = async () => {
 
   try {
     const baseRecentSelect = 'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, component_provider_order_ids, created_at, completed_at, refund_status, total_cost, last_status_check, is_reward, promotion_packages(name, platform, service_type, is_combo), services(id, name, platform, is_combo), order_refunds(amount, type, remains)';
-    const fetchRecentRegularOrders = async (includeAutoComplete) =>
+    const fullRecentSelect = 'id, api_order_id, user_id, service_id, promotion_package_id, link, quantity, quantity_max, status, smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, component_provider_order_ids, created_at, completed_at, refund_status, total_cost, last_status_check, is_reward, promotion_packages(name, platform, service_type, is_combo, quantity_max), services(id, name, platform, is_combo), order_refunds(amount, type, remains)';
+    const fetchRecentRegularOrders = async (includeExtended) =>
       supabase
         .from('orders')
-        .select(includeAutoComplete ? `${baseRecentSelect}, auto_complete_at` : baseRecentSelect)
+        .select(includeExtended ? `${fullRecentSelect}, auto_complete_at` : baseRecentSelect)
         .eq('user_id', authUser.id)
         .order('created_at', { ascending: false })
         .limit(5);
@@ -116,7 +117,13 @@ const fetchRecentOrders = async () => {
         .limit(5)
     ]);
 
-    if (ordersRes.error && (ordersRes.error.code === '42703' || ordersRes.error.code === 'PGRST204' || String(ordersRes.error.message || '').includes('auto_complete_at'))) {
+    if (
+      ordersRes.error &&
+      (ordersRes.error.code === '42703' ||
+        ordersRes.error.code === 'PGRST204' ||
+        String(ordersRes.error.message || '').includes('auto_complete_at') ||
+        String(ordersRes.error.message || '').includes('quantity_max'))
+    ) {
       ordersRes = await fetchRecentRegularOrders(false);
     }
 
@@ -146,6 +153,9 @@ const fetchRecentOrders = async () => {
           platform,
           link: order.link,
           quantity: order.quantity,
+          quantity_max: order.quantity_max ?? null,
+          promotion_package_id: order.promotion_package_id || null,
+          promotion_packages: order.promotion_packages || null,
           total_cost: parseFloat(order.total_cost || 0),
           refund_amount: refundAmount,
           status: order.status,
@@ -188,6 +198,9 @@ const fetchRecentOrders = async () => {
           display_order_id: displayId,
           link: order.link,
           quantity: order.quantity,
+          quantity_max: order.quantity_max ?? null,
+          promotion_package_id: order.promotion_package_id || null,
+          promotion_packages: order.promotion_packages || null,
           total_cost: parseFloat(order.total_cost || 0),
           refund_amount: refundAmount,
           status: order.status,

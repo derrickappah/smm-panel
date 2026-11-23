@@ -6,6 +6,7 @@ import { supabase } from '@/lib/supabase';
 import { useQuery } from '@tanstack/react-query';
 import { usePromotionPackages } from '@/hooks/useAdminPromotionPackages';
 import PlatformIcon from '@/components/PlatformIcon';
+import { formatQuantityCompact } from '@/lib/packageQuantityRange';
 
 const platformIcons = {
   instagram: Instagram,
@@ -30,15 +31,6 @@ const PricingPreview = () => {
     if (packages.length === 0) return [];
     return [...packages, ...packages, ...packages];
   }, [promotionPackages]);
-
-  const formatQuantity = (quantity) => {
-    if (quantity >= 1000000) {
-      return `${(quantity / 1000000).toFixed(1)}M`;
-    } else if (quantity >= 1000) {
-      return `${(quantity / 1000).toFixed(1)}K`;
-    }
-    return quantity.toString();
-  };
 
   useEffect(() => {
     const container = scrollContainerRef.current;
@@ -358,7 +350,7 @@ const PricingPreview = () => {
                       {pkg.price} GHS
                     </div>
                     <p className="text-[10px] text-gray-500">
-                      {formatQuantity(pkg.quantity)} {pkg.service_type}
+                      {formatQuantityCompact(pkg)} {pkg.service_type}
                     </p>
                     <p className="text-[10px] text-purple-600 font-medium mt-1">Fixed Price</p>
                   </div>

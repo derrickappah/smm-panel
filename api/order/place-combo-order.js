@@ -6,6 +6,7 @@ import { cleanUrl } from '../utils/orderValidation.js';
 import { resolveAndCreatePostOrderVideo } from '../utils/postOrderVideo.js';
 import {
   resolveAutoCompleteAt,
+  resolvePackageQuantityMax,
   updateOrderWithAutoCompleteFallback,
 } from '../utils/autoCompleteOrder.js';
 import crypto from 'crypto';
@@ -422,6 +423,10 @@ export default async function handler(req, res) {
             status: 'success'
           }];
 
+          const orderQuantityMax = resolvePackageQuantityMax(comboPackageRecord, splitOrder.quantity);
+          if (orderQuantityMax) {
+            updateData.quantity_max = orderQuantityMax;
+          }
           if (autoCompleteAt) {
             updateData.auto_complete_at = autoCompleteAt;
           }

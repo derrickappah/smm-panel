@@ -3,20 +3,12 @@ import { Button } from '@/components/ui/button';
 import { Tag, Sparkles } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
+import { formatQuantityCompact, hasVariableQuantityRange } from '@/lib/packageQuantityRange';
 
 const DashboardPromotionPackages = ({ packages, onPackageSelect, user }) => {
   const navigate = useNavigate();
   const scrollContainerRef = useRef(null);
   const isScrollingRef = useRef(false);
-
-  const formatQuantity = (quantity) => {
-    if (quantity >= 1000000) {
-      return `${(quantity / 1000000).toFixed(1)}M`;
-    } else if (quantity >= 1000) {
-      return `${(quantity / 1000).toFixed(1)}K`;
-    }
-    return quantity.toString();
-  };
 
   if (!packages || packages.length === 0) {
     return null;
@@ -172,7 +164,8 @@ const DashboardPromotionPackages = ({ packages, onPackageSelect, user }) => {
                 </p>
               )}
               <p className="text-[10px] text-gray-600">
-                <span className="font-medium">Qty:</span> {formatQuantity(pkg.quantity)}
+                <span className="font-medium">Qty:</span> {formatQuantityCompact(pkg)}
+                {hasVariableQuantityRange(pkg) ? ' (Est.)' : ''}
               </p>
               {pkg.description && (
                 <Tooltip>

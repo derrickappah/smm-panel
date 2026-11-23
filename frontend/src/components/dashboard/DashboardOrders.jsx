@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Tag, Gift, Layers, CheckCircle, Clock, XCircle, Loader } from 'lucide-react';
 import PlatformIcon from '@/components/PlatformIcon';
+import { formatOrderQuantityDisplay, hasVariableQuantityRange } from '@/lib/packageQuantityRange';
 
 const DashboardOrders = React.memo(({ orders, services }) => {
   const navigate = useNavigate();
@@ -122,7 +123,10 @@ const DashboardOrders = React.memo(({ orders, services }) => {
               <div className="flex-1 min-w-0 flex items-center gap-2 flex-wrap">
                 <PlatformIcon platform={platformName} serviceName={serviceName} className="w-4 h-4 object-contain shrink-0" />
                 <p className="text-sm font-medium text-gray-900 truncate max-w-[180px] sm:max-w-none">{serviceName}</p>
-                <span className="text-[10px] sm:text-xs text-gray-500 whitespace-nowrap shrink-0">(+{Number(order.quantity || 0).toLocaleString()})</span>
+                <span className="text-[10px] sm:text-xs text-gray-500 whitespace-nowrap shrink-0">
+                  ({formatOrderQuantityDisplay(order, { includePlus: true })}
+                  {hasVariableQuantityRange(order) ? ' Est.' : ''})
+                </span>
                 
                 {isCombo && (
                   <span className="inline-flex items-center gap-1 px-1.5 py-0.5 bg-indigo-100 text-indigo-700 text-[10px] font-semibold rounded border border-indigo-200">

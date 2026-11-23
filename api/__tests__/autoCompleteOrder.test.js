@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
   resolveAutoCompleteAt,
+  resolvePackageQuantityMax,
   completeDueOrders,
   updateOrderWithAutoCompleteFallback,
 } from '../utils/autoCompleteOrder.js';
@@ -151,4 +152,44 @@ test('updateOrderWithAutoCompleteFallback strips auto_complete_at on pre-migrati
   assert.equal(res.error, null);
   assert.equal(payloads.length, 2);
   assert.deepEqual(payloads[1], { status: 'processing' });
+});
+
+test('resolvePackageQuantityMax returns max only when strictly greater than base quantity', () => {
+  assert.equal(resolvePackageQuantityMax(null), null);
+  assert.equal(resolvePackageQuantityMax({ quantity: 1000, quantity_max: null }), null);
+  assert.equal(resolvePackageQuantityMax({ quantity: 1000, quantity_max: 1000 }), null);
+  assert.equal(resolvePackageQuantityMax({ quantity: 1000, quantity_max: 500 }), null);
+  assert.equal(resolvePackageQuantityMax({ quantity: 1000, quantity_max: 4000 }), 4000);
+  assert.equal(resolvePackageQuantityMax({ quantity: 1000, quantity_max: '4000' }, 1000), 4000);
+});
+
+test('updateOrderWithAutoCompleteFallback strips quantity_max while keeping auto_complete_at when only quantity_max is missing', async () => {
+  const payloads = [];
+  const res = await updateOrderWithAutoCompleteFallback(
+    async (payload) => {
+      payloads.push(payload);
+      if ('quantity_max' in payload) {
+        return {
+          data: null,
+          error: {
+            code: 'PGRST204',
+            message: "Could not find the 'quantity_max' column of 'orders' in the schema cache",
+          },
+        };
+      }
+      return { data: { id: 'ord-1' }, error: null };
+    },
+    {
+      status: 'processing',
+      auto_complete_at: '2026-11-15T12:01:00.000Z',
+      quantity_max: 4000,
+    }
+  );
+
+  assert.equal(res.error, null);
+  assert.equal(payloads.length, 2);
+  assert.deepEqual(payloads[1], {
+    status: 'processing',
+    auto_complete_at: '2026-11-15T12:01:00.000Z',
+  });
 });

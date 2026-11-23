@@ -52,6 +52,7 @@ import { checkUserSecurity, isApiKeyRevokedInDenylist } from './utils/securityCa
 import { logUserAction } from './utils/activityLogger.js';
 import {
     resolveAutoCompleteAt,
+    resolvePackageQuantityMax,
     updateOrderWithAutoCompleteFallback,
     completeDueOrders,
     isMissingAutoCompleteColumnError
@@ -1369,19 +1370,24 @@ async function handleAddOrderAction(req, supabase, user, params) {
     const serviceItemName = item.name || 'SMM Service';
     const commentsValue = extraOrderParams.comments || null;
     const autoCompleteAt = resolveAutoCompleteAt(item);
+    const orderQuantityMax = isPackage ? resolvePackageQuantityMax(item, effectiveQuantity) : null;
 
-    // Persist API order metadata
-    await supabase.from('orders').update({
-        service_name: serviceItemName,
-        comments: commentsValue,
-        runs: runs,
-        interval: interval,
-        api_order_params: {
-            source: 'api_v2',
-            order_type: effectiveType,
-            ...extraOrderParams
+    // Persist API order metadata (fallback if quantity_max is not migrated yet)
+    await updateOrderWithAutoCompleteFallback(
+        (payload) => supabase.from('orders').update(payload).eq('id', order_id).eq('user_id', user.id),
+        {
+            service_name: serviceItemName,
+            comments: commentsValue,
+            runs: runs,
+            interval: interval,
+            api_order_params: {
+                source: 'api_v2',
+                order_type: effectiveType,
+                ...extraOrderParams
+            },
+            ...(orderQuantityMax ? { quantity_max: orderQuantityMax } : {})
         }
-    }).eq('id', order_id).eq('user_id', user.id);
+    );
 
     // Record transaction for the order
     try {

@@ -13,6 +13,7 @@ import {
   getAdminProcessedMeta,
   applyOptimisticAdminProcessed,
 } from '@/lib/mandatoryVideoOrders';
+import { formatOrderQuantityDisplay, hasVariableQuantityRange } from '@/lib/packageQuantityRange';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Checkbox } from '@/components/ui/checkbox';
@@ -1287,7 +1288,8 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                             ₵{Number(order.total_cost || 0).toFixed(2)}
                           </div>
                           <div className="text-xs text-gray-500">
-                            Qty: {Number(order.quantity || 0).toLocaleString()}
+                            Qty: {formatOrderQuantityDisplay(order)}
+                            {hasVariableQuantityRange(order) ? ' (Est.)' : ''}
                           </div>
                         </td>
 
@@ -1427,7 +1429,8 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                         {order.profiles?.name || 'Customer'} • {order.profiles?.email || order.user_id}
                       </div>
                       <div className="text-xs text-gray-500 mt-0.5">
-                        Qty: {Number(order.quantity || 0).toLocaleString()} • ₵
+                        Qty: {formatOrderQuantityDisplay(order)}
+                        {hasVariableQuantityRange(order) ? ' (Est.)' : ''} • ₵
                         {Number(order.total_cost || 0).toFixed(2)}
                       </div>
                       {order.link && (

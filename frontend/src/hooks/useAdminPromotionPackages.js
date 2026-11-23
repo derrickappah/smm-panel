@@ -7,6 +7,10 @@ import {
   isMissingPostOrderVideoColumnError,
   stripPostOrderVideoFieldsOrThrow,
 } from '@/lib/postOrderVideoProgress';
+import {
+  isMissingQuantityMaxColumnError,
+  stripQuantityMaxOrThrow,
+} from '@/lib/packageQuantityRange';
 import { toast } from 'sonner';
 
 // Fetch all promotion packages
@@ -23,12 +27,24 @@ const fetchPromotionPackages = async () => {
 
 // Fetch enabled promotion packages (for public display)
 const fetchEnabledPromotionPackages = async () => {
-  const { data, error } = await supabase
+  const baseFields = 'id, api_service_id, api_service_type, refill_enabled, cancel_enabled, name, description, platform, service_type, price, quantity, is_combo, combo_package_ids, url_type, video_url, display_order, created_at, send_to_telegram';
+  let { data, error } = await supabase
     .from('promotion_packages')
-    .select('id, api_service_id, api_service_type, refill_enabled, cancel_enabled, name, description, platform, service_type, price, quantity, is_combo, combo_package_ids, url_type, video_url, display_order, created_at, send_to_telegram')
+    .select(`${baseFields}, quantity_max`)
     .eq('enabled', true)
     .order('display_order', { ascending: true })
     .order('created_at', { ascending: false });
+
+  if (error && isMissingQuantityMaxColumnError(error)) {
+    const retry = await supabase
+      .from('promotion_packages')
+      .select(baseFields)
+      .eq('enabled', true)
+      .order('display_order', { ascending: true })
+      .order('created_at', { ascending: false });
+    data = retry.data;
+    error = retry.error;
+  }
 
   if (error) throw error;
   return data || [];
@@ -97,8 +113,16 @@ export const useCreatePromotionPackage = () => {
         .select()
         .single();
 
-      if (error && isMissingPostOrderVideoColumnError(error)) {
-        const fallbackPayload = stripPostOrderVideoFieldsOrThrow(packageData, error);
+      if (error && (isMissingPostOrderVideoColumnError(error) || isMissingQuantityMaxColumnError(error))) {
+        let fallbackPayload = packageData;
+        if (String(error.message || '').toLowerCase().includes('quantity_max')) {
+          fallbackPayload = stripQuantityMaxOrThrow(fallbackPayload, error);
+        } else {
+          fallbackPayload = stripPostOrderVideoFieldsOrThrow(fallbackPayload, error);
+          if ('quantity_max' in fallbackPayload) {
+            fallbackPayload = stripQuantityMaxOrThrow(fallbackPayload, error);
+          }
+        }
         const retry = await supabase
           .from('promotion_packages')
           .insert(fallbackPayload)
@@ -135,8 +159,16 @@ export const useUpdatePromotionPackage = () => {
         .select()
         .single();
 
-      if (error && isMissingPostOrderVideoColumnError(error)) {
-        const fallbackUpdates = stripPostOrderVideoFieldsOrThrow(updates, error);
+      if (error && (isMissingPostOrderVideoColumnError(error) || isMissingQuantityMaxColumnError(error))) {
+        let fallbackUpdates = updates;
+        if (String(error.message || '').toLowerCase().includes('quantity_max')) {
+          fallbackUpdates = stripQuantityMaxOrThrow(fallbackUpdates, error);
+        } else {
+          fallbackUpdates = stripPostOrderVideoFieldsOrThrow(fallbackUpdates, error);
+          if ('quantity_max' in fallbackUpdates) {
+            fallbackUpdates = stripQuantityMaxOrThrow(fallbackUpdates, error);
+          }
+        }
         const retry = await supabase
           .from('promotion_packages')
           .update(fallbackUpdates)

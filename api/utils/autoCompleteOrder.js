@@ -11,8 +11,25 @@ export function isMissingAutoCompleteColumnError(error) {
     error.code === '42703' ||
     error.code === 'PGRST204' ||
     msg.includes('auto_complete') ||
+    msg.includes('quantity_max') ||
     msg.includes('schema cache')
   );
+}
+
+/**
+ * Resolves the optional maximum quantity for variable promo packages when strictly
+ * greater than the base quantity; returns null for fixed-quantity items.
+ */
+export function resolvePackageQuantityMax(itemRecord, baseQuantity = null) {
+  if (!itemRecord || itemRecord.quantity_max === null || itemRecord.quantity_max === undefined || itemRecord.quantity_max === '') {
+    return null;
+  }
+  const base = Number(baseQuantity ?? itemRecord.quantity);
+  const max = Number(itemRecord.quantity_max);
+  if (!Number.isFinite(base) || !Number.isFinite(max) || base <= 0 || max <= base) {
+    return null;
+  }
+  return Math.round(max);
 }
 
 /**
@@ -38,15 +55,35 @@ export function resolveAutoCompleteAt(itemRecord, nowMs = Date.now()) {
 }
 
 /**
- * Safely writes order updates that may include auto_complete_at, retrying without
- * auto_complete_at if the database schema hasn't been migrated yet.
+ * Safely writes order updates that may include auto_complete_at or quantity_max,
+ * stripping missing columns if the database schema hasn't been migrated yet.
  */
 export async function updateOrderWithAutoCompleteFallback(queryBuilderFactory, payload) {
-  const result = await queryBuilderFactory(payload);
-  if (result?.error && payload && 'auto_complete_at' in payload && isMissingAutoCompleteColumnError(result.error)) {
-    const { auto_complete_at: _omit, ...rest } = payload;
-    return queryBuilderFactory(rest);
+  let result = await queryBuilderFactory(payload);
+  let currentPayload = payload;
+
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    if (!result?.error || !currentPayload || !isMissingAutoCompleteColumnError(result.error)) {
+      break;
+    }
+    const msg = String(result.error.message || '').toLowerCase();
+    const nextPayload = { ...currentPayload };
+    let changed = false;
+
+    if ('quantity_max' in nextPayload && (msg.includes('quantity_max') || (!msg.includes('auto_complete') && (result.error.code === '42703' || result.error.code === 'PGRST204')))) {
+      delete nextPayload.quantity_max;
+      changed = true;
+    }
+    if ('auto_complete_at' in nextPayload && (msg.includes('auto_complete') || (!msg.includes('quantity_max') && (result.error.code === '42703' || result.error.code === 'PGRST204')))) {
+      delete nextPayload.auto_complete_at;
+      changed = true;
+    }
+
+    if (!changed) break;
+    currentPayload = nextPayload;
+    result = await queryBuilderFactory(currentPayload);
   }
+
   return result;
 }
 
