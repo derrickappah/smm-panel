@@ -1,22 +1,21 @@
 /* ServicesPage motion & surface tokens */
 .sp-root {
   --sp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
-  --sp-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
 }
 
 .sp-root ::selection {
-  background-color: rgba(79, 70, 229, 0.16);
-  color: #111318;
+  background-color: rgba(79, 70, 229, 0.14);
+  color: #111827;
 }
 
 @keyframes sp-enter {
   from {
     opacity: 0;
-    transform: translateY(8px) scale(0.985);
+    transform: translateY(6px);
   }
   to {
     opacity: 1;
-    transform: translateY(0) scale(1);
+    transform: translateY(0);
   }
 }
 
@@ -30,85 +29,77 @@
 }
 
 .sp-stagger-item {
-  animation: sp-enter 260ms var(--sp-ease-out) both;
+  animation: sp-enter 220ms var(--sp-ease-out) both;
   animation-delay: var(--sp-delay, 0ms);
 }
 
 /* Sliding platform tab indicator */
 .sp-tab-indicator {
   transition:
-    transform 220ms var(--sp-ease-out),
-    width 220ms var(--sp-ease-out),
-    opacity 150ms ease;
+    transform 200ms var(--sp-ease-out),
+    width 200ms var(--sp-ease-out),
+    opacity 140ms ease;
   will-change: transform, width;
 }
 
-/* Bundle card interactive motion */
+/* Promotion bundle card */
 .sp-bundle-card {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 1px 2px rgba(0, 0, 0, 0.18),
-    0 8px 20px -8px rgba(17, 19, 24, 0.24);
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
   transition:
-    transform 160ms var(--sp-ease-out),
-    border-color 160ms ease,
-    box-shadow 160ms var(--sp-ease-out);
+    border-color 150ms ease,
+    box-shadow 150ms var(--sp-ease-out),
+    transform 150ms var(--sp-ease-out);
 }
 
 .sp-bundle-card:active {
-  transform: scale(0.985);
-  transition-duration: 110ms;
+  transform: scale(0.99);
+  transition-duration: 100ms;
 }
 
 .sp-bundle-arrow {
   transition:
-    transform 160ms var(--sp-ease-out),
-    color 160ms ease;
+    transform 150ms var(--sp-ease-out),
+    color 150ms ease;
 }
 
-/* Ledger row interactive motion */
+/* Ledger row */
 .sp-ledger-row {
   transition: background-color 140ms ease;
 }
 
 .sp-ledger-row:active {
-  background-color: #f1f2f6;
+  background-color: #f3f4f6;
 }
 
 .sp-ledger-cta {
   transition:
-    transform 160ms var(--sp-ease-out),
     background-color 150ms ease,
     color 150ms ease,
     border-color 150ms ease;
 }
 
 .sp-ledger-arrow {
-  transition: transform 160ms var(--sp-ease-out);
+  transition: transform 150ms var(--sp-ease-out);
 }
 
-/* Hover gating: only on devices with true hover + fine pointer */
 @media (hover: hover) and (pointer: fine) {
   .sp-bundle-card:hover {
-    transform: translateY(-2px);
-    border-color: rgba(129, 140, 248, 0.45);
-    box-shadow:
-      inset 0 1px 0 rgba(255, 255, 255, 0.12),
-      0 12px 28px -10px rgba(17, 19, 24, 0.36);
+    border-color: rgba(79, 70, 229, 0.35);
+    box-shadow: 0 6px 16px -4px rgba(15, 23, 42, 0.08);
   }
 
   .sp-bundle-card:hover .sp-bundle-arrow {
-    transform: translateX(3px);
-    color: #ffffff;
+    transform: translateX(2px);
+    color: #4f46e5;
   }
 
   .sp-ledger-row:hover {
-    background-color: #f8f9fb;
+    background-color: #f9fafb;
   }
 
   .sp-ledger-row:hover .sp-ledger-cta {
-    background-color: #111318;
-    border-color: #111318;
+    background-color: #4f46e5;
+    border-color: #4f46e5;
     color: #ffffff;
   }
 
@@ -117,11 +108,10 @@
   }
 }
 
-/* Reduced motion: gentler opacity-only transitions, no spatial movement */
 @media (prefers-reduced-motion: reduce) {
   .sp-stagger-item {
     animation-name: sp-fade;
-    animation-duration: 180ms;
+    animation-duration: 160ms;
     animation-delay: 0ms !important;
   }
 
