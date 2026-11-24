@@ -1,19 +1,58 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
-// SMMGen import removed - only using Supabase services
 import Navbar from '@/components/Navbar';
-import { Instagram, Youtube, Facebook, Twitter, ArrowRight, Tag, MessageCircle, Send, Music, Search, X } from 'lucide-react';
+import { ArrowRight, Search, X } from 'lucide-react';
 import SEO from '@/components/SEO';
 import PlatformIcon from '@/components/PlatformIcon';
 import { generateServiceListSchema } from '@/utils/schema';
 import { generatePlatformMetaTags } from '@/utils/metaTags';
-import { getServiceKeywords, primaryKeywords, longTailKeywords } from '@/data/keywords';
+import { primaryKeywords } from '@/data/keywords';
 import { usePromotionPackages } from '@/hooks/useAdminPromotionPackages';
 import { useServices } from '@/hooks/useDashboardData';
 import { trackMetaEvent } from '@/lib/metaPixel';
+
+const PLATFORMS = [
+  { id: 'all', name: 'All' },
+  { id: 'instagram', name: 'Instagram' },
+  { id: 'tiktok', name: 'TikTok' },
+  { id: 'youtube', name: 'YouTube' },
+  { id: 'facebook', name: 'Facebook' },
+  { id: 'twitter', name: 'Twitter' },
+  { id: 'whatsapp', name: 'WhatsApp' },
+  { id: 'telegram', name: 'Telegram' },
+  { id: 'spotify', name: 'Spotify' },
+  { id: 'snapchat', name: 'Snapchat' },
+  { id: 'audiomark', name: 'Audio Mark' },
+];
+
+const formatPrice = (value) => {
+  const num = Number(value);
+  if (Number.isNaN(num)) return value;
+  return num.toLocaleString('en-US', {
+    minimumFractionDigits: 2,
+    maximumFractionDigits: 2,
+  });
+};
+
+const formatQuantity = (quantity) => {
+  if (quantity >= 1000000) {
+    return `${(quantity / 1000000).toFixed(1)}M`;
+  }
+  if (quantity >= 1000) {
+    return `${(quantity / 1000).toFixed(1)}K`;
+  }
+  return String(quantity);
+};
+
+const formatPlatformLabel = (platform) => {
+  if (!platform) return '';
+  const match = PLATFORMS.find((p) => p.id === platform.toLowerCase());
+  if (match) return match.name;
+  return platform.charAt(0).toUpperCase() + platform.slice(1);
+};
 
 const ServicesPage = ({ user, onLogout }) => {
   const navigate = useNavigate();
@@ -27,29 +66,20 @@ const ServicesPage = ({ user, onLogout }) => {
   useEffect(() => {
     const params = new URLSearchParams(location.search);
     const platformParam = params.get('platform');
-    if (platformParam && ['instagram', 'tiktok', 'youtube', 'facebook', 'twitter', 'whatsapp', 'telegram', 'spotify', 'audiomark'].includes(platformParam.toLowerCase())) {
+    if (
+      platformParam &&
+      ['instagram', 'tiktok', 'youtube', 'facebook', 'twitter', 'whatsapp', 'telegram', 'spotify', 'snapchat', 'audiomark'].includes(
+        platformParam.toLowerCase()
+      )
+    ) {
       setSelectedPlatform(platformParam.toLowerCase());
     }
   }, [location.search]);
 
-  const platforms = [
-    { id: 'all', name: 'All Services', icon: null },
-    { id: 'instagram', name: 'Instagram', color: 'from-pink-500 to-purple-600' },
-    { id: 'tiktok', name: 'TikTok', color: 'from-gray-700 to-gray-900' },
-    { id: 'youtube', name: 'YouTube', color: 'from-red-500 to-red-600' },
-    { id: 'facebook', name: 'Facebook', color: 'from-blue-500 to-blue-600' },
-    { id: 'twitter', name: 'Twitter', color: 'from-sky-400 to-sky-600' },
-    { id: 'whatsapp', name: 'WhatsApp', color: 'from-green-500 to-green-600' },
-    { id: 'telegram', name: 'Telegram', color: 'from-blue-400 to-blue-500' },
-    { id: 'spotify', name: 'Spotify', color: 'from-green-400 to-green-600' },
-    { id: 'snapchat', name: 'Snapchat', color: 'from-yellow-400 to-yellow-500' },
-    { id: 'audiomark', name: 'Audio Mark', color: 'from-purple-500 to-purple-700' },
-  ];
-
   useEffect(() => {
     trackMetaEvent('ViewContent', {
       content_name: 'Services Catalog',
-      content_category: selectedPlatform
+      content_category: selectedPlatform,
     });
   }, [selectedPlatform]);
 
@@ -57,7 +87,7 @@ const ServicesPage = ({ user, onLogout }) => {
     if (searchQuery.trim().length >= 3) {
       const timer = setTimeout(() => {
         trackMetaEvent('Search', {
-          search_string: searchQuery.trim()
+          search_string: searchQuery.trim(),
         });
       }, 1000);
       return () => clearTimeout(timer);
@@ -65,124 +95,54 @@ const ServicesPage = ({ user, onLogout }) => {
   }, [searchQuery]);
 
   const filteredServices = useMemo(() => {
-    let result = selectedPlatform === 'all'
-      ? services
-      : services.filter(s => s.platform === selectedPlatform);
+    let result =
+      selectedPlatform === 'all'
+        ? services
+        : services.filter((s) => s.platform === selectedPlatform);
 
     if (searchQuery.trim() !== '') {
       const query = searchQuery.toLowerCase();
       result = result.filter(
-        s => String(s.api_service_id || '').includes(query) ||
-             (s.name || '').toLowerCase().includes(query) || 
-             (s.description || '').toLowerCase().includes(query) ||
-             (s.platform || '').toLowerCase().includes(query)
+        (s) =>
+          String(s.api_service_id || '').includes(query) ||
+          (s.name || '').toLowerCase().includes(query) ||
+          (s.description || '').toLowerCase().includes(query) ||
+          (s.platform || '').toLowerCase().includes(query)
       );
     }
     return result;
   }, [services, selectedPlatform, searchQuery]);
 
   const filteredPackages = useMemo(() => {
-    let result = selectedPlatform === 'all'
-      ? promotionPackages
-      : promotionPackages.filter(p => p.platform === selectedPlatform);
+    let result =
+      selectedPlatform === 'all'
+        ? promotionPackages
+        : promotionPackages.filter((p) => p.platform === selectedPlatform);
 
     if (searchQuery.trim() !== '') {
       const query = searchQuery.toLowerCase();
       result = result.filter(
-        p => String(p.api_service_id || '').includes(query) ||
-             (p.name || '').toLowerCase().includes(query) || 
-             (p.description || '').toLowerCase().includes(query) ||
-             (p.platform || '').toLowerCase().includes(query)
+        (p) =>
+          String(p.api_service_id || '').includes(query) ||
+          (p.name || '').toLowerCase().includes(query) ||
+          (p.description || '').toLowerCase().includes(query) ||
+          (p.platform || '').toLowerCase().includes(query)
       );
     }
     return result;
   }, [promotionPackages, selectedPlatform, searchQuery]);
-
-  const scrollContainerRef = useRef(null);
-  const isScrollingRef = useRef(false);
-
-  // Duplicate items for infinite scroll
-  const infinitePackages = useMemo(() => {
-    if (filteredPackages.length === 0) return [];
-    return [...filteredPackages, ...filteredPackages, ...filteredPackages];
-  }, [filteredPackages]);
-
-  useEffect(() => {
-    const container = scrollContainerRef.current;
-    if (!container || filteredPackages.length === 0) return;
-
-    const handleScroll = () => {
-      if (isScrollingRef.current) return;
-
-      const scrollLeft = container.scrollLeft;
-      const containerWidth = container.clientWidth;
-      const cardWidth = 180 + 16; // min-w-[180px] + gap-4
-      const singleSetWidth = filteredPackages.length * cardWidth;
-      const centerOffset = (containerWidth - 180) / 2 - 16; // 16px is px-4 padding
-
-      // If scrolled past the end of second set (entering third set), reset to middle (second set)
-      if (scrollLeft >= singleSetWidth * 2 - centerOffset) {
-        isScrollingRef.current = true;
-        const offset = scrollLeft - singleSetWidth * 2;
-        container.scrollLeft = singleSetWidth + centerOffset + offset;
-        setTimeout(() => {
-          isScrollingRef.current = false;
-        }, 50);
-      }
-      // If scrolled before the start of second set (in first set), reset to middle (second set)
-      else if (scrollLeft <= singleSetWidth - centerOffset) {
-        isScrollingRef.current = true;
-        const offset = scrollLeft - (singleSetWidth - centerOffset);
-        container.scrollLeft = singleSetWidth + centerOffset + offset;
-        setTimeout(() => {
-          isScrollingRef.current = false;
-        }, 50);
-      }
-    };
-
-    // Initialize scroll position to center first card of middle set
-    const initializeScroll = () => {
-      const cardWidth = 180 + 16;
-      const singleSetWidth = filteredPackages.length * cardWidth;
-      const containerWidth = container.clientWidth;
-      if (containerWidth > 0) {
-        // Center the first card of the middle set
-        const centerOffset = (containerWidth - 180) / 2 - 16; // 16px is px-4 padding
-        container.scrollLeft = singleSetWidth + centerOffset;
-      }
-    };
-
-    // Wait for container to be ready
-    requestAnimationFrame(() => {
-      initializeScroll();
-    });
-
-    container.addEventListener('scroll', handleScroll);
-    return () => container.removeEventListener('scroll', handleScroll);
-  }, [filteredPackages.length]);
-
-  const formatQuantity = (quantity) => {
-    if (quantity >= 1000000) {
-      return `${(quantity / 1000000).toFixed(1)}M`;
-    } else if (quantity >= 1000) {
-      return `${(quantity / 1000).toFixed(1)}K`;
-    }
-    return quantity.toString();
-  };
 
   const handlePackageClick = (pkg) => {
     navigate('/dashboard', { state: { selectedPackageId: pkg.id } });
   };
 
   const handleServiceClick = (service) => {
-    // Navigate to dashboard with the selected service ID
     navigate('/dashboard', { state: { selectedServiceId: service.id } });
   };
 
   // Generate dynamic SEO based on selected platform
   const seoData = useMemo(() => {
     if (selectedPlatform === 'all') {
-      // All services page
       const allKeywords = [
         ...primaryKeywords.smmPanel,
         ...primaryKeywords.instagram.slice(0, 5),
@@ -194,39 +154,34 @@ const ServicesPage = ({ user, onLogout }) => {
         'social media services',
         'buy followers',
         'buy likes',
-        'buy views'
+        'buy views',
       ];
 
       return {
         title: 'SMM Services - Instagram, TikTok, YouTube, Facebook, Twitter',
-        description: 'Browse our comprehensive SMM services for Instagram followers, TikTok views, YouTube subscribers, Facebook likes, and Twitter followers. Buy Instagram followers Ghana, TikTok views, YouTube subscribers. Competitive rates, instant delivery, secure payment.',
+        description:
+          'Browse our comprehensive SMM services for Instagram followers, TikTok views, YouTube subscribers, Facebook likes, and Twitter followers. Buy Instagram followers Ghana, TikTok views, YouTube subscribers. Competitive rates, instant delivery, secure payment.',
         keywords: allKeywords,
-        canonical: '/services'
-      };
-    } else {
-      // Platform-specific page
-      const platformName = selectedPlatform.charAt(0).toUpperCase() + selectedPlatform.slice(1);
-      const platformKeywords = getServiceKeywords(platformName, '');
-      const metaTags = generatePlatformMetaTags(selectedPlatform);
-
-      return {
-        title: metaTags.title,
-        description: metaTags.description,
-        keywords: metaTags.keywords,
-        canonical: `/services?platform=${selectedPlatform}`
+        canonical: '/services',
       };
     }
+
+    const metaTags = generatePlatformMetaTags(selectedPlatform);
+    return {
+      title: metaTags.title,
+      description: metaTags.description,
+      keywords: metaTags.keywords,
+      canonical: `/services?platform=${selectedPlatform}`,
+    };
   }, [selectedPlatform]);
 
   const structuredData = useMemo(() => {
     if (services.length === 0) return null;
-
-    const serviceListSchema = generateServiceListSchema(services);
-    return serviceListSchema;
+    return generateServiceListSchema(services);
   }, [services]);
 
   return (
-    <div className="min-h-screen bg-gray-50">
+    <div className="min-h-screen bg-[#fafafa] text-[#171717]">
       <SEO
         title={seoData.title}
         description={seoData.description}
@@ -236,92 +191,101 @@ const ServicesPage = ({ user, onLogout }) => {
       />
       <Navbar user={user} onLogout={onLogout} />
 
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-20 md:pt-6 pb-6 sm:pb-8">
-        <div className="mb-6 sm:mb-8 animate-fadeIn flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+      <main className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 pt-24 md:pt-8 pb-12">
+        {/* Page header & search */}
+        <div className="flex flex-col md:flex-row md:items-end md:justify-between gap-4 mb-6">
           <div>
-            <h1 className="text-2xl sm:text-3xl lg:text-4xl font-bold text-gray-900 mb-2">Our Services</h1>
-            <p className="text-sm sm:text-base text-gray-600">Browse all available services across platforms</p>
+            <h1 className="text-2xl sm:text-3xl font-medium tracking-[-0.02em] text-[#171717]">
+              Services
+            </h1>
+            <p className="text-sm text-[#525252] mt-1">
+              Social media growth rates and fixed-price bundles in GHS
+            </p>
           </div>
-          <div className="relative w-full md:w-80 lg:w-96">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-gray-400" />
+
+          <div className="relative w-full md:w-80">
+            <Search
+              className="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-[#737373] pointer-events-none"
+              strokeWidth={1.5}
+            />
             <Input
               type="text"
-              placeholder="Search services or platforms..."
+              placeholder="Search services or ID"
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="pl-10 pr-10 w-full bg-white border-gray-200 focus:border-indigo-500 focus:ring-indigo-500 rounded-lg shadow-sm"
+              className="h-10 pl-9 pr-9 w-full bg-white text-sm text-[#171717] placeholder:text-[#737373] border border-neutral-900/[0.1] rounded-lg shadow-[0_1px_2px_rgba(0,0,0,0.04)] focus-visible:border-indigo-600 focus-visible:ring-1 focus-visible:ring-indigo-600 transition-colors duration-150"
             />
             {searchQuery && (
               <button
+                type="button"
+                aria-label="Clear search"
                 onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-gray-400 hover:text-gray-600 focus:outline-none animate-fadeIn"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded text-[#737373] hover:text-[#171717] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 transition-colors duration-150"
               >
-                <X className="w-4 h-4" />
+                <X className="w-4 h-4" strokeWidth={1.5} />
               </button>
             )}
           </div>
         </div>
 
-        {/* Platform Filter */}
-        <div className="flex gap-2 sm:gap-3 mb-6 sm:mb-8 overflow-x-auto pb-2 animate-slideUp scrollbar-hide">
-          {platforms.map((platform) => {
+        {/* Platform filter bar */}
+        <div
+          role="tablist"
+          aria-label="Filter by platform"
+          className="flex items-center gap-2 mb-8 overflow-x-auto pb-2 scrollbar-hide"
+        >
+          {PLATFORMS.map((platform) => {
             const isActive = selectedPlatform === platform.id;
-            const getPlatformColor = () => {
-              if (!isActive) return 'bg-white text-gray-700 hover:bg-gray-50 border-gray-300';
-              switch (platform.id) {
-                case 'instagram':
-                  return 'bg-pink-600 text-white border-pink-600';
-                case 'youtube':
-                  return 'bg-red-600 text-white border-red-600';
-                case 'facebook':
-                  return 'bg-blue-600 text-white border-blue-600';
-                case 'twitter':
-                  return 'bg-sky-500 text-white border-sky-500';
-                case 'tiktok':
-                  return 'bg-gray-800 text-white border-gray-800';
-                case 'whatsapp':
-                  return 'bg-green-600 text-white border-green-600';
-                case 'telegram':
-                  return 'bg-blue-500 text-white border-blue-500';
-                case 'spotify':
-                  return 'bg-green-500 text-white border-green-500';
-                case 'audiomark':
-                  return 'bg-purple-600 text-white border-purple-600';
-                default:
-                  return 'bg-indigo-600 text-white border-indigo-600';
-              }
-            };
             return (
-              <Button
+              <button
                 key={platform.id}
+                type="button"
+                role="tab"
+                aria-selected={isActive}
                 data-testid={`filter-${platform.id}-btn`}
                 onClick={() => setSelectedPlatform(platform.id)}
-                className={`flex items-center space-x-2 rounded-lg px-4 sm:px-6 py-2 sm:py-2.5 whitespace-nowrap border transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2 ${getPlatformColor()}`}
+                className={`inline-flex items-center gap-2 h-9 px-3.5 rounded-lg text-sm font-medium whitespace-nowrap border transition-colors duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 ${
+                  isActive
+                    ? 'bg-indigo-600 text-white border-indigo-600'
+                    : 'bg-white text-[#525252] border-neutral-900/[0.08] hover:bg-[#f4f4f5] hover:text-[#171717]'
+                }`}
               >
                 {platform.id !== 'all' && (
-                  <PlatformIcon platform={platform.id} className="w-4 h-4 object-contain shrink-0" />
+                  <PlatformIcon
+                    platform={platform.id}
+                    className="w-4 h-4 object-contain shrink-0"
+                  />
                 )}
-                <span className="text-sm font-medium">{platform.name}</span>
-              </Button>
+                <span>{platform.name}</span>
+              </button>
             );
           })}
         </div>
 
-        {/* Promotion Packages Section */}
+        {/* Promotion bundles section */}
         {filteredPackages.length > 0 && (
-          <div className="mb-8">
-            <div className="flex items-center gap-2 mb-4">
-              <Tag className="w-5 h-5 text-purple-600" />
-              <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Special Promotion Packages</h2>
+          <section className="mb-10" aria-labelledby="promo-bundles-heading">
+            <div className="flex items-baseline justify-between mb-4">
+              <div className="flex items-baseline gap-2.5">
+                <h2
+                  id="promo-bundles-heading"
+                  className="text-base font-medium text-[#171717]"
+                >
+                  Promotion bundles
+                </h2>
+                <span className="text-xs font-mono tabular-nums text-[#737373]">
+                  {filteredPackages.length}
+                </span>
+              </div>
+              <span className="text-xs text-[#737373] hidden sm:inline">
+                Fixed price, ready to order
+              </span>
             </div>
-            <div
-              ref={scrollContainerRef}
-              className="flex overflow-x-auto snap-x snap-mandatory gap-4 sm:gap-6 pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:snap-none animate-slideUp mb-8 scrollbar-hide"
-              style={{ scrollSnapType: 'x mandatory' }}
-            >
-              {infinitePackages.map((pkg, index) => (
+
+            <div className="flex overflow-x-auto snap-x snap-mandatory gap-4 pb-2 -mx-4 px-4 sm:mx-0 sm:px-0 sm:pb-0 sm:grid sm:grid-cols-2 lg:grid-cols-3 sm:snap-none scrollbar-hide">
+              {filteredPackages.map((pkg) => (
                 <div
-                  key={`pkg-${pkg.id}-${index}`}
+                  key={`pkg-${pkg.id}`}
                   onClick={() => handlePackageClick(pkg)}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter' || e.key === ' ') {
@@ -329,105 +293,127 @@ const ServicesPage = ({ user, onLogout }) => {
                       handlePackageClick(pkg);
                     }
                   }}
+                  role="button"
                   tabIndex={0}
-                  className="bg-gradient-to-br from-purple-50 to-indigo-50 border-2 border-purple-300 rounded-lg p-3 sm:p-4 shadow-sm hover:shadow-md hover:border-purple-400 cursor-pointer transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-purple-500 focus:ring-offset-2 w-[280px] min-w-[280px] snap-center flex-shrink-0 sm:w-auto sm:min-w-0 sm:snap-none"
-                  style={{ animationDelay: `${(index % filteredPackages.length) * 0.05}s` }}
+                  className="group flex flex-col bg-white border border-neutral-900/[0.1] hover:border-indigo-600/40 rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.05)] cursor-pointer transition-[border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2 w-[296px] min-w-[296px] snap-start flex-shrink-0 sm:w-auto sm:min-w-0 sm:snap-none"
                 >
-                  <div className="flex items-start justify-between mb-4">
-                    <div className="flex items-center gap-2">
-                      <PlatformIcon platform={pkg.platform} serviceName={pkg.name} className="w-6 h-6 object-contain shrink-0" />
-                      <span className="text-xs font-medium px-2.5 py-1 rounded border bg-purple-100 text-purple-700 border-purple-200">
-                        {pkg.platform}
-                      </span>
-                      {pkg.api_service_id && (
-                        <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-purple-200/70 text-purple-900">
-                          ID: {pkg.api_service_id}
-                        </span>
-                      )}
+                  <div className="flex items-start justify-between gap-3 mb-4">
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-lg bg-[#f4f4f5] flex items-center justify-center shrink-0">
+                        <PlatformIcon
+                          platform={pkg.platform}
+                          serviceName={pkg.name}
+                          className="w-5 h-5 object-contain"
+                        />
+                      </div>
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-1.5">
+                          <span className="text-xs font-medium text-[#525252] truncate">
+                            {formatPlatformLabel(pkg.platform)}
+                          </span>
+                          <span className="text-xs text-indigo-600 font-medium">
+                            Bundle
+                          </span>
+                        </div>
+                        {pkg.api_service_id && (
+                          <span className="block text-xs font-mono tabular-nums text-[#737373]">
+                            #{pkg.api_service_id}
+                          </span>
+                        )}
+                      </div>
                     </div>
-                    <div className="text-right">
-                      <p className="text-lg sm:text-xl font-bold text-purple-600">{pkg.price} GHS</p>
-                      <p className="text-xs text-gray-600">Fixed Price</p>
+
+                    <div className="text-right shrink-0">
+                      <p className="text-lg font-medium tabular-nums text-[#171717] leading-tight">
+                        ₵{formatPrice(pkg.price)}
+                      </p>
+                      <p className="text-xs text-[#737373] mt-0.5">
+                        Fixed price
+                      </p>
                     </div>
                   </div>
-                  <h3 className="text-sm sm:text-base font-bold text-gray-900 mb-2">
+
+                  <h3 className="text-[15px] font-medium text-[#171717] leading-snug mb-1.5">
                     {pkg.name}
                   </h3>
+
                   <Tooltip>
                     <TooltipTrigger asChild>
-                      <p className="text-sm text-gray-600 mb-4 line-clamp-2 break-words cursor-help">{pkg.description || 'Special promotion package'}</p>
+                      <p className="text-[13px] text-[#525252] leading-relaxed mb-4 line-clamp-2 break-words">
+                        {pkg.description || 'Fixed-quantity promotion bundle'}
+                      </p>
                     </TooltipTrigger>
                     <TooltipContent>
-                      <p className="max-w-xs text-xs">{pkg.description || 'Special promotion package'}</p>
+                      <p className="max-w-xs text-xs">
+                        {pkg.description || 'Fixed-quantity promotion bundle'}
+                      </p>
                     </TooltipContent>
                   </Tooltip>
-                  <div className="flex justify-between items-center text-xs text-gray-600 pt-4 border-t border-purple-200">
-                    <div>
-                      <span className="font-medium">Quantity: {formatQuantity(pkg.quantity)}</span>
-                    </div>
-                    <ArrowRight className="w-4 h-4 text-purple-600" />
+
+                  <div className="mt-auto pt-3 border-t border-neutral-900/[0.06] flex items-center justify-between text-xs text-[#737373]">
+                    <span className="font-mono tabular-nums">
+                      Qty {formatQuantity(pkg.quantity)}
+                    </span>
+                    <ArrowRight
+                      className="w-4 h-4 text-[#737373] group-hover:text-[#171717] group-hover:translate-x-0.5 transition-[color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                      strokeWidth={1.5}
+                    />
                   </div>
                 </div>
               ))}
             </div>
-          </div>
+          </section>
         )}
 
-        {/* Services Grid */}
+        {/* Services catalog */}
         {loading ? (
-          <div className="text-center py-20">
-            <div className="animate-spin rounded-full h-12 w-12 border-4 border-gray-200 border-t-indigo-600 mx-auto"></div>
-            <p className="text-sm text-gray-600 mt-4">Loading services...</p>
+          <div className="py-20 text-center">
+            <div className="h-6 w-6 rounded-full border-2 border-neutral-900/[0.12] border-t-indigo-600 animate-spin mx-auto" />
+            <p className="text-sm text-[#737373] mt-3">Loading services</p>
           </div>
         ) : filteredServices.length === 0 && filteredPackages.length === 0 ? (
-          <div className="bg-white border border-gray-200 rounded-lg p-12 text-center shadow-sm animate-fadeIn">
+          <div className="bg-white border border-neutral-900/[0.08] rounded-xl p-12 text-center shadow-[0_1px_2px_rgba(0,0,0,0.04)]">
             {searchQuery.trim() ? (
               <>
-                <p className="text-gray-600 text-base sm:text-lg mb-4">
-                  No matching services or packages found for "{searchQuery}".
+                <p className="text-sm text-[#525252] mb-4">
+                  No services match &ldquo;{searchQuery.trim()}&rdquo;
                 </p>
-                <Button 
+                <Button
+                  type="button"
                   onClick={() => setSearchQuery('')}
-                  className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-lg px-6"
+                  className="h-9 px-4 bg-indigo-600 hover:bg-indigo-700 text-white text-sm font-medium rounded-lg transition-colors duration-150"
                 >
-                  Clear Search
+                  Clear search
                 </Button>
               </>
             ) : (
-              <p className="text-gray-600 text-base sm:text-lg">No services available for this platform yet.</p>
+              <p className="text-sm text-[#525252]">
+                No services listed for this platform yet
+              </p>
             )}
           </div>
         ) : (
-          <>
-            {filteredServices.length > 0 && (
-              <div className="mb-4">
-                <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-4">Regular Services</h2>
+          filteredServices.length > 0 && (
+            <section aria-labelledby="service-rates-heading">
+              <div className="flex items-baseline justify-between mb-4">
+                <div className="flex items-baseline gap-2.5">
+                  <h2
+                    id="service-rates-heading"
+                    className="text-base font-medium text-[#171717]"
+                  >
+                    Service rates
+                  </h2>
+                  <span className="text-xs font-mono tabular-nums text-[#737373]">
+                    {filteredServices.length}
+                  </span>
+                </div>
+                <span className="text-xs text-[#737373] hidden sm:inline">
+                  Select a service to place an order
+                </span>
               </div>
-            )}
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-6 animate-slideUp">
-              {filteredServices.map((service, index) => {
-                const getPlatformBadgeColor = () => {
-                  const platform = service.platform?.toLowerCase();
-                  switch (platform) {
-                    case 'instagram':
-                      return 'bg-pink-100 text-pink-700 border-pink-200';
-                    case 'youtube':
-                      return 'bg-red-100 text-red-700 border-red-200';
-                    case 'facebook':
-                      return 'bg-blue-100 text-blue-700 border-blue-200';
-                    case 'twitter':
-                      return 'bg-sky-100 text-sky-700 border-sky-200';
-                    case 'tiktok':
-                      return 'bg-gray-100 text-gray-700 border-gray-200';
-                    case 'whatsapp':
-                      return 'bg-green-100 text-green-700 border-green-200';
-                    case 'telegram':
-                      return 'bg-blue-100 text-blue-700 border-blue-200';
-                    default:
-                      return 'bg-indigo-100 text-indigo-700 border-indigo-200';
-                  }
-                };
-                return (
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">
+                {filteredServices.map((service) => (
                   <div
                     key={service.id}
                     data-testid={`service-card-${service.id}`}
@@ -438,45 +424,68 @@ const ServicesPage = ({ user, onLogout }) => {
                         handleServiceClick(service);
                       }
                     }}
+                    role="button"
                     tabIndex={0}
-                    className="bg-white border border-gray-200 rounded-lg p-5 sm:p-6 shadow-sm hover:shadow-md hover:border-gray-300 cursor-pointer transition-all duration-200 focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
-                    style={{ animationDelay: `${index * 0.05}s` }}
+                    className="group flex flex-col bg-white border border-neutral-900/[0.08] hover:border-neutral-900/[0.18] rounded-xl p-5 shadow-[0_1px_2px_rgba(0,0,0,0.04)] hover:shadow-[0_4px_12px_rgba(0,0,0,0.05)] cursor-pointer transition-[border-color,box-shadow,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.99] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-indigo-600 focus-visible:ring-offset-2"
                   >
-                    <div className="flex items-start justify-between mb-4">
-                      <div className="flex items-center gap-2">
-                        <PlatformIcon platform={service.platform} serviceName={service.name} className="w-7 h-7 object-contain shrink-0" />
-                        <span className={`text-xs font-medium px-2.5 py-1 rounded border ${getPlatformBadgeColor()}`}>
-                          {service.platform}
-                        </span>
-                        {service.api_service_id && (
-                          <span className="text-xs font-mono font-semibold px-2 py-0.5 rounded bg-gray-100 text-gray-700 border border-gray-200">
-                            ID: {service.api_service_id}
+                    <div className="flex items-start justify-between gap-3 mb-4">
+                      <div className="flex items-center gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-lg bg-[#f4f4f5] flex items-center justify-center shrink-0">
+                          <PlatformIcon
+                            platform={service.platform}
+                            serviceName={service.name}
+                            className="w-5 h-5 object-contain"
+                          />
+                        </div>
+                        <div className="min-w-0">
+                          <span className="block text-xs font-medium text-[#525252] truncate">
+                            {formatPlatformLabel(service.platform)}
                           </span>
-                        )}
+                          {service.api_service_id && (
+                            <span className="block text-xs font-mono tabular-nums text-[#737373]">
+                              #{service.api_service_id}
+                            </span>
+                          )}
+                        </div>
                       </div>
-                      <div className="text-right">
-                        <p className="text-xl sm:text-2xl font-bold text-gray-900">₵{service.rate}</p>
-                        <p className="text-xs text-gray-600">per {service.rate_unit || 1000}</p>
+
+                      <div className="text-right shrink-0">
+                        <p className="text-lg font-medium tabular-nums text-[#171717] leading-tight">
+                          ₵{formatPrice(service.rate)}
+                        </p>
+                        <p className="text-xs text-[#737373] mt-0.5 tabular-nums">
+                          per {(service.rate_unit || 1000).toLocaleString()}
+                        </p>
                       </div>
                     </div>
-                    <h3 className="text-base sm:text-lg font-bold text-gray-900 mb-2">
+
+                    <h3 className="text-[15px] font-medium text-[#171717] leading-snug mb-1.5">
                       {service.name}
                     </h3>
-                    <p className="text-sm text-gray-600 mb-4 line-clamp-2">{service.description}</p>
-                    <div className="flex justify-between items-center text-xs text-gray-600 pt-4 border-t border-gray-200">
-                      <div className="flex gap-3 sm:gap-4">
-                        <span className="font-medium">Min: {service.min_quantity.toLocaleString()}</span>
-                        <span className="font-medium">Max: {service.max_quantity.toLocaleString()}</span>
+
+                    {service.description && (
+                      <p className="text-[13px] text-[#525252] leading-relaxed mb-4 line-clamp-2">
+                        {service.description}
+                      </p>
+                    )}
+
+                    <div className="mt-auto pt-3 border-t border-neutral-900/[0.06] flex items-center justify-between text-xs text-[#737373]">
+                      <div className="flex items-center gap-3 font-mono tabular-nums">
+                        <span>Min {service.min_quantity.toLocaleString()}</span>
+                        <span>Max {service.max_quantity.toLocaleString()}</span>
                       </div>
-                      <ArrowRight className="w-4 h-4 text-indigo-600" />
+                      <ArrowRight
+                        className="w-4 h-4 text-[#737373] group-hover:text-[#171717] group-hover:translate-x-0.5 transition-[color,transform] duration-150 ease-[cubic-bezier(0.22,1,0.36,1)]"
+                        strokeWidth={1.5}
+                      />
                     </div>
                   </div>
-                );
-              })}
-            </div>
-          </>
+                ))}
+              </div>
+            </section>
+          )
         )}
-      </div>
+      </main>
     </div>
   );
 };
