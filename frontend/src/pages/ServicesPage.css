@@ -1,0 +1,139 @@
+/* ServicesPage motion & surface tokens */
+.sp-root {
+  --sp-ease-out: cubic-bezier(0.23, 1, 0.32, 1);
+  --sp-ease-in-out: cubic-bezier(0.77, 0, 0.175, 1);
+}
+
+.sp-root ::selection {
+  background-color: rgba(79, 70, 229, 0.16);
+  color: #111318;
+}
+
+@keyframes sp-enter {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes sp-fade {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.sp-stagger-item {
+  animation: sp-enter 260ms var(--sp-ease-out) both;
+  animation-delay: var(--sp-delay, 0ms);
+}
+
+/* Sliding platform tab indicator */
+.sp-tab-indicator {
+  transition:
+    transform 220ms var(--sp-ease-out),
+    width 220ms var(--sp-ease-out),
+    opacity 150ms ease;
+  will-change: transform, width;
+}
+
+/* Bundle card interactive motion */
+.sp-bundle-card {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.08),
+    0 1px 2px rgba(0, 0, 0, 0.18),
+    0 8px 20px -8px rgba(17, 19, 24, 0.24);
+  transition:
+    transform 160ms var(--sp-ease-out),
+    border-color 160ms ease,
+    box-shadow 160ms var(--sp-ease-out);
+}
+
+.sp-bundle-card:active {
+  transform: scale(0.985);
+  transition-duration: 110ms;
+}
+
+.sp-bundle-arrow {
+  transition:
+    transform 160ms var(--sp-ease-out),
+    color 160ms ease;
+}
+
+/* Ledger row interactive motion */
+.sp-ledger-row {
+  transition: background-color 140ms ease;
+}
+
+.sp-ledger-row:active {
+  background-color: #f1f2f6;
+}
+
+.sp-ledger-cta {
+  transition:
+    transform 160ms var(--sp-ease-out),
+    background-color 150ms ease,
+    color 150ms ease,
+    border-color 150ms ease;
+}
+
+.sp-ledger-arrow {
+  transition: transform 160ms var(--sp-ease-out);
+}
+
+/* Hover gating: only on devices with true hover + fine pointer */
+@media (hover: hover) and (pointer: fine) {
+  .sp-bundle-card:hover {
+    transform: translateY(-2px);
+    border-color: rgba(129, 140, 248, 0.45);
+    box-shadow:
+      inset 0 1px 0 rgba(255, 255, 255, 0.12),
+      0 12px 28px -10px rgba(17, 19, 24, 0.36);
+  }
+
+  .sp-bundle-card:hover .sp-bundle-arrow {
+    transform: translateX(3px);
+    color: #ffffff;
+  }
+
+  .sp-ledger-row:hover {
+    background-color: #f8f9fb;
+  }
+
+  .sp-ledger-row:hover .sp-ledger-cta {
+    background-color: #111318;
+    border-color: #111318;
+    color: #ffffff;
+  }
+
+  .sp-ledger-row:hover .sp-ledger-arrow {
+    transform: translateX(2px);
+  }
+}
+
+/* Reduced motion: gentler opacity-only transitions, no spatial movement */
+@media (prefers-reduced-motion: reduce) {
+  .sp-stagger-item {
+    animation-name: sp-fade;
+    animation-duration: 180ms;
+    animation-delay: 0ms !important;
+  }
+
+  .sp-tab-indicator {
+    transition: opacity 120ms ease;
+  }
+
+  .sp-bundle-card,
+  .sp-bundle-card:hover,
+  .sp-bundle-card:active,
+  .sp-bundle-arrow,
+  .sp-ledger-arrow {
+    transform: none !important;
+  }
+}
