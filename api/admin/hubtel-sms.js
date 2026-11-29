@@ -1,5 +1,5 @@
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
-import { getConfigs } from '../utils/config.js';
+import { getConfigs, invalidateConfigCache } from '../utils/config.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 
 // Format Ghanaian phone numbers (e.g. 024XXXXXXX or +23324XXXXXXX to 23324XXXXXXX)
@@ -95,6 +95,7 @@ export default async function handler(req, res) {
           .from('app_settings')
           .upsert(updates, { onConflict: 'key' });
         if (upsertErr) throw upsertErr;
+        await invalidateConfigCache();
       }
 
       return res.status(200).json({

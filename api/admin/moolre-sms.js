@@ -1,5 +1,5 @@
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
-import { getConfigs } from '../utils/config.js';
+import { getConfigs, invalidateConfigCache } from '../utils/config.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 
 /**
@@ -32,7 +32,7 @@ export default async function handler(req, res) {
       return res.status(200).json({
         success: true,
         settings: {
-          require_phone_verification: settings.require_phone_verification !== 'false',
+          require_phone_verification: settings.require_phone_verification === 'true',
           moolre_sender_id: settings.moolre_sender_id || 'Boostupgh',
           moolre_vaskey: settings.moolre_vaskey || '',
           has_vaskey: !!vasKey
@@ -71,6 +71,7 @@ export default async function handler(req, res) {
           .from('app_settings')
           .upsert(updates, { onConflict: 'key' });
         if (upsertErr) throw upsertErr;
+        await invalidateConfigCache();
       }
 
       return res.status(200).json({

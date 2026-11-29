@@ -1,4 +1,5 @@
 import { getServiceRoleClient } from '../utils/auth.js';
+import { getConfig } from '../utils/config.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { redis } from '../utils/redisClient.js';
 import { resolveDevice, banDeviceInDatabase } from '../utils/deviceAuth.js';
@@ -51,6 +52,11 @@ export default async function handler(req, res) {
 
     if (!userPassword) {
       return res.status(400).json({ error: 'Password is required.' });
+    }
+
+    const requireCaptcha = (await getConfig('require_captcha', 'false')) === 'true';
+    if (requireCaptcha && !useCaptcha) {
+      return res.status(400).json({ error: 'Please complete the CAPTCHA verification.' });
     }
 
     // 1. Check device restriction

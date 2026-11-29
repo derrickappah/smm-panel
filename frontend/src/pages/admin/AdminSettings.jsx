@@ -471,7 +471,10 @@ const AdminSettings = memo(() => {
 
       if (mData.success && hData.success) {
         toast.success('SMS Gateways & Failover Routing settings saved successfully!');
+        broadcastPaymentSettingsChanged();
+        queryClient.invalidateQueries({ queryKey: ['admin', 'payment-settings'] });
         queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
+        await invalidateBackendConfigCache();
       } else {
         toast.error('Failed to save some SMS settings.');
       }
@@ -1064,6 +1067,26 @@ const AdminSettings = memo(() => {
     updateSupportPhoneNumber.mutate(supportPhoneNumber);
   }, [updateSupportPhoneNumber, supportPhoneNumber]);
 
+  const broadcastPaymentSettingsChanged = useCallback(() => {
+    try {
+      if (typeof window !== 'undefined') {
+        sessionStorage.removeItem('boostup_cached_payment_settings');
+      }
+      if (typeof window !== 'undefined' && 'BroadcastChannel' in window) {
+        const bc = new BroadcastChannel('payment_settings_sync');
+        bc.postMessage({ type: 'payment_settings_changed', timestamp: Date.now() });
+        bc.close();
+      }
+      supabase.channel('payment-settings-realtime').send({
+        type: 'broadcast',
+        event: 'payment_settings_changed',
+        payload: { timestamp: Date.now() }
+      });
+    } catch (e) {
+      // Broadcast best effort
+    }
+  }, []);
+
   const updateRequireCaptcha = useMutation({
     mutationFn: async (enabled) => {
       const { error } = await supabase
@@ -1081,6 +1104,7 @@ const AdminSettings = memo(() => {
     },
     onSuccess: async (enabled) => {
       setRequireCaptcha(enabled);
+      broadcastPaymentSettingsChanged();
       queryClient.invalidateQueries({ queryKey: ['admin', 'payment-settings'] });
       queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
 
@@ -1114,6 +1138,57 @@ const AdminSettings = memo(() => {
     updateRequireCaptcha.mutate(checked);
   }, [updateRequireCaptcha]);
 
+  const updateRequirePhoneVerification = useMutation({
+    mutationFn: async (enabled) => {
+      const { error } = await supabase
+        .from('app_settings')
+        .upsert({
+          key: 'require_phone_verification',
+          value: enabled ? 'true' : 'false',
+          description: 'Require phone number verification via Moolre SMS during user signup'
+        }, {
+          onConflict: 'key'
+        });
+
+      if (error) throw error;
+      return enabled;
+    },
+    onSuccess: async (enabled) => {
+      setRequirePhoneVerification(enabled);
+      broadcastPaymentSettingsChanged();
+      queryClient.invalidateQueries({ queryKey: ['admin', 'payment-settings'] });
+      queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
+
+      await invalidateBackendConfigCache();
+
+      // Log settings change
+      try {
+        await logUserActivity({
+          action_type: 'settings_changed',
+          entity_type: 'settings',
+          description: `Phone verification (Moolre SMS) ${enabled ? 'enabled' : 'disabled'}`,
+          metadata: {
+            setting_key: 'require_phone_verification',
+            old_value: !enabled,
+            new_value: enabled
+          },
+          severity: 'security'
+        });
+      } catch (error) {
+        console.warn('Failed to log settings change:', error);
+      }
+
+      toast.success(`Phone verification ${enabled ? 'enabled' : 'disabled'} successfully`);
+    },
+    onError: (error) => {
+      toast.error(error.message || 'Failed to update Phone Verification setting');
+    },
+  });
+
+  const handleToggleRequirePhoneVerification = useCallback((checked) => {
+    updateRequirePhoneVerification.mutate(checked);
+  }, [updateRequirePhoneVerification]);
+
   const updateRequireOtp = useMutation({
     mutationFn: async (enabled) => {
       const { error } = await supabase
@@ -1131,6 +1206,7 @@ const AdminSettings = memo(() => {
     },
     onSuccess: async (enabled) => {
       setRequireOtp(enabled);
+      broadcastPaymentSettingsChanged();
       queryClient.invalidateQueries({ queryKey: ['admin', 'payment-settings'] });
       queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
 
@@ -1645,7 +1721,8 @@ const AdminSettings = memo(() => {
                 <Switch
                   id="phone-verification"
                   checked={requirePhoneVerification}
-                  onCheckedChange={(checked) => setRequirePhoneVerification(checked)}
+                  onCheckedChange={handleToggleRequirePhoneVerification}
+                  disabled={updateRequirePhoneVerification.isPending}
                 />
               </div>
 
