@@ -114,6 +114,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
         'combo-builder': 'combo-builder',
         'promotion-packages': 'promotion-packages',
         'payment-methods': 'payment-methods',
+        'site-settings': 'site-settings',
         'users': 'users',
         'user-search': 'user-search',
         'users/search': 'user-search',
@@ -351,6 +352,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     'combo-builder': 'Combo Service Builder',
     'promotion-packages': 'Promotion Packages',
     'payment-methods': 'Payment Methods',
+    'site-settings': 'Site Settings',
     users: 'Users',
     'user-search': 'User Search',
     'banned-users': 'Banned Users',
@@ -402,6 +404,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     { id: 'combo-builder', label: 'Combo Builder', icon: Layers },
     { id: 'promotion-packages', label: 'Promotion Packages', icon: Tag },
     { id: 'payment-methods', label: 'Payment Methods', icon: Wallet },
+    { id: 'site-settings', label: 'Site Settings', icon: Settings },
     { id: 'users', label: 'Users', icon: Users },
     { id: 'user-search', label: 'User Search', icon: Search },
     { id: 'banned-users', label: 'Banned Users', icon: ShieldAlert },
@@ -817,7 +820,14 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                 {/* Payment Methods Section */}
                 <TabsContent value="payment-methods" className="lg:mt-0">
                   <Suspense fallback={<ComponentLoader />}>
-                    <AdminSettings />
+                    <AdminSettings section="payment-methods" />
+                  </Suspense>
+                </TabsContent>
+
+                {/* Site Settings Section */}
+                <TabsContent value="site-settings" className="lg:mt-0">
+                  <Suspense fallback={<ComponentLoader />}>
+                    <AdminSettings section="site-settings" />
                   </Suspense>
                 </TabsContent>
 

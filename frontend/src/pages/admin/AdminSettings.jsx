@@ -114,7 +114,9 @@ const SortablePaymentMethodCard = ({ method, handleTogglePaymentMethod, isToggle
   );
 };
 
-const AdminSettings = memo(() => {
+const AdminSettings = memo(({ section = 'all' }) => {
+  const showPaymentMethods = section === 'all' || section === 'payment-methods';
+  const showSiteSettings = section === 'all' || section === 'site-settings';
   const queryClient = useQueryClient();
   const {
     paymentMethodSettings: remotePaymentSettings,
@@ -1394,51 +1396,52 @@ const AdminSettings = memo(() => {
 
   return (
     <div className="space-y-8 animate-in fade-in duration-500">
-      <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-        <div>
-          <h2 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent">Payment Methods</h2>
-          <p className="text-muted-foreground mt-1">Configure available payment options, deposit limits, and drag cards using the handle to set display order on user dashboard.</p>
-        </div>
-        <Button
-          onClick={() => refetch()}
-          disabled={isLoading}
-          variant="outline"
-          size="sm"
-          className="gap-2 transition-all hover:bg-gray-100"
-        >
-          <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-          Refresh Status
-        </Button>
-      </div>
-
-      <DndContext
-        sensors={paymentOrderSensors}
-        collisionDetection={closestCenter}
-        onDragEnd={handlePaymentOrderDragEnd}
-      >
-        <SortableContext
-          items={sortedPaymentMethods.map((m) => m.id)}
-          strategy={rectSortingStrategy}
-        >
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {sortedPaymentMethods.map((method) => (
-              <SortablePaymentMethodCard
-                key={method.id}
-                method={method}
-                handleTogglePaymentMethod={handleTogglePaymentMethod}
-                isTogglePending={togglePaymentMethod.isPending}
-                handleUpdateMinDeposit={handleUpdateMinDeposit}
-              />
-            ))}
+      {showPaymentMethods && (
+        <>
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div>
+              <h2 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent">Payment Methods</h2>
+              <p className="text-muted-foreground mt-1">Configure available payment options, deposit limits, and drag cards using the handle to set display order on user dashboard.</p>
+            </div>
+            <Button
+              onClick={() => refetch()}
+              disabled={isLoading}
+              variant="outline"
+              size="sm"
+              className="gap-2 transition-all hover:bg-gray-100"
+            >
+              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+              Refresh Status
+            </Button>
           </div>
-        </SortableContext>
-      </DndContext>
 
-      <Separator className="my-8" />
+          <DndContext
+            sensors={paymentOrderSensors}
+            collisionDetection={closestCenter}
+            onDragEnd={handlePaymentOrderDragEnd}
+          >
+            <SortableContext
+              items={sortedPaymentMethods.map((m) => m.id)}
+              strategy={rectSortingStrategy}
+            >
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+                {sortedPaymentMethods.map((method) => (
+                  <SortablePaymentMethodCard
+                    key={method.id}
+                    method={method}
+                    handleTogglePaymentMethod={handleTogglePaymentMethod}
+                    isTogglePending={togglePaymentMethod.isPending}
+                    handleUpdateMinDeposit={handleUpdateMinDeposit}
+                  />
+                ))}
+              </div>
+            </SortableContext>
+          </DndContext>
 
-      <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-        <div className="lg:col-span-2 space-y-6">
-          {/* Bachs Gateway Credentials */}
+          <Separator className="my-8" />
+
+          <div className="space-y-6">
+            {/* Bachs Gateway Credentials */}
           <Card className="border-2 border-indigo-100 shadow-md">
             <CardHeader className="bg-gradient-to-r from-indigo-50/60 to-purple-50/60">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
@@ -1648,10 +1651,35 @@ const AdminSettings = memo(() => {
               </Button>
             </CardFooter>
           </Card>
-        </div>
+          </div>
+        </>
+      )}
 
-        <div className="lg:col-span-1 space-y-6">
-          <Card className="border-2 border-green-100 shadow-md">
+      {showPaymentMethods && showSiteSettings && <Separator className="my-8" />}
+
+      {showSiteSettings && (
+        <>
+          {section === 'site-settings' && (
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent">Site Settings</h2>
+                <p className="text-muted-foreground mt-1">Manage support contacts, security verification, SMS gateway failover, and global post-order video settings.</p>
+              </div>
+              <Button
+                onClick={() => refetch()}
+                disabled={isLoading}
+                variant="outline"
+                size="sm"
+                className="gap-2 transition-all hover:bg-gray-100"
+              >
+                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                Refresh Status
+              </Button>
+            </div>
+          )}
+
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+            <Card className="border-2 border-green-100 shadow-md">
             <CardHeader>
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-green-100 text-green-700 rounded-lg">
@@ -1807,7 +1835,6 @@ const AdminSettings = memo(() => {
               </div>
             </CardContent>
           </Card>
-        </div>
       </div>
 
       <Separator className="my-8" />
@@ -2058,6 +2085,8 @@ const AdminSettings = memo(() => {
           </div>
         </CardContent>
       </Card>
+        </>
+      )}
     </div>
   );
 });
