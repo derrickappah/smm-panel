@@ -32,6 +32,7 @@ const WhatsAppButton = ({ message, className = "" }) => {
   const navigate = useNavigate();
   const [showPopup, setShowPopup] = useState(false);
   const [showPhoneBottomSheet, setShowPhoneBottomSheet] = useState(false);
+  const [showLiveAgentBadge, setShowLiveAgentBadge] = useState(true);
   const [hasBeenTapped, setHasBeenTapped] = useState(() => {
     // Check localStorage to see if user has already tapped the button
     return localStorage.getItem('whatsapp-button-tapped') === 'true';
@@ -151,6 +152,16 @@ const WhatsAppButton = ({ message, className = "" }) => {
     const isTikTokBrowser = /TikTok/i.test(navigator.userAgent);
     setIsTikTok(isTikTokBrowser);
   }, []);
+
+  // Cycle LIVE AGENT badge: visible for 5s, hidden for 3s
+  useEffect(() => {
+    if (!telegramUrl) return;
+    const timeout = setTimeout(
+      () => setShowLiveAgentBadge((prev) => !prev),
+      showLiveAgentBadge ? 5000 : 3000
+    );
+    return () => clearTimeout(timeout);
+  }, [telegramUrl, showLiveAgentBadge]);
 
   const getWhatsAppUrl = () => {
     const number = whatsappNumber || "";
@@ -303,7 +314,9 @@ const WhatsAppButton = ({ message, className = "" }) => {
           <div className="relative flex items-center">
             {!isDragging && (
               <div
-                className={`pointer-events-none select-none absolute top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-[#0088cc] text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-md shadow-md whitespace-nowrap opacity-95 transition-opacity duration-200 ${
+                className={`pointer-events-none select-none absolute top-1/2 -translate-y-1/2 flex items-center gap-1.5 bg-[#0088cc] text-white text-[10px] font-bold tracking-wider uppercase px-2.5 py-1 rounded-md shadow-md whitespace-nowrap transition-opacity duration-300 ${
+                  showLiveAgentBadge ? 'opacity-95' : 'opacity-0'
+                } ${
                   position.x > (typeof window !== 'undefined' ? window.innerWidth / 2 : 200)
                     ? 'right-full mr-2.5'
                     : 'left-full ml-2.5'
