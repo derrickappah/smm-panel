@@ -122,6 +122,7 @@ const AdminSettings = memo(() => {
     manualDepositDetails: remoteManualDepositDetails,
     whatsappNumber: remoteWhatsappNumber,
     supportPhoneNumber: remoteSupportPhoneNumber,
+    telegramAccount: remoteTelegramAccount,
     requireCaptcha: remoteRequireCaptcha,
     requireOtp: remoteRequireOtp,
     requirePhoneVerification: remoteRequirePhoneVerification,
@@ -136,6 +137,7 @@ const AdminSettings = memo(() => {
   const [manualDepositDetails, setManualDepositDetails] = useState(remoteManualDepositDetails);
   const [whatsappNumber, setWhatsappNumber] = useState(remoteWhatsappNumber);
   const [supportPhoneNumber, setSupportPhoneNumber] = useState(remoteSupportPhoneNumber);
+  const [telegramAccount, setTelegramAccount] = useState(remoteTelegramAccount || '');
   const [requireCaptcha, setRequireCaptcha] = useState(remoteRequireCaptcha);
   const [requireOtp, setRequireOtp] = useState(remoteRequireOtp);
   const [requirePhoneVerification, setRequirePhoneVerification] = useState(remoteRequirePhoneVerification);
@@ -414,6 +416,7 @@ const AdminSettings = memo(() => {
       setManualDepositDetails(remoteManualDepositDetails);
       setWhatsappNumber(remoteWhatsappNumber);
       setSupportPhoneNumber(remoteSupportPhoneNumber);
+      setTelegramAccount(remoteTelegramAccount || '');
       setRequireCaptcha(remoteRequireCaptcha);
       setRequireOtp(remoteRequireOtp);
       setRequirePhoneVerification(remoteRequirePhoneVerification);
@@ -426,7 +429,7 @@ const AdminSettings = memo(() => {
     fetchExpressPaySettings();
     fetchBachsSettings();
     fetchGlobalPostOrderVideoSettings();
-  }, [remotePaymentSettings, remoteMinDepositSettings, remoteManualDepositDetails, remoteWhatsappNumber, remoteSupportPhoneNumber, remoteRequireCaptcha, remoteRequireOtp, remoteRequirePhoneVerification, remoteMoolreSenderId, remotePaymentOrder, isLoading, fetchMoolreSettingsAndData, fetchExpressPaySettings, fetchBachsSettings, fetchGlobalPostOrderVideoSettings]);
+  }, [remotePaymentSettings, remoteMinDepositSettings, remoteManualDepositDetails, remoteWhatsappNumber, remoteSupportPhoneNumber, remoteTelegramAccount, remoteRequireCaptcha, remoteRequireOtp, remoteRequirePhoneVerification, remoteMoolreSenderId, remotePaymentOrder, isLoading, fetchMoolreSettingsAndData, fetchExpressPaySettings, fetchBachsSettings, fetchGlobalPostOrderVideoSettings]);
 
   const handleSaveMoolreSettings = async () => {
     setSavingMoolreConfig(true);
@@ -1067,6 +1070,44 @@ const AdminSettings = memo(() => {
     updateSupportPhoneNumber.mutate(supportPhoneNumber);
   }, [updateSupportPhoneNumber, supportPhoneNumber]);
 
+  const updateTelegramAccount = useMutation({
+    mutationFn: async (account) => {
+      const trimmed = (account || '').trim();
+
+      const { error } = await supabase
+        .from('app_settings')
+        .upsert({
+          key: 'telegram_account',
+          value: trimmed,
+          description: 'Telegram username or link for floating support icon'
+        }, {
+          onConflict: 'key'
+        });
+
+      if (error) throw error;
+      return trimmed;
+    },
+    onSuccess: (account) => {
+      setTelegramAccount(account);
+      try {
+        if (typeof window !== 'undefined') {
+          sessionStorage.removeItem('boostup_cached_payment_settings');
+        }
+      } catch {}
+      queryClient.invalidateQueries({ queryKey: ['admin', 'payment-settings'] });
+      queryClient.invalidateQueries({ queryKey: ['payment-methods'] });
+      queryClient.invalidateQueries({ queryKey: ['payment-settings'] });
+      toast.success(account ? 'Telegram account updated successfully' : 'Telegram account cleared (floating icon hidden)');
+    },
+    onError: (error) => {
+      toast.error(error.message || 'Failed to update Telegram account');
+    },
+  });
+
+  const handleSaveTelegramAccount = useCallback(() => {
+    updateTelegramAccount.mutate(telegramAccount);
+  }, [updateTelegramAccount, telegramAccount]);
+
   const broadcastPaymentSettingsChanged = useCallback(() => {
     try {
       if (typeof window !== 'undefined') {
@@ -1618,7 +1659,7 @@ const AdminSettings = memo(() => {
                 </div>
                 <div>
                   <CardTitle>Support Contacts</CardTitle>
-                  <CardDescription>WhatsApp and phone support numbers.</CardDescription>
+                  <CardDescription>WhatsApp, phone, and Telegram support contacts.</CardDescription>
                 </div>
               </div>
             </CardHeader>
@@ -1656,6 +1697,19 @@ const AdminSettings = memo(() => {
                   Format: 233... (No +)
                 </p>
               </div>
+
+              <div className="space-y-2">
+                <Label htmlFor="telegram-account">Telegram Account</Label>
+                <Input
+                  id="telegram-account"
+                  value={telegramAccount}
+                  onChange={(e) => setTelegramAccount(e.target.value)}
+                  placeholder="@username or https://t.me/username"
+                />
+                <p className="text-xs text-muted-foreground">
+                  Enter a username (e.g. @boostupgh) or full t.me link. Leave blank to hide the floating Telegram icon.
+                </p>
+              </div>
             </CardContent>
             <CardFooter className="bg-green-50/50 flex flex-col gap-2 rounded-b-xl border-t p-4">
               <Button
@@ -1675,6 +1729,15 @@ const AdminSettings = memo(() => {
               >
                 <Save className="w-4 h-4 mr-2" />
                 {updateSupportPhoneNumber.isPending ? 'Updating Phone...' : 'Update Phone Number'}
+              </Button>
+              <Button
+                onClick={handleSaveTelegramAccount}
+                disabled={updateTelegramAccount.isPending}
+                variant="outline"
+                className="w-full hover:bg-sky-50 hover:text-sky-700 border-sky-200"
+              >
+                <Save className="w-4 h-4 mr-2" />
+                {updateTelegramAccount.isPending ? 'Updating Telegram...' : 'Update Telegram Account'}
               </Button>
             </CardFooter>
           </Card>

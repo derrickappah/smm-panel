@@ -6,8 +6,18 @@ import { trackMetaEvent } from '@/lib/metaPixel';
 import HelpMenuOverlay from './HelpMenuOverlay';
 import PhoneTutorialBottomSheet from './PhoneTutorialBottomSheet';
 
+const getTelegramUrl = (account) => {
+  const trimmed = (account || '').trim();
+  if (!trimmed) return '';
+  if (/^https?:\/\//i.test(trimmed)) return trimmed;
+  if (/^(t\.me|telegram\.me)\//i.test(trimmed)) return `https://${trimmed}`;
+  const cleanHandle = trimmed.replace(/^@+/, '');
+  return cleanHandle ? `https://t.me/${cleanHandle}` : '';
+};
+
 const WhatsAppButton = ({ message, className = "" }) => {
-  const { whatsappNumber, supportPhoneNumber } = usePaymentMethods();
+  const { whatsappNumber, telegramAccount } = usePaymentMethods();
+  const telegramUrl = getTelegramUrl(telegramAccount);
   const buttonRef = useRef(null);
   const [isDragging, setIsDragging] = useState(false);
   const [position, setPosition] = useState(() => {
@@ -41,7 +51,7 @@ const WhatsAppButton = ({ message, className = "" }) => {
   // Update position when window resizes
   useEffect(() => {
     const handleResize = () => {
-      const maxY = window.innerHeight - (supportPhoneNumber ? 150 : 80);
+      const maxY = window.innerHeight - (telegramUrl ? 150 : 80);
       setPosition(prev => {
         if (!hasDragged) {
           return {
@@ -58,7 +68,7 @@ const WhatsAppButton = ({ message, className = "" }) => {
 
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
-  }, [supportPhoneNumber, hasDragged]);
+  }, [telegramUrl, hasDragged]);
 
   const handleMouseDown = (e) => {
     // Start dragging when clicking anywhere on the container (but not on the image or svg)
@@ -99,7 +109,7 @@ const WhatsAppButton = ({ message, className = "" }) => {
 
       // Keep button within viewport bounds
       const maxX = window.innerWidth - 80;
-      const maxY = window.innerHeight - (supportPhoneNumber ? 150 : 80);
+      const maxY = window.innerHeight - (telegramUrl ? 150 : 80);
 
       setPosition({
         x: Math.max(0, Math.min(newX, maxX)),
@@ -117,7 +127,7 @@ const WhatsAppButton = ({ message, className = "" }) => {
 
       // Keep button within viewport bounds
       const maxX = window.innerWidth - 80;
-      const maxY = window.innerHeight - (supportPhoneNumber ? 150 : 80);
+      const maxY = window.innerHeight - (telegramUrl ? 150 : 80);
 
       setPosition({
         x: Math.max(0, Math.min(newX, maxX)),
@@ -148,12 +158,6 @@ const WhatsAppButton = ({ message, className = "" }) => {
     const cleanNumber = number.replace(/\D/g, '');
     const finalNumber = cleanNumber.startsWith('0') ? cleanNumber.substring(1) : cleanNumber;
     return `https://wa.me/233${finalNumber}`;
-  };
-
-  const getCallUrl = () => {
-    const number = supportPhoneNumber || "";
-    const cleanNumber = number.replace(/\D/g, '');
-    return `tel:${cleanNumber}`;
   };
 
   // Add global mouse and touch event listeners when dragging
@@ -295,24 +299,31 @@ const WhatsAppButton = ({ message, className = "" }) => {
           </div>
         </button>
 
-        {supportPhoneNumber && (
+        {telegramUrl && (
           <button
-            onClick={(e) => {
+            onClick={() => {
               if (!hasDragged) {
                 setHasBeenTapped(true);
-                setShowPhoneBottomSheet(true);
+                window.open(telegramUrl, '_blank', 'noopener,noreferrer');
               }
             }}
-            className="bg-blue-600 hover:bg-blue-700 text-white p-4 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 relative flex items-center justify-center"
-            aria-label="Help and Tutorials"
-            title="Help and Tutorials"
+            className="bg-[#229ED9] hover:bg-[#1e8cc2] text-white p-4 rounded-full shadow-lg hover:shadow-xl transition-all duration-300 focus:outline-none focus:ring-2 focus:ring-[#229ED9] focus:ring-offset-2 relative flex items-center justify-center"
+            aria-label="Chat on Telegram"
+            title="Chat on Telegram"
             style={{
               cursor: isDragging ? 'grabbing' : 'pointer',
               width: '56px',
               height: '56px'
             }}
           >
-            <Phone className="w-5 h-5 select-none pointer-events-none" />
+            <svg
+              viewBox="0 0 24 24"
+              fill="currentColor"
+              className="w-6 h-6 select-none pointer-events-none"
+              aria-hidden="true"
+            >
+              <path d="M11.944 0A12 12 0 0 0 0 12a12 12 0 0 0 12 12 12 12 0 0 0 12-12A12 12 0 0 0 12 0a12 12 0 0 0-.056 0zm4.962 7.224c.1-.002.321.023.465.14a.506.506 0 0 1 .171.325c.016.093.036.306.02.472-.18 1.898-.962 6.502-1.36 8.627-.168.9-.499 1.201-.82 1.23-.696.065-1.225-.46-1.9-.902-1.056-.693-1.653-1.124-2.678-1.8-1.185-.78-.417-1.21.258-1.91.177-.184 3.247-2.977 3.307-3.23.007-.032.014-.15-.056-.212s-.174-.041-.249-.024c-.106.024-1.793 1.14-5.061 3.345-.48.33-.913.49-1.302.48-.428-.008-1.252-.241-1.865-.44-.752-.245-1.349-.374-1.297-.789.027-.216.325-.437.893-.663 3.498-1.524 5.83-2.529 6.998-3.014 3.332-1.386 4.025-1.627 4.476-1.635z" />
+            </svg>
           </button>
         )}
       </div>

@@ -51,6 +51,7 @@ export const DEFAULT_PAYMENT_SETTINGS = {
   },
   whatsappNumber: '0500861771',
   supportPhoneNumber: '0500861771',
+  telegramAccount: '',
   requireCaptcha: false, // Default to false (Admins can toggle on/off)
   requireOtp: false, // Default to false (Admins can toggle on/off)
   requirePhoneVerification: false, // Default to false (Admins can toggle on/off via Moolre SMS)
@@ -125,7 +126,8 @@ export const fetchPaymentSettingsFn = async () => {
       'hubtel_sender_id',
       'primary_sms_provider',
       'fallback_sms_provider',
-      'support_phone_number'
+      'support_phone_number',
+      'telegram_account'
     ]);
 
   if (error) {
@@ -221,6 +223,11 @@ export const fetchPaymentSettingsFn = async () => {
 
   // Parse Support Phone Number
   settings.supportPhoneNumber = getString('support_phone_number', DEFAULT_PAYMENT_SETTINGS.supportPhoneNumber);
+
+  // Parse Telegram Account (preserve empty string so admins can hide the icon)
+  settings.telegramAccount = rawSettings['telegram_account'] !== undefined
+    ? rawSettings['telegram_account']
+    : DEFAULT_PAYMENT_SETTINGS.telegramAccount;
 
   // Parse CAPTCHA
   settings.requireCaptcha = getEnabled('require_captcha', DEFAULT_PAYMENT_SETTINGS.requireCaptcha);
@@ -399,6 +406,7 @@ export const usePaymentMethods = () => {
     manualDepositDetails: data?.manualDepositDetails || DEFAULT_PAYMENT_SETTINGS.manualDepositDetails,
     whatsappNumber: data?.whatsappNumber || DEFAULT_PAYMENT_SETTINGS.whatsappNumber,
     supportPhoneNumber: data?.supportPhoneNumber || DEFAULT_PAYMENT_SETTINGS.supportPhoneNumber,
+    telegramAccount: data?.telegramAccount ?? DEFAULT_PAYMENT_SETTINGS.telegramAccount,
     requireCaptcha: data?.requireCaptcha ?? DEFAULT_PAYMENT_SETTINGS.requireCaptcha,
     requireOtp: data?.requireOtp ?? DEFAULT_PAYMENT_SETTINGS.requireOtp,
     requirePhoneVerification: data?.requirePhoneVerification ?? DEFAULT_PAYMENT_SETTINGS.requirePhoneVerification,
