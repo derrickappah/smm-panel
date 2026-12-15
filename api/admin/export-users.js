@@ -1,12 +1,116 @@
 /**
  * Advanced Admin User Export Server Action Endpoint
- * 
+ *
  * Path: /api/admin/export-users
- * Description: Server action for filtering and exporting users to CSV, JSON, or Excel with custom column selection, date ranges, and live preview count.
+ * Description: Server action for filtering and exporting all users to CSV, JSON, or Excel
+ * using keyset-paginated Postgres RPCs (admin_export_users_count / admin_export_users_page).
  */
 
 import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
 import zlib from 'zlib';
+
+const DEFAULT_COLUMNS = [
+  'name',
+  'email',
+  'phone_number',
+  'role',
+  'balance',
+  'total_spend',
+  'total_orders',
+  'created_at',
+  'last_seen_at'
+];
+
+const COLUMN_LABELS = {
+  id: 'User ID',
+  name: 'Full Name',
+  email: 'Email Address',
+  phone_number: 'Phone Number',
+  role: 'Role',
+  balance: 'Balance (GHS ₵)',
+  referral_code: 'Referral Code',
+  referred_by: 'Referred By',
+  total_spend: 'Total Spent (GHS ₵)',
+  total_orders: 'Total Orders',
+  total_deposits: 'Total Deposited (GHS ₵)',
+  created_at: 'Date Joined',
+  last_seen_at: 'Last Active Date'
+};
+
+// CSV Formula / DDE Sanitizer against injection
+function sanitizeCell(val) {
+  const str = String(val ?? '');
+  if (/^[=+\-@\t\r]/.test(str)) {
+    return `'${str}`;
+  }
+  return str;
+}
+
+function parseDateParam(value, endOfDay = false) {
+  if (!value || typeof value !== 'string' || !value.trim()) return null;
+  const trimmed = value.trim();
+  const isoCandidate = /^\d{4}-\d{2}-\d{2}$/.test(trimmed)
+    ? `${trimmed}${endOfDay ? 'T23:59:59.999Z' : 'T00:00:00.000Z'}`
+    : trimmed;
+  const d = new Date(isoCandidate);
+  if (Number.isNaN(d.getTime())) {
+    throw new Error(`Invalid date value: ${value}`);
+  }
+  return d.toISOString();
+}
+
+function formatJsonRow(u, effectiveCols) {
+  const obj = {};
+  effectiveCols.forEach((col) => {
+    const label = COLUMN_LABELS[col] || col;
+    if (col === 'total_spend') obj[label] = Math.round(Number(u.total_spend || 0) * 100) / 100;
+    else if (col === 'total_orders') obj[label] = Number(u.total_orders || 0);
+    else if (col === 'total_deposits') obj[label] = Math.round(Number(u.total_deposits || 0) * 100) / 100;
+    else if (col === 'balance') obj[label] = Math.round(Number(u.balance || 0) * 100) / 100;
+    else if (col === 'created_at') obj[label] = u.created_at ? new Date(u.created_at).toISOString() : null;
+    else if (col === 'last_seen_at') obj[label] = u.last_seen_at ? new Date(u.last_seen_at).toISOString() : null;
+    else obj[label] = u[col] ?? '';
+  });
+  return obj;
+}
+
+function formatDelimitedRows(rows, effectiveCols, exportFormat, includeHeader) {
+  const delimiter = exportFormat === 'excel' ? '\t' : ',';
+  const lines = [];
+
+  if (includeHeader) {
+    const headers = effectiveCols.map((c) => {
+      const label = COLUMN_LABELS[c] || c;
+      if (delimiter === ',') {
+        return `"${String(label).replace(/"/g, '""')}"`;
+      }
+      return String(label).replace(/[\t\r\n]/g, ' ');
+    });
+    lines.push(headers.join(delimiter));
+  }
+
+  for (const u of rows) {
+    const row = effectiveCols.map((col) => {
+      let cellVal = '';
+      if (col === 'total_spend') cellVal = (Math.round(Number(u.total_spend || 0) * 100) / 100).toFixed(2);
+      else if (col === 'total_orders') cellVal = String(Number(u.total_orders || 0));
+      else if (col === 'total_deposits') cellVal = (Math.round(Number(u.total_deposits || 0) * 100) / 100).toFixed(2);
+      else if (col === 'balance') cellVal = (Math.round(Number(u.balance || 0) * 100) / 100).toFixed(2);
+      else if (col === 'created_at') cellVal = u.created_at ? new Date(u.created_at).toISOString() : '';
+      else if (col === 'last_seen_at') cellVal = u.last_seen_at ? new Date(u.last_seen_at).toISOString() : 'Never';
+      else cellVal = u[col] ?? '';
+
+      const sanitized = sanitizeCell(cellVal);
+      if (delimiter === ',') {
+        return `"${String(sanitized).replace(/"/g, '""')}"`;
+      }
+      return String(sanitized).replace(/[\t\r\n]/g, ' ');
+    });
+    lines.push(row.join(delimiter));
+  }
+
+  return lines.join('\n');
+}
 
 export default async function handler(req, res) {
   // CORS Headers
@@ -43,7 +147,7 @@ export default async function handler(req, res) {
       });
     }
 
-    const body = req.method === 'POST' ? req.body : req.query;
+    const body = req.method === 'POST' ? (req.body || {}) : (req.query || {});
     const {
       startDate,
       endDate,
@@ -54,10 +158,26 @@ export default async function handler(req, res) {
       activityFilter = 'all', // 'all' | 'active_30d' | 'inactive_30d'
       depositFilter = 'all', // 'all' | 'has_deposited' | 'no_deposits'
       exportFormat = 'csv', // 'csv' | 'json' | 'excel'
-      selectedColumns = ['name', 'email', 'phone_number', 'role', 'balance', 'total_spend', 'total_orders', 'created_at', 'last_seen_at'],
-      exportLimit = 10000, // Default to 10,000 records
-      previewCountOnly = false
+      selectedColumns = DEFAULT_COLUMNS,
+      previewCountOnly = false,
+      mode = 'legacy', // 'page' | 'legacy'
+      cursorCreatedAt = null,
+      cursorId = null,
+      pageSize = 5000,
+      includeHeader = false,
+      exportLimit = 10000
     } = body;
+
+    let parsedStartDate = null;
+    let parsedEndDate = null;
+    try {
+      parsedStartDate = parseDateParam(startDate, false);
+      parsedEndDate = parseDateParam(endDate, true);
+    } catch (dateErr) {
+      return res.status(400).json({ error: dateErr.message });
+    }
+
+    const safeDateField = dateField === 'last_seen_at' ? 'last_seen_at' : 'created_at';
 
     let supabase;
     try {
@@ -66,219 +186,132 @@ export default async function handler(req, res) {
       supabase = authResult.supabase;
     }
 
-    // Helper builder for profiles query
-    const buildProfilesQuery = () => {
-      let q = supabase.from('profiles').select('id, name, email, role, balance, phone_number, referral_code, referred_by, created_at, updated_at, last_seen_at, terms_accepted_at', { count: 'exact' });
-      if (startDate) {
-        q = q.gte(dateField, new Date(startDate).toISOString());
-      }
-      if (endDate) {
-        q = q.lte(dateField, new Date(endDate + 'T23:59:59.999Z').toISOString());
-      }
-      if (roleFilter && roleFilter !== 'all') {
-        q = q.eq('role', roleFilter);
-      }
-      if (balanceFilter === 'positive') {
-        q = q.gt('balance', 0);
-      } else if (balanceFilter === 'zero') {
-        q = q.or('balance.eq.0,balance.is.null');
-      }
-      if (activityFilter === 'active_30d') {
-        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-        q = q.gte('last_seen_at', thirtyDaysAgo);
-      } else if (activityFilter === 'inactive_30d') {
-        const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-        q = q.or(`last_seen_at.lt.${thirtyDaysAgo},last_seen_at.is.null`);
-      }
-      return q.order('created_at', { ascending: false });
+    const baseFilterParams = {
+      p_start_date: parsedStartDate,
+      p_end_date: parsedEndDate,
+      p_date_field: safeDateField,
+      p_role_filter: roleFilter || 'all',
+      p_balance_filter: balanceFilter || 'all',
+      p_ban_filter: banFilter || 'all',
+      p_activity_filter: activityFilter || 'all',
+      p_deposit_filter: depositFilter || 'all'
     };
 
-    // If only previewing match count
+    // 2. Preview count mode (accurate across all filters including banFilter & depositFilter)
     if (previewCountOnly) {
-      const { count, error: countErr } = await buildProfilesQuery().limit(1);
-      if (countErr) throw countErr;
+      const { data: countData, error: countErr } = await supabase.rpc(
+        'admin_export_users_count',
+        baseFilterParams
+      );
+      if (countErr) {
+        console.error('Count RPC error:', countErr);
+        return res.status(500).json({ error: 'Failed to count matching users' });
+      }
       return res.status(200).json({
         success: true,
-        count: count || 0
+        count: Number(countData || 0)
       });
     }
 
-    // Always fetch ALL matching records from the database
-    const { count: totalMatchCount, error: countErr } = await buildProfilesQuery().limit(1);
-    if (countErr) {
-      console.error('Count query error:', countErr);
-      return res.status(500).json({ error: 'Failed to count matching users' });
-    }
+    const activeCols = Array.isArray(selectedColumns) && selectedColumns.length > 0
+      ? selectedColumns.filter((c) => Object.prototype.hasOwnProperty.call(COLUMN_LABELS, c))
+      : DEFAULT_COLUMNS;
+    const effectiveCols = activeCols.length > 0 ? activeCols : DEFAULT_COLUMNS;
 
-    const totalToFetch = totalMatchCount || 0;
-    const BATCH_SIZE = 1000;
-    const CONCURRENCY = 8; // 8 parallel requests per step (8,000 items per roundtrip)
-    let allUsers = [];
+    const needsStats =
+      effectiveCols.includes('total_spend') ||
+      effectiveCols.includes('total_orders') ||
+      effectiveCols.includes('total_deposits');
 
-    for (let offset = 0; offset < totalToFetch; offset += BATCH_SIZE * CONCURRENCY) {
-      const promises = [];
-      for (let c = 0; c < CONCURRENCY; c++) {
-        const pageFrom = offset + (c * BATCH_SIZE);
-        if (pageFrom >= totalToFetch) break;
-        const pageTo = Math.min(pageFrom + BATCH_SIZE - 1, totalToFetch - 1);
-        promises.push(buildProfilesQuery().range(pageFrom, pageTo));
-      }
+    // 3. Keyset-paginated chunk mode (scales to 100k+ users without timeout/OOM/payload limits)
+    if (mode === 'page') {
+      const safePageSize = Math.min(Math.max(Number(pageSize) || 5000, 1), 5000);
 
-      const results = await Promise.all(promises);
-      for (const resBatch of results) {
-        if (resBatch.error) {
-          console.warn('Batch fetch warning:', resBatch.error.message);
-        }
-        if (resBatch.data && resBatch.data.length > 0) {
-          allUsers = allUsers.concat(resBatch.data);
-        }
-      }
-    }
+      const { data: rows, error: pageErr } = await supabase.rpc('admin_export_users_page', {
+        ...baseFilterParams,
+        p_include_stats: needsStats,
+        p_cursor_created_at: cursorCreatedAt || null,
+        p_cursor_id: cursorId || null,
+        p_page_size: safePageSize
+      });
 
-    let filteredUsers = allUsers;
-
-    // Filter by Banned status if specified
-    if (banFilter && banFilter !== 'all') {
-      const { data: bannedList } = await supabase.from('banned_users').select('user_id');
-      const bannedUserIds = new Set((bannedList || []).map(b => b.user_id));
-
-      if (banFilter === 'banned') {
-        filteredUsers = filteredUsers.filter(u => bannedUserIds.has(u.id));
-      } else if (banFilter === 'active') {
-        filteredUsers = filteredUsers.filter(u => !bannedUserIds.has(u.id));
-      }
-    }
-
-    // Check if order/deposit statistics are required by selected columns or deposit filter
-    const activeCols = Array.isArray(selectedColumns) && selectedColumns.length > 0 ? selectedColumns : [];
-    const needsStats = activeCols.includes('total_spend') || activeCols.includes('total_orders') || activeCols.includes('total_deposits') || depositFilter !== 'all';
-
-    const ordersMap = new Map();
-    const depositsMap = new Map();
-
-    if (needsStats && filteredUsers.length > 0) {
-      const userIds = filteredUsers.map(u => u.id);
-      const CHUNK_SIZE = 500;
-
-      // Process user IDs in chunks of 500 to stay within URL parameter boundaries
-      for (let i = 0; i < userIds.length; i += CHUNK_SIZE) {
-        const chunkUserIds = userIds.slice(i, i + CHUNK_SIZE);
-        const [ordersRes, depositsRes] = await Promise.all([
-          supabase.from('orders').select('user_id, total_cost, status').in('user_id', chunkUserIds),
-          supabase.from('transactions').select('user_id, amount, status').eq('type', 'deposit').in('user_id', chunkUserIds)
-        ]);
-
-        (ordersRes.data || []).forEach(o => {
-          if (!ordersMap.has(o.user_id)) ordersMap.set(o.user_id, { count: 0, totalSpent: 0 });
-          const entry = ordersMap.get(o.user_id);
-          entry.count += 1;
-          if (o.status !== 'canceled' && o.status !== 'refunded') {
-            entry.totalSpent += Number(o.total_cost || 0);
-          }
-        });
-
-        (depositsRes.data || []).forEach(d => {
-          if (!depositsMap.has(d.user_id)) depositsMap.set(d.user_id, { count: 0, totalDeposited: 0 });
-          const entry = depositsMap.get(d.user_id);
-          entry.count += 1;
-          if (d.status === 'approved' || d.status === 'completed') {
-            entry.totalDeposited += Number(d.amount || 0);
-          }
+      if (pageErr) {
+        console.error('Export page RPC error:', pageErr);
+        return res.status(500).json({
+          error: 'Failed to fetch user export page',
+          message: pageErr.message
         });
       }
-    }
 
-    // Filter by Deposit Status if specified
-    if (depositFilter === 'has_deposited') {
-      filteredUsers = filteredUsers.filter(u => (depositsMap.get(u.id)?.totalDeposited || 0) > 0);
-    } else if (depositFilter === 'no_deposits') {
-      filteredUsers = filteredUsers.filter(u => (depositsMap.get(u.id)?.totalDeposited || 0) === 0);
-    }
+      const pageRows = Array.isArray(rows) ? rows : [];
+      const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
+      const hasMore = pageRows.length === safePageSize;
+      const nextCursor = lastRow
+        ? { created_at: lastRow.created_at, id: lastRow.id }
+        : null;
 
-    // Map column keys to human labels
-    const columnLabels = {
-      id: 'User ID',
-      name: 'Full Name',
-      email: 'Email Address',
-      phone_number: 'Phone Number',
-      role: 'Role',
-      balance: 'Balance (GHS ₵)',
-      referral_code: 'Referral Code',
-      referred_by: 'Referred By',
-      total_spend: 'Total Spent (GHS ₵)',
-      total_orders: 'Total Orders',
-      total_deposits: 'Total Deposited (GHS ₵)',
-      created_at: 'Date Joined',
-      last_seen_at: 'Last Active Date'
-    };
-
-    const effectiveCols = activeCols.length > 0
-      ? activeCols
-      : ['name', 'email', 'phone_number', 'role', 'balance', 'total_spend', 'total_orders', 'created_at', 'last_seen_at'];
-
-    // CSV Formula / DDE Sanitizer against injection
-    const sanitizeCell = (val) => {
-      const str = String(val ?? '');
-      if (/^[=\+\-@\t\r]/.test(str)) {
-        return `'${str}`;
+      if (exportFormat === 'json') {
+        const formattedRows = pageRows.map((u) => formatJsonRow(u, effectiveCols));
+        return res.status(200).json({
+          success: true,
+          format: 'json',
+          rows: formattedRows,
+          count: pageRows.length,
+          hasMore,
+          nextCursor
+        });
       }
-      return str;
-    };
 
-    // Format JSON Response
+      const chunk = formatDelimitedRows(pageRows, effectiveCols, exportFormat, Boolean(includeHeader));
+      return res.status(200).json({
+        success: true,
+        format: exportFormat,
+        chunk,
+        count: pageRows.length,
+        hasMore,
+        nextCursor
+      });
+    }
+
+    // 4. Legacy single-request mode (for small exports / backwards compatibility)
+    const maxLegacyRows = Math.min(Math.max(Number(exportLimit) || 10000, 1), 20000);
+    const allRows = [];
+    let curCreatedAt = null;
+    let curId = null;
+
+    while (allRows.length < maxLegacyRows) {
+      const remaining = maxLegacyRows - allRows.length;
+      const batchLimit = Math.min(5000, remaining);
+      const { data: rows, error: pageErr } = await supabase.rpc('admin_export_users_page', {
+        ...baseFilterParams,
+        p_include_stats: needsStats,
+        p_cursor_created_at: curCreatedAt,
+        p_cursor_id: curId,
+        p_page_size: batchLimit
+      });
+
+      if (pageErr) {
+        console.error('Legacy export page RPC error:', pageErr);
+        return res.status(500).json({ error: 'Failed to fetch users for export' });
+      }
+
+      if (!rows || rows.length === 0) break;
+      allRows.push(...rows);
+
+      if (rows.length < batchLimit) break;
+      const last = rows[rows.length - 1];
+      curCreatedAt = last.created_at;
+      curId = last.id;
+    }
+
     if (exportFormat === 'json') {
-      const formattedJson = filteredUsers.map(u => {
-        const orderStats = ordersMap.get(u.id) || { count: 0, totalSpent: 0 };
-        const depositStats = depositsMap.get(u.id) || { count: 0, totalDeposited: 0 };
-
-        const obj = {};
-        effectiveCols.forEach(col => {
-          if (col === 'total_spend') obj[columnLabels[col]] = Math.round(orderStats.totalSpent * 100) / 100;
-          else if (col === 'total_orders') obj[columnLabels[col]] = orderStats.count;
-          else if (col === 'total_deposits') obj[columnLabels[col]] = Math.round(depositStats.totalDeposited * 100) / 100;
-          else if (col === 'balance') obj[columnLabels[col]] = Math.round(Number(u.balance || 0) * 100) / 100;
-          else if (col === 'created_at') obj[columnLabels[col]] = u.created_at ? new Date(u.created_at).toISOString() : null;
-          else if (col === 'last_seen_at') obj[columnLabels[col]] = u.last_seen_at ? new Date(u.last_seen_at).toISOString() : null;
-          else obj[columnLabels[col]] = u[col] ?? '';
-        });
-        return obj;
-      });
-
+      const formattedJson = allRows.map((u) => formatJsonRow(u, effectiveCols));
       res.setHeader('Content-Type', 'application/json; charset=utf-8');
       res.setHeader('Content-Disposition', `attachment; filename=users_export_${new Date().toISOString().split('T')[0]}.json`);
       return res.status(200).json(formattedJson);
     }
 
-    // Format CSV / Excel TSV Content
-    const delimiter = exportFormat === 'excel' ? '\t' : ',';
-    const headers = effectiveCols.map(c => columnLabels[c] || c);
-    const csvRows = [headers.join(delimiter)];
-
-    filteredUsers.forEach(u => {
-      const orderStats = ordersMap.get(u.id) || { count: 0, totalSpent: 0 };
-      const depositStats = depositsMap.get(u.id) || { count: 0, totalDeposited: 0 };
-
-      const row = effectiveCols.map(col => {
-        let cellVal = '';
-        if (col === 'total_spend') cellVal = (Math.round(orderStats.totalSpent * 100) / 100).toFixed(2);
-        else if (col === 'total_orders') cellVal = String(orderStats.count);
-        else if (col === 'total_deposits') cellVal = (Math.round(depositStats.totalDeposited * 100) / 100).toFixed(2);
-        else if (col === 'balance') cellVal = (Math.round(Number(u.balance || 0) * 100) / 100).toFixed(2);
-        else if (col === 'created_at') cellVal = u.created_at ? new Date(u.created_at).toLocaleString() : '';
-        else if (col === 'last_seen_at') cellVal = u.last_seen_at ? new Date(u.last_seen_at).toLocaleString() : 'Never';
-        else cellVal = u[col] ?? '';
-
-        const sanitized = sanitizeCell(cellVal);
-        if (delimiter === ',') {
-          return `"${String(sanitized).replace(/"/g, '""')}"`;
-        }
-        return String(sanitized).replace(/[\t\r\n]/g, ' ');
-      });
-
-      csvRows.push(row.join(delimiter));
-    });
-
-    const fileContent = csvRows.join('\n');
+    const fileContent = formatDelimitedRows(allRows, effectiveCols, exportFormat, true);
     const gzipped = zlib.gzipSync(Buffer.from(fileContent, 'utf-8'));
 
     const fileExt = exportFormat === 'excel' ? 'xls' : 'csv';
@@ -289,7 +322,6 @@ export default async function handler(req, res) {
     res.setHeader('Content-Disposition', `attachment; filename=users_export_${new Date().toISOString().split('T')[0]}.${fileExt}`);
 
     return res.status(200).send(gzipped);
-
   } catch (err) {
     console.error('Advanced user export endpoint error:', err);
     return res.status(500).json({

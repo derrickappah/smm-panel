@@ -1,11 +1,11 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { 
   Download, Calendar, Filter, FileText, CheckSquare, Square, 
-  RefreshCw, CheckCircle2, Users, FileSpreadsheet, Code, Shield, DollarSign, Clock
+  RefreshCw, CheckCircle2, Users, FileSpreadsheet, Code, Shield, DollarSign, Clock, X
 } from 'lucide-react';
 import { toast } from 'sonner';
 
@@ -47,6 +47,8 @@ const AdminUserExport = () => {
   const [previewCount, setPreviewCount] = useState(null);
   const [previewLoading, setPreviewLoading] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [exportProgress, setExportProgress] = useState({ fetched: 0, total: 0 });
+  const abortControllerRef = useRef(null);
 
   // Quick Date Presets
   const applyDatePreset = (preset) => {
@@ -124,45 +126,144 @@ const AdminUserExport = () => {
     fetchPreviewCount();
   }, [fetchPreviewCount]);
 
-  // Execute Export Server Action
+  const handleCancelExport = () => {
+    if (abortControllerRef.current) {
+      abortControllerRef.current.abort();
+    }
+  };
+
+  // Execute Chunked Keyset-Paginated Export
   const handleExportUsers = async () => {
     if (selectedColumns.length === 0) {
       toast.error('Please select at least one column to export');
       return;
     }
 
+    const controller = new AbortController();
+    abortControllerRef.current = controller;
     setExporting(true);
+    setExportProgress({ fetched: 0, total: previewCount || 0 });
+
+    const PAGE_SIZE = 5000;
+    const MAX_RETRIES = 2;
+
     try {
       const session = (await supabase.auth.getSession()).data.session;
       const token = session?.access_token;
-
-      const res = await fetch('/api/admin/export-users', {
-        method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Authorization': `Bearer ${token}`
-        },
-        body: JSON.stringify({
-          startDate,
-          endDate,
-          dateField,
-          roleFilter,
-          balanceFilter,
-          banFilter,
-          activityFilter,
-          depositFilter,
-          exportFormat,
-          selectedColumns
-        })
-      });
-
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || errJson.message || 'Export failed');
+      if (!token) {
+        throw new Error('Authentication session expired. Please refresh and sign in again.');
       }
 
-      // Convert response stream to downloadable file blob
-      const blob = await res.blob();
+      const blobParts = [];
+      if (exportFormat === 'json') {
+        blobParts.push('[');
+      } else {
+        // UTF-8 BOM for clean Excel compatibility
+        blobParts.push('\uFEFF');
+      }
+
+      let cursorCreatedAt = null;
+      let cursorId = null;
+      let hasMore = true;
+      let pageIndex = 0;
+      let totalFetched = 0;
+      let isFirstJsonRow = true;
+
+      while (hasMore) {
+        if (controller.signal.aborted) {
+          throw new DOMException('Export cancelled', 'AbortError');
+        }
+
+        let pageData = null;
+        let lastErr = null;
+
+        for (let attempt = 0; attempt <= MAX_RETRIES; attempt++) {
+          try {
+            const res = await fetch('/api/admin/export-users', {
+              method: 'POST',
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': `Bearer ${token}`
+              },
+              signal: controller.signal,
+              body: JSON.stringify({
+                startDate,
+                endDate,
+                dateField,
+                roleFilter,
+                balanceFilter,
+                banFilter,
+                activityFilter,
+                depositFilter,
+                exportFormat,
+                selectedColumns,
+                mode: 'page',
+                pageSize: PAGE_SIZE,
+                cursorCreatedAt,
+                cursorId,
+                includeHeader: pageIndex === 0
+              })
+            });
+
+            if (!res.ok) {
+              const errJson = await res.json().catch(() => ({}));
+              throw new Error(errJson.error || errJson.message || `Export failed (HTTP ${res.status})`);
+            }
+
+            pageData = await res.json();
+            if (!pageData.success) {
+              throw new Error(pageData.error || 'Failed to fetch export chunk');
+            }
+            lastErr = null;
+            break;
+          } catch (err) {
+            if (err.name === 'AbortError') throw err;
+            lastErr = err;
+            if (attempt < MAX_RETRIES) {
+              await new Promise((r) => setTimeout(r, 1000 * (attempt + 1)));
+            }
+          }
+        }
+
+        if (lastErr) throw lastErr;
+
+        if (exportFormat === 'json') {
+          const rows = Array.isArray(pageData.rows) ? pageData.rows : [];
+          if (rows.length > 0) {
+            const serialized = rows.map((r) => JSON.stringify(r)).join(',\n');
+            blobParts.push(isFirstJsonRow ? `\n${serialized}` : `,\n${serialized}`);
+            isFirstJsonRow = false;
+          }
+        } else if (pageData.chunk) {
+          blobParts.push(pageIndex === 0 ? pageData.chunk : `\n${pageData.chunk}`);
+        }
+
+        totalFetched += Number(pageData.count || 0);
+        setExportProgress({
+          fetched: totalFetched,
+          total: Math.max(previewCount || 0, totalFetched)
+        });
+
+        hasMore = Boolean(pageData.hasMore && pageData.nextCursor);
+        if (hasMore) {
+          cursorCreatedAt = pageData.nextCursor.created_at;
+          cursorId = pageData.nextCursor.id;
+        }
+        pageIndex += 1;
+      }
+
+      if (exportFormat === 'json') {
+        blobParts.push('\n]');
+      }
+
+      const mimeType =
+        exportFormat === 'json'
+          ? 'application/json; charset=utf-8'
+          : exportFormat === 'excel'
+            ? 'application/vnd.ms-excel; charset=utf-8'
+            : 'text/csv; charset=utf-8';
+
+      const blob = new Blob(blobParts, { type: mimeType });
       const downloadUrl = window.URL.createObjectURL(blob);
       const link = document.createElement('a');
       link.href = downloadUrl;
@@ -173,11 +274,16 @@ const AdminUserExport = () => {
       link.remove();
       window.URL.revokeObjectURL(downloadUrl);
 
-      toast.success(`Successfully exported users as ${exportFormat.toUpperCase()}`);
+      toast.success(`Successfully exported ${totalFetched.toLocaleString()} users as ${exportFormat.toUpperCase()}`);
     } catch (err) {
-      console.error('Export users error:', err);
-      toast.error(err.message || 'Export failed');
+      if (err.name === 'AbortError') {
+        toast.info('User export cancelled');
+      } else {
+        console.error('Export users error:', err);
+        toast.error(err.message || 'Export failed');
+      }
     } finally {
+      abortControllerRef.current = null;
       setExporting(false);
     }
   };
@@ -403,29 +509,70 @@ const AdminUserExport = () => {
               {previewLoading ? (
                 <span className="text-sm font-bold text-indigo-600 animate-pulse">Calculating...</span>
               ) : (
-                <span className="text-base sm:text-lg font-extrabold text-indigo-950">{previewCount ?? 0} Users</span>
+                <span className="text-base sm:text-lg font-extrabold text-indigo-950">{(previewCount ?? 0).toLocaleString()} Users</span>
               )}
             </div>
           </div>
 
-          <Button
-            onClick={handleExportUsers}
-            disabled={exporting || selectedColumns.length === 0}
-            className="w-full lg:w-auto h-12 sm:h-14 px-8 text-sm sm:text-base font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-lg hover:shadow-indigo-200 transition-all flex items-center justify-center gap-2"
-          >
-            {exporting ? (
-              <>
-                <RefreshCw className="w-5 h-5 animate-spin" />
-                <span>Downloading Export...</span>
-              </>
-            ) : (
-              <>
-                <Download className="w-5 h-5" />
-                <span>Export {previewCount ? `${previewCount} Users` : 'All Data'}</span>
-              </>
+          <div className="flex items-center gap-2 w-full lg:w-auto">
+            {exporting && (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={handleCancelExport}
+                className="h-12 sm:h-14 px-4 text-sm font-bold border-red-200 text-red-600 hover:bg-red-50 rounded-xl flex items-center gap-1.5"
+              >
+                <X className="w-4 h-4" />
+                <span>Cancel</span>
+              </Button>
             )}
-          </Button>
+            <Button
+              onClick={handleExportUsers}
+              disabled={exporting || selectedColumns.length === 0}
+              className="flex-1 lg:flex-none h-12 sm:h-14 px-8 text-sm sm:text-base font-bold bg-indigo-600 hover:bg-indigo-700 text-white rounded-xl shadow-lg hover:shadow-indigo-200 transition-all flex items-center justify-center gap-2"
+            >
+              {exporting ? (
+                <>
+                  <RefreshCw className="w-5 h-5 animate-spin" />
+                  <span>
+                    {exportProgress.total > 0
+                      ? `Exporting ${exportProgress.fetched.toLocaleString()} / ${exportProgress.total.toLocaleString()} (${Math.min(100, Math.round((exportProgress.fetched / exportProgress.total) * 100))}%)`
+                      : `Exporting ${exportProgress.fetched.toLocaleString()} users...`}
+                  </span>
+                </>
+              ) : (
+                <>
+                  <Download className="w-5 h-5" />
+                  <span>Export {previewCount ? `${previewCount.toLocaleString()} Users` : 'All Data'}</span>
+                </>
+              )}
+            </Button>
+          </div>
         </div>
+
+        {exporting && (
+          <div className="space-y-1.5 pt-2 border-t border-gray-100">
+            <div className="flex items-center justify-between text-xs font-semibold text-indigo-900">
+              <span>Streaming user chunks from database...</span>
+              <span>
+                {exportProgress.fetched.toLocaleString()}
+                {exportProgress.total > 0 ? ` / ${exportProgress.total.toLocaleString()} users` : ' users'}
+              </span>
+            </div>
+            <div className="w-full h-2.5 bg-indigo-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-indigo-600 transition-all duration-300 rounded-full"
+                style={{
+                  width: `${
+                    exportProgress.total > 0
+                      ? Math.min(100, Math.round((exportProgress.fetched / exportProgress.total) * 100))
+                      : 15
+                  }%`
+                }}
+              />
+            </div>
+          </div>
+        )}
       </div>
     </div>
   );
