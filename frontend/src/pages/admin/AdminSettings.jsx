@@ -213,7 +213,7 @@ const AdminSettings = memo(({ section = 'all' }) => {
     try {
       const { data, error } = await supabase
         .from('activity_logs')
-        .select('entity_id, metadata, created_at')
+        .select('metadata, created_at')
         .eq('action_type', 'support_icon_click')
         .order('created_at', { ascending: false })
         .limit(5000);

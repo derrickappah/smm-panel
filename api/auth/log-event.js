@@ -106,7 +106,7 @@ export default async function handler(req, res) {
         user_id: null,
         action_type,
         entity_type: action_type === 'support_icon_click' ? 'floating_icon' : null,
-        entity_id: action_type === 'support_icon_click' ? (sanitizedMetadata.icon || null) : null,
+        entity_id: null,
         description,
         metadata: sanitizedMetadata,
         severity: severity === 'info' ? 'info' : 'warning',
