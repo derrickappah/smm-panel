@@ -15,6 +15,28 @@ const getTelegramUrl = (account) => {
   return cleanHandle ? `https://t.me/${cleanHandle}` : '';
 };
 
+const trackFloatingIconClick = (icon) => {
+  try {
+    if (typeof window === 'undefined') return;
+    fetch('/api/auth/log-event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        action_type: 'support_icon_click',
+        description: `Clicked floating ${icon} icon`,
+        severity: 'info',
+        metadata: {
+          icon,
+          path: window.location.pathname
+        }
+      })
+    }).catch(() => {});
+  } catch {
+    // Non-blocking telemetry
+  }
+};
+
 const WhatsAppButton = ({ message, className = "" }) => {
   const { whatsappNumber, telegramAccount } = usePaymentMethods();
   const telegramUrl = getTelegramUrl(telegramAccount);
@@ -284,6 +306,9 @@ const WhatsAppButton = ({ message, className = "" }) => {
           onClick={(e) => {
             if (!hasDragged) {
               setHasBeenTapped(true);
+              if (!showPopup) {
+                trackFloatingIconClick('whatsapp');
+              }
               setShowPopup(!showPopup);
             }
           }}
@@ -342,6 +367,7 @@ const WhatsAppButton = ({ message, className = "" }) => {
               onClick={() => {
                 if (!hasDragged) {
                   setHasBeenTapped(true);
+                  trackFloatingIconClick('telegram');
                   window.open(telegramUrl, '_blank', 'noopener,noreferrer');
                 }
               }}

@@ -196,6 +196,72 @@ const AdminSettings = memo(({ section = 'all' }) => {
   });
   const [savingGlobalVideo, setSavingGlobalVideo] = useState(false);
 
+  // Floating Support Icon Click Stats State
+  const [iconClickStats, setIconClickStats] = useState({
+    total: 0,
+    whatsappTotal: 0,
+    whatsappToday: 0,
+    whatsapp7d: 0,
+    telegramTotal: 0,
+    telegramToday: 0,
+    telegram7d: 0,
+  });
+  const [loadingIconClickStats, setLoadingIconClickStats] = useState(false);
+
+  const fetchIconClickStats = useCallback(async () => {
+    setLoadingIconClickStats(true);
+    try {
+      const { data, error } = await supabase
+        .from('activity_logs')
+        .select('entity_id, metadata, created_at')
+        .eq('action_type', 'support_icon_click')
+        .order('created_at', { ascending: false })
+        .limit(5000);
+
+      if (error) throw error;
+
+      const now = new Date();
+      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+      const sevenDaysAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+
+      let whatsappTotal = 0;
+      let whatsappToday = 0;
+      let whatsapp7d = 0;
+      let telegramTotal = 0;
+      let telegramToday = 0;
+      let telegram7d = 0;
+
+      (data || []).forEach((row) => {
+        const icon = (row.entity_id || row.metadata?.icon || '').toLowerCase();
+        const ts = row.created_at ? new Date(row.created_at).getTime() : 0;
+
+        if (icon === 'whatsapp') {
+          whatsappTotal += 1;
+          if (ts >= startOfToday) whatsappToday += 1;
+          if (ts >= sevenDaysAgo) whatsapp7d += 1;
+        } else if (icon === 'telegram') {
+          telegramTotal += 1;
+          if (ts >= startOfToday) telegramToday += 1;
+          if (ts >= sevenDaysAgo) telegram7d += 1;
+        }
+      });
+
+      setIconClickStats({
+        total: whatsappTotal + telegramTotal,
+        whatsappTotal,
+        whatsappToday,
+        whatsapp7d,
+        telegramTotal,
+        telegramToday,
+        telegram7d,
+      });
+    } catch (err) {
+      console.warn('Failed to load floating icon click stats:', err);
+    } finally {
+      setLoadingIconClickStats(false);
+    }
+  }, []);
+
   const invalidateBackendConfigCache = useCallback(async () => {
     try {
       const { data: { session } } = await supabase.auth.getSession();
@@ -431,7 +497,10 @@ const AdminSettings = memo(({ section = 'all' }) => {
     fetchExpressPaySettings();
     fetchBachsSettings();
     fetchGlobalPostOrderVideoSettings();
-  }, [remotePaymentSettings, remoteMinDepositSettings, remoteManualDepositDetails, remoteWhatsappNumber, remoteSupportPhoneNumber, remoteTelegramAccount, remoteRequireCaptcha, remoteRequireOtp, remoteRequirePhoneVerification, remoteMoolreSenderId, remotePaymentOrder, isLoading, fetchMoolreSettingsAndData, fetchExpressPaySettings, fetchBachsSettings, fetchGlobalPostOrderVideoSettings]);
+    if (showSiteSettings) {
+      fetchIconClickStats();
+    }
+  }, [remotePaymentSettings, remoteMinDepositSettings, remoteManualDepositDetails, remoteWhatsappNumber, remoteSupportPhoneNumber, remoteTelegramAccount, remoteRequireCaptcha, remoteRequireOtp, remoteRequirePhoneVerification, remoteMoolreSenderId, remotePaymentOrder, isLoading, fetchMoolreSettingsAndData, fetchExpressPaySettings, fetchBachsSettings, fetchGlobalPostOrderVideoSettings, showSiteSettings, fetchIconClickStats]);
 
   const handleSaveMoolreSettings = async () => {
     setSavingMoolreConfig(true);
@@ -1836,6 +1905,90 @@ const AdminSettings = memo(({ section = 'all' }) => {
             </CardContent>
           </Card>
       </div>
+
+      {/* Floating Support Icon Click Stats */}
+      <Card className="border-2 border-sky-100 shadow-md">
+        <CardHeader className="bg-gradient-to-r from-green-50/50 via-white to-sky-50/50">
+          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="flex items-center gap-3">
+              <div className="p-2 bg-sky-100 text-sky-700 rounded-lg">
+                <MessageCircle className="w-5 h-5" />
+              </div>
+              <div>
+                <CardTitle>Floating Support Icon Clicks</CardTitle>
+                <CardDescription>Click stats for the floating WhatsApp and Telegram support icons.</CardDescription>
+              </div>
+            </div>
+            <Button
+              type="button"
+              onClick={fetchIconClickStats}
+              disabled={loadingIconClickStats}
+              variant="outline"
+              size="sm"
+              className="gap-2"
+            >
+              <RefreshCw className={`w-4 h-4 ${loadingIconClickStats ? 'animate-spin' : ''}`} />
+              Refresh Stats
+            </Button>
+          </div>
+        </CardHeader>
+        <CardContent className="pt-6 space-y-6">
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div className="rounded-xl border bg-gray-50/70 p-4">
+              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Icon Clicks</p>
+              <p className="text-3xl font-bold text-gray-900 mt-1">{iconClickStats.total.toLocaleString()}</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                Today: {(iconClickStats.whatsappToday + iconClickStats.telegramToday).toLocaleString()} · Last 7d: {(iconClickStats.whatsapp7d + iconClickStats.telegram7d).toLocaleString()}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-green-200 bg-green-50/50 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-green-700 uppercase tracking-wider">WhatsApp Icon</p>
+                <Badge variant="secondary" className="bg-green-100 text-green-800">
+                  {iconClickStats.total > 0 ? Math.round((iconClickStats.whatsappTotal / iconClickStats.total) * 100) : 0}%
+                </Badge>
+              </div>
+              <p className="text-3xl font-bold text-green-700 mt-1">{iconClickStats.whatsappTotal.toLocaleString()}</p>
+              <p className="text-xs text-green-700/80 mt-1">
+                Today: {iconClickStats.whatsappToday.toLocaleString()} · Last 7d: {iconClickStats.whatsapp7d.toLocaleString()}
+              </p>
+            </div>
+
+            <div className="rounded-xl border border-sky-200 bg-sky-50/50 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-sky-700 uppercase tracking-wider">Telegram Icon</p>
+                <Badge variant="secondary" className="bg-sky-100 text-sky-800">
+                  {iconClickStats.total > 0 ? Math.round((iconClickStats.telegramTotal / iconClickStats.total) * 100) : 0}%
+                </Badge>
+              </div>
+              <p className="text-3xl font-bold text-sky-700 mt-1">{iconClickStats.telegramTotal.toLocaleString()}</p>
+              <p className="text-xs text-sky-700/80 mt-1">
+                Today: {iconClickStats.telegramToday.toLocaleString()} · Last 7d: {iconClickStats.telegram7d.toLocaleString()}
+              </p>
+            </div>
+          </div>
+
+          {iconClickStats.total > 0 && (
+            <div className="space-y-1.5">
+              <div className="flex justify-between text-xs text-muted-foreground">
+                <span>WhatsApp ({Math.round((iconClickStats.whatsappTotal / iconClickStats.total) * 100)}%)</span>
+                <span>Telegram ({Math.round((iconClickStats.telegramTotal / iconClickStats.total) * 100)}%)</span>
+              </div>
+              <div className="w-full h-2.5 rounded-full bg-sky-200 overflow-hidden flex">
+                <div
+                  className="bg-green-500 h-full transition-all duration-300"
+                  style={{ width: `${(iconClickStats.whatsappTotal / iconClickStats.total) * 100}%` }}
+                />
+                <div
+                  className="bg-[#229ED9] h-full transition-all duration-300"
+                  style={{ width: `${(iconClickStats.telegramTotal / iconClickStats.total) * 100}%` }}
+                />
+              </div>
+            </div>
+          )}
+        </CardContent>
+      </Card>
 
       <Separator className="my-8" />
 
