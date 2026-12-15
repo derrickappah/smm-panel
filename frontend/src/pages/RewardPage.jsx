@@ -4,7 +4,6 @@ import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import {
     AlertCircle,
-    ArrowLeft,
     ArrowRight,
     CheckCircle2,
     Clock,
@@ -204,14 +203,6 @@ const RewardPage = ({ user, onLogout }) => {
                 {/* Page Header */}
                 <header className="flex flex-col sm:flex-row sm:items-end justify-between gap-4 mb-8">
                     <div>
-                        <button
-                            type="button"
-                            onClick={() => navigate('/dashboard')}
-                            className="inline-flex items-center gap-1.5 text-sm font-medium text-gray-500 hover:text-gray-900 transition-colors mb-3 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500 rounded"
-                        >
-                            <ArrowLeft className="w-4 h-4" />
-                            Back to Dashboard
-                        </button>
                         <h1 className="text-2xl sm:text-3xl font-bold tracking-tight text-gray-900">
                             Daily Rewards
                         </h1>
