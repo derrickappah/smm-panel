@@ -1656,8 +1656,8 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                 })}
               </div>
               <Button
-                onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}
-                disabled={page === totalPages}
+                onClick={() => setPage(prev => Math.min(Math.max(1, totalPages), prev + 1))}
+                disabled={page >= totalPages || totalPages <= 1}
                 variant="outline"
                 size="sm"
               >
