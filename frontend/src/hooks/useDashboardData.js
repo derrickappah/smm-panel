@@ -102,7 +102,7 @@ const fetchRecentOrders = async () => {
     const fetchRecentRegularOrders = async (includeExtended) =>
       supabase
         .from('orders')
-        .select(includeExtended ? `${fullRecentSelect}, auto_complete_at` : baseRecentSelect)
+        .select(includeExtended ? `${fullRecentSelect}, auto_complete_at` : baseRecentSelect, { count: 'exact' })
         .eq('user_id', authUser.id)
         .order('created_at', { ascending: false })
         .limit(5);
@@ -111,7 +111,7 @@ const fetchRecentOrders = async () => {
       fetchRecentRegularOrders(true),
       supabase
         .from('combo_parent_orders')
-        .select('*, combo_child_orders(*), combo_services(name, category)')
+        .select('*, combo_child_orders(*), combo_services(name, category)', { count: 'exact' })
         .eq('user_id', authUser.id)
         .order('created_at', { ascending: false })
         .limit(5)
@@ -245,7 +245,10 @@ const fetchRecentOrders = async () => {
 
     combined.sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime());
 
-    return { orders: combined.slice(0, 1), count: combined.length };
+    const regularCount = typeof ordersRes.count === 'number' ? ordersRes.count : (ordersRes.data?.length || 0);
+    const comboCount = typeof comboRes.count === 'number' ? comboRes.count : (comboRes.data?.length || 0);
+
+    return { orders: combined.slice(0, 1), count: regularCount + comboCount };
   } catch (error) {
     console.warn('Error fetching recent orders in dashboard:', error.message);
     return { orders: [], count: 0 };
