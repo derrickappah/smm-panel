@@ -160,7 +160,9 @@ export default async function handler(req, res) {
       exportFormat = 'csv', // 'csv' | 'json' | 'excel'
       selectedColumns = DEFAULT_COLUMNS,
       previewCountOnly = false,
-      mode = 'legacy', // 'page' | 'legacy'
+      mode = 'legacy', // 'ranges' | 'range' | 'page' | 'legacy'
+      chunkSize = 15000,
+      range = null,
       cursorCreatedAt = null,
       cursorId = null,
       pageSize = 5000,
@@ -222,6 +224,60 @@ export default async function handler(req, res) {
       effectiveCols.includes('total_spend') ||
       effectiveCols.includes('total_orders') ||
       effectiveCols.includes('total_deposits');
+
+    // 2b. Fast parallel range discovery mode
+    if (mode === 'ranges') {
+      const safeChunkSize = Math.min(Math.max(Number(chunkSize) || 15000, 1000), 25000);
+      const { data: rangeData, error: rangeErr } = await supabase.rpc('admin_export_users_ranges', {
+        ...baseFilterParams,
+        p_chunk_size: safeChunkSize
+      });
+
+      if (rangeErr) {
+        console.error('Export ranges RPC error:', rangeErr);
+        return res.status(500).json({ error: 'Failed to plan export ranges', message: rangeErr.message });
+      }
+
+      const headerLine =
+        exportFormat === 'json'
+          ? ''
+          : formatDelimitedRows([], effectiveCols, exportFormat, true);
+
+      return res.status(200).json({
+        success: true,
+        total: Number(rangeData?.total || 0),
+        ranges: Array.isArray(rangeData?.ranges) ? rangeData.ranges : [],
+        headerLine
+      });
+    }
+
+    // 2c. Ultra-fast parallel range text mode (gzipped directly from Postgres text output)
+    if (mode === 'range') {
+      if (!range || !range.upper_created_at || !range.upper_id || !range.lower_created_at || !range.lower_id) {
+        return res.status(400).json({ error: 'Missing range bounds' });
+      }
+
+      const { data: chunkText, error: chunkErr } = await supabase.rpc('admin_export_users_range_text', {
+        p_upper_created_at: range.upper_created_at,
+        p_upper_id: range.upper_id,
+        p_lower_created_at: range.lower_created_at,
+        p_lower_id: range.lower_id,
+        p_columns: effectiveCols,
+        p_format: exportFormat,
+        ...baseFilterParams,
+        p_include_stats: needsStats
+      });
+
+      if (chunkErr) {
+        console.error('Export range text RPC error:', chunkErr);
+        return res.status(500).json({ error: 'Failed to export user range', message: chunkErr.message });
+      }
+
+      const gzipped = zlib.gzipSync(Buffer.from(String(chunkText || ''), 'utf-8'));
+      res.setHeader('Content-Encoding', 'gzip');
+      res.setHeader('Content-Type', 'text/plain; charset=utf-8');
+      return res.status(200).send(gzipped);
+    }
 
     // 3. Keyset-paginated chunk mode (scales to 100k+ users without timeout/OOM/payload/PostgREST limits)
     if (mode === 'page') {
