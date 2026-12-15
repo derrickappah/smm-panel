@@ -88,6 +88,7 @@ const DashboardDeposit = React.memo(({
   }, [setManualDepositForm]);
 
   const allMethodsDisabled = useMemo(() =>
+    !paymentMethodSettings.bachs_enabled &&
     !paymentMethodSettings.expresspay_enabled &&
     !paymentMethodSettings.paystack_enabled &&
     !paymentMethodSettings.manual_enabled &&
@@ -284,7 +285,7 @@ const DashboardDeposit = React.memo(({
       )}
 
       {enabledMethods.length >= 1 && depositMethod !== null && (
-        <div className="flex flex-nowrap overflow-x-auto scrollbar-hide gap-1.5 sm:gap-2 mb-6 p-1 bg-gray-100 rounded-lg">
+        <div className="flex flex-wrap gap-1.5 sm:gap-2 mb-6 p-1 bg-gray-100 rounded-lg">
           {enabledMethods.map((method) => {
             if (method === 'bachs') {
               return (
