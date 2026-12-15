@@ -761,11 +761,113 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
     }
   }, [onRefresh, manualRefDialog.open, queryClient, refetch]);
 
+  const handleVerifyKorapayDeposit = useCallback(async (deposit, manualRef = null) => {
+    setVerifyingDeposit(deposit.id);
+    try {
+      let { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token || (session.expires_at && Date.now() / 1000 >= session.expires_at - 60)) {
+        const { data: refreshData, error: refreshErr } = await supabase.auth.refreshSession();
+        if (!refreshErr && refreshData?.session) {
+          session = refreshData.session;
+        }
+      }
+
+      if (!session?.access_token) {
+        throw new Error('No session token available. Please log in again.');
+      }
+
+      const refToUse = manualRef || deposit.korapay_reference || deposit.client_reference;
+
+      const response = await fetch('/api/manual-verify-korapay-deposit', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${session.access_token}`
+        },
+        body: JSON.stringify({
+          transactionId: deposit.id,
+          ...(refToUse && { reference: refToUse })
+        })
+      });
+
+      const data = await response.json();
+
+      if (!response.ok) {
+        if (response.status === 401) {
+          toast.error('Your admin session has expired. Please log in again.');
+          return;
+        }
+
+        if (data.error && data.error.toLowerCase().includes('no korapay reference') && !manualRef) {
+          setManualRefDialog({
+            open: true,
+            deposit,
+            error: data.error,
+            paymentMethod: 'korapay'
+          });
+          setVerifyingDeposit(null);
+          return;
+        }
+        throw new Error(data.error || 'Failed to verify Korapay deposit');
+      }
+
+      if (data.success === false) {
+        toast.error(data.message || 'Could not verify transaction with Korapay');
+        return;
+      }
+
+      if (data.status === 'approved') {
+        toast.success('Korapay deposit verified and approved successfully');
+      } else if (data.status === 'rejected') {
+        toast.warning('Korapay deposit verified and rejected (payment failed)');
+      } else {
+        toast.info(data.message || `Korapay status: ${data.korapayStatus || data.status}`);
+      }
+
+      if (manualRefDialog.open && manualRefDialog.paymentMethod === 'korapay') {
+        setManualRefDialog({ open: false, deposit: null, error: null, paymentMethod: null });
+        setManualReference('');
+      }
+
+      queryClient.setQueryData(['admin', 'deposits'], (oldData) => {
+        if (!oldData?.pages) return oldData;
+
+        return {
+          ...oldData,
+          pages: oldData.pages.map(page => ({
+            ...page,
+            data: page.data?.map(tx =>
+              tx.id === deposit.id
+                ? {
+                  ...tx,
+                  status: data.status || tx.status,
+                  korapay_reference: data.reference || tx.korapay_reference,
+                  korapay_status: data.korapayStatus || tx.korapay_status
+                }
+                : tx
+            ) || []
+          }))
+        };
+      });
+
+      queryClient.invalidateQueries({ queryKey: ['admin', 'deposits'] });
+      queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
+      refetch();
+      if (onRefresh) onRefresh();
+    } catch (error) {
+      console.error('Failed to verify Korapay deposit:', error);
+      toast.error(error.message || 'Failed to verify Korapay deposit');
+    } finally {
+      setVerifyingDeposit(null);
+    }
+  }, [onRefresh, manualRefDialog.open, manualRefDialog.paymentMethod, queryClient, refetch]);
+
   const handleManualReferenceSubmit = useCallback(async () => {
     if (!manualRefDialog.deposit || !manualReference.trim()) {
       const isMoolreMethod = manualRefDialog.paymentMethod === 'moolre' || manualRefDialog.paymentMethod === 'moolre_expired';
       const isHubtelMethod = manualRefDialog.paymentMethod === 'hubtel';
-      const methodName = isHubtelMethod ? 'Hubtel' : isMoolreMethod ? 'Moolre' :
+      const isKorapayMethod = manualRefDialog.paymentMethod === 'korapay';
+      const methodName = isHubtelMethod ? 'Hubtel' : isKorapayMethod ? 'Korapay' : isMoolreMethod ? 'Moolre' :
         manualRefDialog.paymentMethod === 'moolre_web' ? 'Moolre Web' : 'Paystack';
       const fieldName = isHubtelMethod ? 'Client Reference' :
         (isMoolreMethod || manualRefDialog.paymentMethod === 'moolre_web')
@@ -777,6 +879,8 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
     const paymentMethod = manualRefDialog.paymentMethod || 'paystack';
     if (paymentMethod === 'hubtel') {
       await handleVerifyHubtelDeposit(manualRefDialog.deposit, manualReference.trim());
+    } else if (paymentMethod === 'korapay') {
+      await handleVerifyKorapayDeposit(manualRefDialog.deposit, manualReference.trim());
     } else if (paymentMethod === 'moolre_expired') {
       await handleVerifyExpiredMoolreDeposit(manualRefDialog.deposit, manualReference.trim());
     } else if (paymentMethod === 'moolre') {
@@ -786,7 +890,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
     } else {
       await handleVerifyPaystackDeposit(manualRefDialog.deposit, manualReference.trim());
     }
-  }, [manualRefDialog.deposit, manualRefDialog.paymentMethod, manualReference, handleVerifyHubtelDeposit, handleVerifyPaystackDeposit, handleVerifyMoolreDeposit, handleVerifyMoolreWebDeposit, handleVerifyExpiredMoolreDeposit]);
+  }, [manualRefDialog.deposit, manualRefDialog.paymentMethod, manualReference, handleVerifyHubtelDeposit, handleVerifyKorapayDeposit, handleVerifyPaystackDeposit, handleVerifyMoolreDeposit, handleVerifyMoolreWebDeposit, handleVerifyExpiredMoolreDeposit]);
 
   const handleBanUserClick = useCallback((deposit) => {
     setBanUserDialog({
@@ -984,6 +1088,17 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                   {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Hubtel'}
                 </Button>
               )}
+              {isKorapay && (
+                <Button
+                  onClick={() => handleVerifyKorapayDeposit(deposit)}
+                  disabled={verifyingDeposit === deposit.id}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs min-h-[36px] border-indigo-500 text-indigo-600 hover:bg-indigo-50"
+                >
+                  {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Korapay'}
+                </Button>
+              )}
               {isMoolre && (
                 <Button
                   onClick={() => handleVerifyMoolreDeposit(deposit)}
@@ -1064,6 +1179,17 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                   {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Hubtel'}
                 </Button>
               )}
+              {isKorapay && (
+                <Button
+                  onClick={() => handleVerifyKorapayDeposit(deposit)}
+                  disabled={verifyingDeposit === deposit.id || approvingDeposit === deposit.id}
+                  variant="outline"
+                  size="sm"
+                  className="text-xs min-h-[36px] border-indigo-500 text-indigo-600 hover:bg-indigo-50"
+                >
+                  {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Korapay'}
+                </Button>
+              )}
               {isExpressPay && (
                 <Button
                   onClick={() => handleVerifyExpressPayDeposit(deposit)}
@@ -1131,7 +1257,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
         </div>
       </div>
     );
-  }, [handleApproveDeposit, handleRejectDeposit, handleApproveManualDeposit, handleVerifyPaystackDeposit, handleVerifyHubtelDeposit, handleVerifyMoolreDeposit, handleVerifyMoolreWebDeposit, handleVerifyExpiredMoolreDeposit, handleVerifyExpressPayDeposit, handleBanUserClick, approvingDeposit, verifyingDeposit, formatPaymentMethod, getPaymentMethodColors]);
+  }, [handleApproveDeposit, handleRejectDeposit, handleApproveManualDeposit, handleVerifyPaystackDeposit, handleVerifyHubtelDeposit, handleVerifyKorapayDeposit, handleVerifyMoolreDeposit, handleVerifyMoolreWebDeposit, handleVerifyExpiredMoolreDeposit, handleVerifyExpressPayDeposit, handleBanUserClick, approvingDeposit, verifyingDeposit, formatPaymentMethod, getPaymentMethodColors]);
 
   const renderMobileCard = useCallback((deposit, index) => {
     const depositMethod = deposit.deposit_method || deposit.payment_method;
@@ -1244,6 +1370,17 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                 {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Hubtel'}
               </Button>
             )}
+            {isKorapay && (
+              <Button
+                onClick={() => handleVerifyKorapayDeposit(deposit)}
+                disabled={verifyingDeposit === deposit.id}
+                variant="outline"
+                size="sm"
+                className="w-full border-indigo-500 text-indigo-600 hover:bg-indigo-50 min-h-[44px]"
+              >
+                {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Korapay'}
+              </Button>
+            )}
             {isMoolre && (
               <Button
                 onClick={() => handleVerifyMoolreDeposit(deposit)}
@@ -1314,6 +1451,17 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                 {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Hubtel'}
               </Button>
             )}
+            {isKorapay && (
+              <Button
+                onClick={() => handleVerifyKorapayDeposit(deposit)}
+                disabled={verifyingDeposit === deposit.id || approvingDeposit === deposit.id}
+                variant="outline"
+                size="sm"
+                className="w-full border-indigo-500 text-indigo-600 hover:bg-indigo-50 min-h-[44px]"
+              >
+                {verifyingDeposit === deposit.id ? 'Verifying...' : 'Verify with Korapay'}
+              </Button>
+            )}
             {isExpressPay && (
               <Button
                 onClick={() => handleVerifyExpressPayDeposit(deposit)}
@@ -1373,7 +1521,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
         )}
       </div>
     );
-  }, [handleApproveDeposit, handleRejectDeposit, handleApproveManualDeposit, handleVerifyPaystackDeposit, handleVerifyHubtelDeposit, handleVerifyMoolreDeposit, handleVerifyMoolreWebDeposit, handleVerifyExpiredMoolreDeposit, handleVerifyExpressPayDeposit, handleBanUserClick, approvingDeposit, verifyingDeposit, formatPaymentMethod, getPaymentMethodColors]);
+  }, [handleApproveDeposit, handleRejectDeposit, handleApproveManualDeposit, handleVerifyPaystackDeposit, handleVerifyHubtelDeposit, handleVerifyKorapayDeposit, handleVerifyMoolreDeposit, handleVerifyMoolreWebDeposit, handleVerifyExpiredMoolreDeposit, handleVerifyExpressPayDeposit, handleBanUserClick, approvingDeposit, verifyingDeposit, formatPaymentMethod, getPaymentMethodColors]);
 
   if (isLoading) {
     return (
@@ -1534,6 +1682,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
               Manual {(() => {
                 const method = manualRefDialog.paymentMethod || 'paystack';
                 if (method === 'hubtel') return 'Hubtel';
+                if (method === 'korapay') return 'Korapay';
                 if (method === 'moolre' || method === 'moolre_expired') return 'Moolre';
                 if (method === 'moolre_web') return 'Moolre Web';
                 return 'Paystack';
@@ -1543,6 +1692,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
               The system couldn't automatically find the {(() => {
                 const method = manualRefDialog.paymentMethod || 'paystack';
                 if (method === 'hubtel') return 'Hubtel';
+                if (method === 'korapay') return 'Korapay';
                 if (method === 'moolre' || method === 'moolre_expired') return 'Moolre';
                 if (method === 'moolre_web') return 'Moolre Web';
                 return 'Paystack';
@@ -1550,6 +1700,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
               Please enter the {(() => {
                 const method = manualRefDialog.paymentMethod || 'paystack';
                 if (method === 'hubtel') return 'Hubtel';
+                if (method === 'korapay') return 'Korapay';
                 if (method === 'moolre' || method === 'moolre_expired') return 'Moolre';
                 if (method === 'moolre_web') return 'Moolre Web';
                 return 'Paystack';
@@ -1570,6 +1721,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                   {(() => {
                     const method = manualRefDialog.paymentMethod || 'paystack';
                     if (method === 'hubtel') return 'Hubtel Client Reference';
+                    if (method === 'korapay') return 'Korapay Reference';
                     if (method === 'moolre' || method === 'moolre_expired') return 'Moolre ID';
                     if (method === 'moolre_web') return 'Moolre Web Reference';
                     return 'Paystack Reference';
@@ -1580,6 +1732,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                   placeholder={(() => {
                     const method = manualRefDialog.paymentMethod || 'paystack';
                     if (method === 'hubtel') return 'e.g., client_reference (e.g. UUID)';
+                    if (method === 'korapay') return 'e.g., KPY-... or client reference';
                     if (method === 'moolre' || method === 'moolre_expired' || method === 'moolre_web') return 'e.g., MOOLRE_WEB_abc123_1234567890';
                     return 'e.g., ref_abc123xyz';
                   })()}
@@ -1597,6 +1750,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                   Enter the {(() => {
                     const method = manualRefDialog.paymentMethod || 'paystack';
                     if (method === 'hubtel') return 'Hubtel';
+                    if (method === 'korapay') return 'Korapay';
                     if (method === 'moolre' || method === 'moolre_expired') return 'Moolre';
                     if (method === 'moolre_web') return 'Moolre Web';
                     return 'Paystack';
