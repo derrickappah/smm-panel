@@ -19,6 +19,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
   const queryClient = useQueryClient();
   const [searchTerm, setSearchTerm] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
+  const [paymentMethodFilter, setPaymentMethodFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
   const [page, setPage] = useState(1);
   const [approvingDeposit, setApprovingDeposit] = useState(null);
@@ -78,6 +79,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
     limit: ITEMS_PER_PAGE,
     search: debouncedSearch,
     status: statusFilter,
+    paymentMethod: paymentMethodFilter,
     date: dateFilter
   });
 
@@ -97,7 +99,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
   // Reset page to 1 when filters change
   useEffect(() => {
     setPage(1);
-  }, [debouncedSearch, statusFilter, dateFilter]);
+  }, [debouncedSearch, statusFilter, paymentMethodFilter, dateFilter]);
 
   const filteredDeposits = allDeposits;
   const paginatedDeposits = allDeposits;
@@ -1596,6 +1598,24 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
                 <SelectItem value="approved">Approved</SelectItem>
                 <SelectItem value="rejected">Rejected</SelectItem>
                 <SelectItem value="expired">Expired</SelectItem>
+              </SelectContent>
+            </Select>
+            <Select value={paymentMethodFilter} onValueChange={setPaymentMethodFilter}>
+              <SelectTrigger className="w-full sm:w-52 min-h-[44px]">
+                <Filter className="w-4 h-4 mr-2" />
+                <SelectValue placeholder="All Methods" />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="all">All Payment Methods</SelectItem>
+                <SelectItem value="moolre_all">Moolre (All)</SelectItem>
+                <SelectItem value="moolre_web">Moolre Web</SelectItem>
+                <SelectItem value="moolre">Moolre (Direct)</SelectItem>
+                <SelectItem value="hubtel">Hubtel</SelectItem>
+                <SelectItem value="korapay">Korapay</SelectItem>
+                <SelectItem value="paystack">Paystack</SelectItem>
+                <SelectItem value="expresspay">ExpressPay</SelectItem>
+                <SelectItem value="manual">Manual / MoMo</SelectItem>
+                <SelectItem value="bachs">Bachs</SelectItem>
               </SelectContent>
             </Select>
           </div>

@@ -12,6 +12,7 @@ export const useAdminDeposits = (options = {}) => {
     search = '',
     status = 'all',
     date = '',
+    paymentMethod = 'all',
     minAmount = null
   } = options;
 
@@ -61,7 +62,7 @@ export const useAdminDeposits = (options = {}) => {
   }, [queryEnabled, queryClient]);
 
   return useQuery({
-    queryKey: ['admin', 'deposits', { page, limit, search, status, date, minAmount }],
+    queryKey: ['admin', 'deposits', { page, limit, search, status, date, paymentMethod, minAmount }],
     queryFn: async () => {
       // 1. If minAmount is specified, use the high-speed Server Action endpoint
       if (minAmount !== null && minAmount !== undefined && minAmount !== '') {
@@ -111,6 +112,7 @@ export const useAdminDeposits = (options = {}) => {
         Boolean(search && String(search).trim()) ||
         Boolean(date) ||
         Boolean(status && status !== 'all') ||
+        Boolean(paymentMethod && paymentMethod !== 'all') ||
         Boolean(minAmount !== null && minAmount !== undefined && minAmount !== '');
       const selectOptions = { count: hasSearchOrDateOrStatus ? 'exact' : 'planned' };
       let query = supabase
@@ -128,6 +130,14 @@ export const useAdminDeposits = (options = {}) => {
 
       if (status && status !== 'all') {
         query = query.eq('status', status);
+      }
+
+      if (paymentMethod && paymentMethod !== 'all') {
+        if (paymentMethod === 'moolre_all') {
+          query = query.in('deposit_method', ['moolre_web', 'moolre']);
+        } else {
+          query = query.eq('deposit_method', paymentMethod);
+        }
       }
 
       if (date) {
@@ -209,7 +219,7 @@ export const useAdminDeposits = (options = {}) => {
 
       const cachedPage1Total =
         page > 1
-          ? queryClient.getQueryData(['admin', 'deposits', { page: 1, limit, search, status, date, minAmount }])?.total
+          ? queryClient.getQueryData(['admin', 'deposits', { page: 1, limit, search, status, date, paymentMethod, minAmount }])?.total
           : null;
       const resolvedTotal =
         typeof count === 'number' && count >= 0
