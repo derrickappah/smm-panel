@@ -223,11 +223,11 @@ export default async function handler(req, res) {
       effectiveCols.includes('total_orders') ||
       effectiveCols.includes('total_deposits');
 
-    // 3. Keyset-paginated chunk mode (scales to 100k+ users without timeout/OOM/payload limits)
+    // 3. Keyset-paginated chunk mode (scales to 100k+ users without timeout/OOM/payload/PostgREST limits)
     if (mode === 'page') {
       const safePageSize = Math.min(Math.max(Number(pageSize) || 5000, 1), 5000);
 
-      const { data: rows, error: pageErr } = await supabase.rpc('admin_export_users_page', {
+      const { data: batch, error: pageErr } = await supabase.rpc('admin_export_users_batch', {
         ...baseFilterParams,
         p_include_stats: needsStats,
         p_cursor_created_at: cursorCreatedAt || null,
@@ -236,19 +236,16 @@ export default async function handler(req, res) {
       });
 
       if (pageErr) {
-        console.error('Export page RPC error:', pageErr);
+        console.error('Export batch RPC error:', pageErr);
         return res.status(500).json({
           error: 'Failed to fetch user export page',
           message: pageErr.message
         });
       }
 
-      const pageRows = Array.isArray(rows) ? rows : [];
-      const lastRow = pageRows.length > 0 ? pageRows[pageRows.length - 1] : null;
-      const hasMore = pageRows.length === safePageSize;
-      const nextCursor = lastRow
-        ? { created_at: lastRow.created_at, id: lastRow.id }
-        : null;
+      const pageRows = Array.isArray(batch?.rows) ? batch.rows : [];
+      const hasMore = Boolean(batch?.has_more);
+      const nextCursor = batch?.next_cursor || null;
 
       if (exportFormat === 'json') {
         const formattedRows = pageRows.map((u) => formatJsonRow(u, effectiveCols));
@@ -282,7 +279,7 @@ export default async function handler(req, res) {
     while (allRows.length < maxLegacyRows) {
       const remaining = maxLegacyRows - allRows.length;
       const batchLimit = Math.min(5000, remaining);
-      const { data: rows, error: pageErr } = await supabase.rpc('admin_export_users_page', {
+      const { data: batch, error: pageErr } = await supabase.rpc('admin_export_users_batch', {
         ...baseFilterParams,
         p_include_stats: needsStats,
         p_cursor_created_at: curCreatedAt,
@@ -291,17 +288,17 @@ export default async function handler(req, res) {
       });
 
       if (pageErr) {
-        console.error('Legacy export page RPC error:', pageErr);
+        console.error('Legacy export batch RPC error:', pageErr);
         return res.status(500).json({ error: 'Failed to fetch users for export' });
       }
 
-      if (!rows || rows.length === 0) break;
+      const rows = Array.isArray(batch?.rows) ? batch.rows : [];
+      if (rows.length === 0) break;
       allRows.push(...rows);
 
-      if (rows.length < batchLimit) break;
-      const last = rows[rows.length - 1];
-      curCreatedAt = last.created_at;
-      curId = last.id;
+      if (!batch?.has_more || !batch?.next_cursor) break;
+      curCreatedAt = batch.next_cursor.created_at;
+      curId = batch.next_cursor.id;
     }
 
     if (exportFormat === 'json') {
