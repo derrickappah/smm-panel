@@ -46,6 +46,7 @@ code {
         --chart-4: 43 74% 66%;
         --chart-5: 27 87% 67%;
         --radius: 0.5rem;
+        --ease-out-ui: cubic-bezier(0.23, 1, 0.32, 1);
     }
 
     .dark {
@@ -171,6 +172,66 @@ code {
 
     .animate-float {
         animation: float 6s ease-in-out infinite;
+    }
+
+    @keyframes reward-surface-enter {
+        from {
+            opacity: 0;
+            transform: translateY(6px);
+        }
+        to {
+            opacity: 1;
+            transform: translateY(0);
+        }
+    }
+
+    .reward-enter {
+        animation: reward-surface-enter 220ms var(--ease-out-ui) both;
+    }
+
+    .reward-tier-row {
+        transition:
+            border-color 150ms ease,
+            background-color 150ms ease,
+            box-shadow 150ms ease;
+    }
+
+    .reward-press {
+        transition:
+            transform 120ms var(--ease-out-ui),
+            background-color 150ms ease,
+            border-color 150ms ease;
+    }
+
+    .reward-press:active:not(:disabled) {
+        transform: scale(0.98);
+    }
+
+    @media (hover: hover) and (pointer: fine) {
+        .reward-tier-unlocked:hover {
+            border-color: rgb(129 140 248);
+            box-shadow: 0 6px 18px -6px rgba(79, 70, 229, 0.14);
+        }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+        .reward-enter {
+            animation-name: reward-fade-only;
+            animation-duration: 150ms;
+        }
+
+        .reward-press:active:not(:disabled) {
+            transform: none;
+        }
+    }
+
+    @keyframes reward-fade-only {
+        from {
+            opacity: 0;
+        }
+        to {
+            opacity: 1;
+        }
     }
 }
 
