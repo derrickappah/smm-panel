@@ -6,9 +6,9 @@ import { queryClient as defaultQueryClient } from '@/lib/queryClient';
 export const PAYMENT_SETTINGS_QUERY_KEY = ['payment-settings'];
 
 export const DEFAULT_PAYMENT_ORDER = [
+  'moolre_web',
   'bachs',
   'expresspay',
-  'moolre_web',
   'hubtel',
   'paystack',
   'manual',
@@ -56,7 +56,15 @@ export const DEFAULT_PAYMENT_SETTINGS = {
   requireOtp: false, // Default to false (Admins can toggle on/off)
   requirePhoneVerification: false, // Default to false (Admins can toggle on/off via Moolre SMS)
   moolreSenderId: 'Boostupgh',
-  depositMethod: 'bachs' // Default method
+  depositMethod: 'moolre_web' // Default method
+};
+
+export const prioritizeMoolreWeb = (order, paymentMethodSettings) => {
+  const baseOrder = Array.isArray(order) && order.length > 0 ? order : DEFAULT_PAYMENT_ORDER;
+  if (!paymentMethodSettings?.moolre_web_enabled) {
+    return baseOrder;
+  }
+  return ['moolre_web', ...baseOrder.filter((m) => m !== 'moolre_web')];
 };
 
 export const isPaymentMethodEnabled = (method, paymentMethodSettings) => {
@@ -76,9 +84,7 @@ export const isPaymentMethodEnabled = (method, paymentMethodSettings) => {
 
 export const getFirstEnabledPaymentMethod = (paymentMethodSettings, paymentMethodsOrder = DEFAULT_PAYMENT_ORDER) => {
   if (!paymentMethodSettings) return null;
-  const order = Array.isArray(paymentMethodsOrder) && paymentMethodsOrder.length > 0
-    ? paymentMethodsOrder
-    : DEFAULT_PAYMENT_ORDER;
+  const order = prioritizeMoolreWeb(paymentMethodsOrder, paymentMethodSettings);
 
   for (const method of order) {
     if (isPaymentMethodEnabled(method, paymentMethodSettings)) {
@@ -194,7 +200,7 @@ export const fetchPaymentSettingsFn = async () => {
       parsedOrder = DEFAULT_PAYMENT_ORDER;
     }
   }
-  settings.paymentMethodsOrder = parsedOrder;
+  settings.paymentMethodsOrder = prioritizeMoolreWeb(parsedOrder, settings.paymentMethodSettings);
 
   // Parse Min Deposits
   const generalKorapayMin = getMin('payment_method_korapay_min_deposit', DEFAULT_PAYMENT_SETTINGS.minDepositSettings.korapay_min);
@@ -360,7 +366,10 @@ export const usePaymentMethods = () => {
   const [internalDepositMethod, setInternalDepositMethod] = useState(getInitialMethod);
 
   const currentSettings = data?.paymentMethodSettings || DEFAULT_PAYMENT_SETTINGS.paymentMethodSettings;
-  const paymentMethodsOrder = data?.paymentMethodsOrder || DEFAULT_PAYMENT_SETTINGS.paymentMethodsOrder;
+  const paymentMethodsOrder = useMemo(
+    () => prioritizeMoolreWeb(data?.paymentMethodsOrder || DEFAULT_PAYMENT_SETTINGS.paymentMethodsOrder, currentSettings),
+    [data?.paymentMethodsOrder, currentSettings]
+  );
 
   // Compute effective deposit method synchronously so that if the current selection
   // is turned off by admins, it immediately resolves to an enabled method (or null)

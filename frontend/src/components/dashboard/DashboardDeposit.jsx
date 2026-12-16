@@ -69,7 +69,11 @@ const DashboardDeposit = React.memo(({
         default: return false;
       }
     };
-    return (activeOrder || []).filter(isEnabled);
+    const enabled = (activeOrder || []).filter(isEnabled);
+    if (enabled.includes('moolre_web')) {
+      return ['moolre_web', ...enabled.filter((m) => m !== 'moolre_web')];
+    }
+    return enabled;
   }, [paymentMethodSettings, activeOrder]);
 
   const handleFileChange = useCallback((e) => {
