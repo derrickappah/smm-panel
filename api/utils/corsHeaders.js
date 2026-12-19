@@ -7,7 +7,7 @@
 
 const isDevelopment = process.env.NODE_ENV !== 'production' && process.env.VERCEL_ENV !== 'production';
 
-const ALLOWED_ORIGINS = [
+export const ALLOWED_ORIGINS = [
   'https://boostupgh.com',
   'https://www.boostupgh.com',
   ...(isDevelopment ? ['http://localhost:3000', 'http://localhost:5173', 'http://127.0.0.1:3000'] : [])

@@ -9,6 +9,7 @@ import { createClient } from '@supabase/supabase-js';
 import jwt from 'jsonwebtoken';
 import { getCached, setCached } from './redisClient.js';
 import { checkUserSecurity } from './securityCache.js';
+import { ALLOWED_ORIGINS } from './corsHeaders.js';
 
 /**
  * Verify Supabase JWT token from request and return authenticated user
@@ -61,7 +62,8 @@ export async function verifyAuth(req) {
         };
       }
     } catch (jwtError) {
-      // Token invalid/expired locally
+      // Do not fall back to a remote Supabase Auth call when local verification fails
+      throw new Error('Invalid or expired authentication token');
     }
   }
 
@@ -106,10 +108,7 @@ export async function verifyAuth(req) {
   const reqOrigin = req.headers.origin;
   const reqReferer = req.headers.referer;
 
-  const allowedOrigins = [
-    'https://boostupgh.com',
-    'https://www.boostupgh.com'
-  ];
+  const allowedOrigins = ALLOWED_ORIGINS;
 
   const isDevEnvironment = process.env.NODE_ENV !== 'production' && process.env.VERCEL_ENV !== 'production';
   const isLocalHost = (url) => {

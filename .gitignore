@@ -145,6 +145,9 @@ affected_users*.json
 users_with_phone*.json
 sync_and_refund_results.json
 discrepancies.json
+tiktok_comment_*.txt
+*_phones*.txt
+*_users*.txt
 
 # Root one-off test scripts and utilities
 /test*.js
