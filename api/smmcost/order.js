@@ -1,7 +1,7 @@
 // Vercel Serverless Function for SMMCost Orders
 // This replaces the need for a separate backend server
 import { verifyAdmin } from '../utils/auth.js';
-import { rateLimit } from '../middleware/rateLimit.js';
+import { rateLimit } from '../utils/rateLimit.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 
 const REQUEST_TIMEOUT = 30000; // 30 seconds

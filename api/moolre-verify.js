@@ -10,6 +10,7 @@
  */
 
 import { setCorsHeaders } from './utils/corsHeaders.js';
+import { verifyAuth, getUserRole, getServiceRoleClient } from './utils/auth.js';
 
 export default async function handler(req, res) {
   // Enable CORS
@@ -26,6 +27,18 @@ export default async function handler(req, res) {
   }
 
   try {
+    let authUser, userSupabase;
+    try {
+      const authResult = await verifyAuth(req);
+      authUser = authResult.user;
+      userSupabase = authResult.supabase;
+    } catch (authError) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        message: authError.message
+      });
+    }
+
     const { reference } = req.body;
 
     // Validate required fields
@@ -33,6 +46,30 @@ export default async function handler(req, res) {
       return res.status(400).json({
         error: 'Missing required field: reference'
       });
+    }
+
+    // Verify that the reference belongs to a transaction owned by the caller (or caller is admin)
+    const supabase = getServiceRoleClient();
+    const { data: tx, error: txError } = await supabase
+      .from('transactions')
+      .select('id, user_id')
+      .eq('moolre_reference', reference)
+      .maybeSingle();
+
+    if (txError || !tx) {
+      return res.status(404).json({
+        error: 'Transaction not found'
+      });
+    }
+
+    if (tx.user_id !== authUser.id) {
+      const userRole = await getUserRole(authUser, userSupabase);
+      const isAdmin = userRole === 'admin' || userRole === 'superadmin';
+      if (!isAdmin) {
+        return res.status(403).json({
+          error: 'Access denied: You can only verify your own transactions'
+        });
+      }
     }
 
     // Get Moolre credentials from environment variables
@@ -70,8 +107,7 @@ export default async function handler(req, res) {
       return res.status(moolreResponse.status || 500).json({
         success: false,
         error: moolreData.message || 'Failed to verify Moolre payment',
-        code: moolreData.code,
-        details: moolreData
+        code: moolreData.code
       });
     }
 

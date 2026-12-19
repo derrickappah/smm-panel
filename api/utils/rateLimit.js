@@ -1,5 +1,5 @@
-import { redis, evalRateLimit } from '../utils/redisClient.js';
-import { getServiceRoleClient } from '../utils/auth.js';
+import { redis, evalRateLimit } from './redisClient.js';
+import { getServiceRoleClient } from './auth.js';
 
 // Fallback in-memory maps for when Redis is unavailable, unconfigured, or memoryOnly mode is selected
 const ipRequestCounts = new Map();

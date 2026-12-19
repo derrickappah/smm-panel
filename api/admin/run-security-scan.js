@@ -1,6 +1,6 @@
 import { verifyAdmin } from '../utils/auth.js';
-import { runGhostOrderDetection } from './detect-ghost-orders.js';
-import { runSuspiciousActivityDetection } from './detect-suspicious-activity.js';
+import { runGhostOrderDetection } from '../utils/detectGhostOrders.js';
+import { runSuspiciousActivityDetection } from '../utils/detectSuspiciousActivity.js';
 
 /**
  * Security Deep Scan Endpoint

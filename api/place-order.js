@@ -25,7 +25,7 @@
 
 import { verifyAuth, getServiceRoleClient, getUserRole } from './utils/auth.js';
 import { logUserAction } from './utils/activityLogger.js';
-import { rateLimit } from './middleware/rateLimit.js';
+import { rateLimit } from './utils/rateLimit.js';
 import { redis } from './utils/redisClient.js';
 
 export default async function handler(req, res) {

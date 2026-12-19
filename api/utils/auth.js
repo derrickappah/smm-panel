@@ -7,7 +7,7 @@
 
 import { createClient } from '@supabase/supabase-js';
 import jwt from 'jsonwebtoken';
-import { getCached, setCached } from './redisClient.js';
+import { getCached, setCached, deleteCached } from './redisClient.js';
 import { checkUserSecurity } from './securityCache.js';
 import { ALLOWED_ORIGINS } from './corsHeaders.js';
 
@@ -139,8 +139,7 @@ export async function verifyAuth(req) {
 }
 
 /**
-/**
- * Get user role with 15-minute Redis caching (`smm:user:${user.id}:role`)
+ * Get user role with 2-minute Redis caching (`smm:user:${user.id}:role`)
  * @param {Object} user - Authenticated user object
  * @param {Object} supabase - Supabase client
  * @returns {Promise<string>} - User role ('user', 'seller', 'admin', 'superadmin', etc.)
@@ -153,7 +152,7 @@ export async function getUserRole(user, supabase) {
   }
 
   const cacheKey = `smm:user:${user.id}:role`;
-  let userRole = await getCached(cacheKey, { l1TtlSeconds: 60 });
+  let userRole = await getCached(cacheKey, { l1TtlSeconds: 30 });
 
   if (!userRole) {
     const client = supabase || getServiceRoleClient();
@@ -176,10 +175,19 @@ export async function getUserRole(user, supabase) {
     }
 
     userRole = userRole || 'user';
-    await setCached(cacheKey, userRole, 900, { l1TtlSeconds: 60 });
+    await setCached(cacheKey, userRole, 120, { l1TtlSeconds: 30 });
   }
 
   return userRole;
+}
+
+/**
+ * Invalidate cached user role immediately (e.g. after promoting/demoting a user)
+ * @param {string} userId
+ */
+export async function invalidateUserRoleCache(userId) {
+  if (!userId) return;
+  await deleteCached(`smm:user:${userId}:role`);
 }
 
 /**

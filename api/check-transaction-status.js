@@ -24,7 +24,7 @@
 
 import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
 import { setCorsHeaders } from './utils/corsHeaders.js';
-import { rateLimit } from './middleware/rateLimit.js';
+import { rateLimit } from './utils/rateLimit.js';
 
 export default async function handler(req, res) {
   // Enable CORS

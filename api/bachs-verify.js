@@ -1,4 +1,4 @@
-import { getServiceRoleClient } from './utils/auth.js';
+import { verifyAuth, getUserRole, getServiceRoleClient } from './utils/auth.js';
 import { setCorsHeaders } from './utils/corsHeaders.js';
 import { getBachsConfig } from './utils/bachsConfig.js';
 import { redis } from './utils/redisClient.js';
@@ -16,6 +16,18 @@ export default async function handler(req, res) {
   }
 
   try {
+    let authUser, userSupabase;
+    try {
+      const authResult = await verifyAuth(req);
+      authUser = authResult.user;
+      userSupabase = authResult.supabase;
+    } catch (authError) {
+      return res.status(401).json({
+        error: 'Authentication required',
+        message: authError.message
+      });
+    }
+
     const { checkout_id, reference, transaction_id } = req.body;
 
     if (!checkout_id && !reference && !transaction_id) {
@@ -39,6 +51,17 @@ export default async function handler(req, res) {
     if (txError || !transaction) {
       console.warn('[Bachs Verify] Transaction not found:', { checkout_id, reference, transaction_id });
       return res.status(404).json({ error: 'Transaction not found' });
+    }
+
+    // Verify transaction ownership (or admin role) before leaking details or crediting
+    if (transaction.user_id !== authUser.id) {
+      const userRole = await getUserRole(authUser, userSupabase);
+      const isAdmin = userRole === 'admin' || userRole === 'superadmin';
+      if (!isAdmin) {
+        return res.status(403).json({
+          error: 'Access denied: You can only verify your own transactions'
+        });
+      }
     }
 
     // 2. Idempotency: If already approved, return success immediately

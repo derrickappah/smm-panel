@@ -1,6 +1,6 @@
 import { verifyAuth, getServiceRoleClient } from '../../utils/auth.js';
 import { logUserAction } from '../../utils/activityLogger.js';
-import { rateLimit } from '../../middleware/rateLimit.js';
+import { rateLimit } from '../../utils/rateLimit.js';
 import { getConfig } from '../../utils/config.js';
 import { getGhsToNgnRate } from '../../utils/fxRates.js';
 

@@ -1,5 +1,5 @@
-import { getServiceRoleClient } from '../utils/auth.js';
-import { sendSecurityAlertEmail } from '../utils/alertNotifier.js';
+import { getServiceRoleClient } from './auth.js';
+import { sendSecurityAlertEmail } from './alertNotifier.js';
 
 /**
  * Traffic Analysis & Abuse Detection

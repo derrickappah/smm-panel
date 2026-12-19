@@ -1,7 +1,7 @@
 // Vercel Serverless Function for JB SMM Panel Orders
 // This replaces the need for a separate backend server
 import { verifyAdmin } from '../utils/auth.js';
-import { rateLimit } from '../middleware/rateLimit.js';
+import { rateLimit } from '../utils/rateLimit.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 import { getConfig } from '../utils/config.js';
 

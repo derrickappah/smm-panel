@@ -1,5 +1,5 @@
 import { verifyAuth, getServiceRoleClient } from '../utils/auth.js';
-import { rateLimit } from '../middleware/rateLimit.js';
+import { rateLimit } from '../utils/rateLimit.js';
 import { redis } from '../utils/redisClient.js';
 import { placeProviderOrder, extractOrderId } from '../utils/providers.js';
 import { cleanUrl } from '../utils/orderValidation.js';

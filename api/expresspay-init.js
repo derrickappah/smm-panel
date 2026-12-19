@@ -1,6 +1,6 @@
 import { verifyAuth, getServiceRoleClient } from './utils/auth.js';
 import { setCorsHeaders } from './utils/corsHeaders.js';
-import { rateLimit } from './middleware/rateLimit.js';
+import { rateLimit } from './utils/rateLimit.js';
 import { getExpressPayConfig } from './utils/expresspayConfig.js';
 import { logUserAction, logSecurityEvent } from './utils/activityLogger.js';
 

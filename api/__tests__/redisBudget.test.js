@@ -30,7 +30,7 @@ import {
 import { verifyAuth } from '../utils/auth.js';
 import { resolveDevice, enforceDeviceNotBanned } from '../utils/deviceAuth.js';
 import { getConfig, invalidateConfigCache } from '../utils/config.js';
-import { rateLimit } from '../middleware/rateLimit.js';
+import { rateLimit } from '../utils/rateLimit.js';
 import checkTxHandler from '../check-transaction-status.js';
 import checkOrdersHandler from '../check-orders-status.js';
 import v2Handler from '../v2.js';
