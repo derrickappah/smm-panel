@@ -3,7 +3,6 @@ import { verifyTransactionOwner } from './utils/auth.js';
 import { logAdminAction, logSecurityEvent } from './utils/activityLogger.js';
 import { redis } from './utils/redisClient.js';
 import { setCorsHeaders } from './utils/corsHeaders.js';
-import { getConfig } from './utils/config.js';
 
 export default async function handler(req, res) {
   // Enable CORS
@@ -18,6 +17,9 @@ export default async function handler(req, res) {
   if (req.method !== 'POST') {
     return res.status(405).json({ error: 'Method not allowed' });
   }
+
+  let lockAcquired = false;
+  let lockKey = null;
 
   try {
     const { transaction_id, payment_method, payment_status, payment_reference } = req.body;
@@ -41,18 +43,6 @@ export default async function handler(req, res) {
         payment_method: payment_method || null,
         payment_reference: payment_reference || null
       });
-    }
-
-    // Atomic Redis Idempotency Lock (30s)
-    if (redis) {
-      const lockKey = `smm:lock:deposit:${transaction_id}`;
-      const acquired = await redis.set(lockKey, 'locked', { nx: true, ex: 30 });
-      if (!acquired) {
-        return res.status(409).json({
-          error: 'Deposit approval for this transaction is currently being processed. Please wait.',
-          transaction_id
-        });
-      }
     }
 
     // Authenticate user and verify transaction ownership (users can approve their own, admins can approve any)
@@ -182,17 +172,17 @@ export default async function handler(req, res) {
       }
     });
 
-    // Check if payment method is enabled in app_settings (unless user is admin)
-    if (!isAdmin) {
-      const methodEnabled = await getConfig(`payment_method_${method}_enabled`, 'true');
-
-      if (methodEnabled === 'false') {
-        return res.status(400).json({
-          error: `Payment method '${method}' is currently disabled.`,
-          transaction_id: transaction_id,
-          payment_method: method
+    // Atomic Redis Idempotency Lock (30s) - acquired only after auth, admin authorization, and validation
+    if (redis) {
+      lockKey = `smm:lock:deposit:${transaction_id}`;
+      const acquired = await redis.set(lockKey, 'locked', { nx: true, ex: 30 });
+      if (!acquired) {
+        return res.status(409).json({
+          error: 'Deposit approval for this transaction is currently being processed. Please wait.',
+          transaction_id
         });
       }
+      lockAcquired = true;
     }
 
     // Call the universal atomic database function (v2 hardened)
@@ -244,7 +234,7 @@ export default async function handler(req, res) {
     // Log successful deposit approval
     await logAdminAction({
       user_id: user.id,
-      action_type: isAdmin ? 'deposit_approved_admin' : 'deposit_approved_user',
+      action_type: 'deposit_approved_admin',
       entity_type: 'transaction',
       entity_id: transaction_id,
       description: `Deposit ${approvalResult.new_status === 'approved' ? 'approved' : 'updated'} via ${method}`,
@@ -284,6 +274,10 @@ export default async function handler(req, res) {
       payment_method: req.body?.payment_method || null,
       payment_reference: req.body?.payment_reference || null
     });
+  } finally {
+    if (lockAcquired && redis && lockKey) {
+      await redis.del(lockKey).catch(() => {});
+    }
   }
 }
 
