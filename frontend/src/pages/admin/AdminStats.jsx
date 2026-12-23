@@ -502,11 +502,11 @@ const AdminStats = memo(({
                 <Heart className="w-4 h-4 text-pink-600" />
               </div>
               <span className="text-base sm:text-lg font-bold text-gray-900">
-                <AnimatedNumber value={statsWithPaymentMethods.total_likes_sent || 0} previousValue={previousStats?.total_likes_sent} />
+                <AnimatedNumber value={statsWithPaymentMethods.likes_today || 0} previousValue={previousStats?.likes_today} />
               </span>
             </div>
-            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Likes Sent</p>
-            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">Total</p>
+            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Likes Sent {isToday ? '(Today)' : `(${shortDateLabel})`}</p>
+            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">{Number(statsWithPaymentMethods.total_likes_sent || 0).toLocaleString()} Total</p>
           </div>
 
           {/* Total Followers Sent */}
@@ -519,11 +519,11 @@ const AdminStats = memo(({
                 <Users className="w-4 h-4 text-blue-600" />
               </div>
               <span className="text-base sm:text-lg font-bold text-gray-900">
-                <AnimatedNumber value={statsWithPaymentMethods.total_followers_sent || 0} previousValue={previousStats?.total_followers_sent} />
+                <AnimatedNumber value={statsWithPaymentMethods.followers_today || 0} previousValue={previousStats?.followers_today} />
               </span>
             </div>
-            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Followers Sent</p>
-            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">Total</p>
+            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Followers Sent {isToday ? '(Today)' : `(${shortDateLabel})`}</p>
+            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">{Number(statsWithPaymentMethods.total_followers_sent || 0).toLocaleString()} Total</p>
           </div>
 
           {/* Total Views Sent */}
@@ -536,11 +536,11 @@ const AdminStats = memo(({
                 <Eye className="w-4 h-4 text-cyan-600" />
               </div>
               <span className="text-base sm:text-lg font-bold text-gray-900">
-                <AnimatedNumber value={statsWithPaymentMethods.total_views_sent || 0} previousValue={previousStats?.total_views_sent} />
+                <AnimatedNumber value={statsWithPaymentMethods.views_today || 0} previousValue={previousStats?.views_today} />
               </span>
             </div>
-            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Views Sent</p>
-            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">Total</p>
+            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Views Sent {isToday ? '(Today)' : `(${shortDateLabel})`}</p>
+            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">{Number(statsWithPaymentMethods.total_views_sent || 0).toLocaleString()} Total</p>
           </div>
 
           {/* Total Comments Sent */}
@@ -553,11 +553,11 @@ const AdminStats = memo(({
                 <MessageCircle className="w-4 h-4 text-green-600" />
               </div>
               <span className="text-base sm:text-lg font-bold text-gray-900">
-                <AnimatedNumber value={statsWithPaymentMethods.total_comments_sent || 0} previousValue={previousStats?.total_comments_sent} />
+                <AnimatedNumber value={statsWithPaymentMethods.comments_today || 0} previousValue={previousStats?.comments_today} />
               </span>
             </div>
-            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Comments Sent</p>
-            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">Total</p>
+            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Comments Sent {isToday ? '(Today)' : `(${shortDateLabel})`}</p>
+            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">{Number(statsWithPaymentMethods.total_comments_sent || 0).toLocaleString()} Total</p>
           </div>
 
           {/* Total Shares Sent */}
@@ -570,11 +570,11 @@ const AdminStats = memo(({
                 <Share2 className="w-4 h-4 text-orange-600" />
               </div>
               <span className="text-base sm:text-lg font-bold text-gray-900">
-                <AnimatedNumber value={statsWithPaymentMethods.total_shares_sent || 0} previousValue={previousStats?.total_shares_sent} />
+                <AnimatedNumber value={statsWithPaymentMethods.shares_today || 0} previousValue={previousStats?.shares_today} />
               </span>
             </div>
-            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Shares Sent</p>
-            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">Total</p>
+            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Shares Sent {isToday ? '(Today)' : `(${shortDateLabel})`}</p>
+            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">{Number(statsWithPaymentMethods.total_shares_sent || 0).toLocaleString()} Total</p>
           </div>
 
           {/* Total Subscribers Sent */}
@@ -587,11 +587,11 @@ const AdminStats = memo(({
                 <UserCheck className="w-4 h-4 text-red-600" />
               </div>
               <span className="text-base sm:text-lg font-bold text-gray-900">
-                <AnimatedNumber value={statsWithPaymentMethods.total_subscribers_sent || 0} previousValue={previousStats?.total_subscribers_sent} />
+                <AnimatedNumber value={statsWithPaymentMethods.subscribers_today || 0} previousValue={previousStats?.subscribers_today} />
               </span>
             </div>
-            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Subscribers Sent</p>
-            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">Total</p>
+            <p className="text-xs sm:text-[10px] font-medium text-gray-600">Subscribers Sent {isToday ? '(Today)' : `(${shortDateLabel})`}</p>
+            <p className="text-[10px] sm:text-[9px] text-gray-500 mt-0.5">{Number(statsWithPaymentMethods.total_subscribers_sent || 0).toLocaleString()} Total</p>
           </div>
         </div>
       </div>
