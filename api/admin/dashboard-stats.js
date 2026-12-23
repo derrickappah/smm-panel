@@ -1,4 +1,4 @@
-import { verifyAdmin, getServiceRoleClient } from '../utils/auth.js';
+import { verifyAdmin } from '../utils/auth.js';
 import { getCached, setCached } from '../utils/redisClient.js';
 import { setCorsHeaders } from '../utils/corsHeaders.js';
 
@@ -16,12 +16,9 @@ export default async function handler(req, res) {
 
   try {
     const authResult = await verifyAdmin(req);
-    let supabase;
-    try {
-      supabase = getServiceRoleClient();
-    } catch {
-      supabase = authResult.supabase;
-    }
+    // Use the authenticated admin's Supabase client so auth.uid() is set inside
+    // get_admin_dashboard_stats (service_role has auth.uid() = NULL and fails the RPC check).
+    const supabase = authResult.supabase;
 
     const body = req.body || {};
     const query = req.query || {};
