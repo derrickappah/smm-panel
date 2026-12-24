@@ -84,6 +84,7 @@ code {
 
     body {
         @apply bg-background text-foreground;
+        --css-rev: 2;
     }
 }
 
