@@ -14,7 +14,6 @@ import {
   ArrowUpRight,
   LogOut,
   Search,
-  Shield,
   X,
 } from 'lucide-react';
 
@@ -198,21 +197,15 @@ const AdminSidebar = memo(({
         )}
       </div>
 
-      {/* Workspace Context Pill */}
+      {/* Workspace Switcher & Filter */}
       {!isCompact ? (
         <div className="px-3.5 pb-2.5 shrink-0 space-y-2">
           <button
             type="button"
             onClick={onNavigateUserDashboard}
-            className="w-full flex items-center gap-2.5 px-2.5 py-2 rounded-2xl bg-[#F4F6FB] hover:bg-[#EAEFF9] transition-colors text-left group"
+            className="w-full h-9 px-3.5 rounded-full bg-[#F4F6FB] hover:bg-[#EAEFF9] text-slate-700 hover:text-indigo-700 transition-colors flex items-center justify-between text-xs font-medium group"
           >
-            <div className="w-8 h-8 rounded-xl bg-white border border-slate-200/80 flex items-center justify-center text-indigo-600 shrink-0 shadow-[0_1px_1px_rgba(15,23,42,0.03)]">
-              <Shield className="w-4 h-4" />
-            </div>
-            <div className="min-w-0 flex-1">
-              <p className="text-xs font-semibold text-slate-900 truncate leading-tight">Admin Console</p>
-              <p className="text-[11px] text-slate-500 truncate leading-tight mt-0.5">Switch to User App</p>
-            </div>
+            <span>User Dashboard</span>
             <ArrowUpRight className="w-3.5 h-3.5 text-slate-400 group-hover:text-indigo-600 transition-colors shrink-0" />
           </button>
 

@@ -1,14 +1,11 @@
 // Service Worker for offline support and caching
-const CACHE_NAME = 'boostup-gh-v5';
-const RUNTIME_CACHE = 'boostup-gh-runtime-v5';
+const CACHE_NAME = 'boostup-gh-v6';
+const RUNTIME_CACHE = 'boostup-gh-runtime-v6';
 
-// Assets to cache on install
+// Assets to cache on install (never precache '/' HTML because CRA hashed CSS/JS filenames change every deploy)
 const PRECACHE_ASSETS = [
-  '/',
   '/favicon.png',
   '/favicon.svg',
-  // Note: Hashed CRA bundles are cached dynamically via RUNTIME_CACHE on first fetch
-  // Note: manifest.json is NOT precached - always fetch from network
 ];
 
 // Install event - cache static assets

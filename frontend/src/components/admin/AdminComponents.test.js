@@ -184,7 +184,7 @@ describe('Admin UI Redesign Components', () => {
     );
 
     expect(html).toContain('BoostUpGH');
-    expect(html).toContain('Admin Console');
+    expect(html).toContain('User Dashboard');
     expect(html).not.toContain('Operations Pulse');
     expect(html).toContain('SMM Providers');
     expect(html).toContain('System &amp; Settings');
