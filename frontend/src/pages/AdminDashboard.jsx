@@ -289,6 +289,40 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     gcTime: 5 * 60 * 1000,
   });
 
+  // Sync unread support message count in real time across all admins
+  useEffect(() => {
+    let debounceTimer = null;
+    const scheduleRefresh = () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => {
+        queryClient.invalidateQueries({ queryKey: ['admin', 'stats', 'conversations'] });
+      }, 300);
+    };
+
+    const channel = supabase
+      .channel('admin-unread-messages-sync')
+      .on(
+        'postgres_changes',
+        {
+          event: '*',
+          schema: 'public',
+          table: 'messages',
+        },
+        (payload) => {
+          const msg = payload.new || payload.old;
+          if (!msg || msg.sender_role === 'user') {
+            scheduleRefresh();
+          }
+        }
+      )
+      .subscribe();
+
+    return () => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      supabase.removeChannel(channel);
+    };
+  }, [queryClient]);
+
   const liveCounts = useMemo(() => ({
     open_tickets: stats.open_tickets || 0,
     pending_deposits: stats.pending_deposits || 0,

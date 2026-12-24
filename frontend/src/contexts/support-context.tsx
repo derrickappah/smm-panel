@@ -1500,6 +1500,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
           // Refresh unread counts after conversation updates
           if (isAdmin) {
+            queryClient.invalidateQueries({ queryKey: ['admin', 'stats', 'conversations'] });
             const count = await getUnreadCount();
             setUnreadCount(count);
           }
@@ -1723,6 +1724,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
           // Update unread count for admins
           if (isAdmin) {
+            queryClient.invalidateQueries({ queryKey: ['admin', 'stats', 'conversations'] });
             const count = await getUnreadCount();
             setUnreadCount(count);
           }
