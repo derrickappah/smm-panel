@@ -524,6 +524,7 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                         getBalanceCheckResult={getBalanceCheckResult}
                         onSectionChange={handleSectionChange}
                         paymentMethodSettings={paymentMethodSettings}
+                        unreadTicketsCount={liveCounts.open_tickets}
                         hideDesktopDateSelector
                       />
                     </Suspense>

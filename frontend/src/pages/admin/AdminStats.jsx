@@ -75,6 +75,7 @@ const AdminStats = memo(({
   referralStats = { total_referrals: 0, pending_bonuses: 0 },
   onSectionChange,
   paymentMethodSettings = {},
+  unreadTicketsCount,
   hideDesktopDateSelector = false,
 }) => {
   const [pipelineView, setPipelineView] = useState('orders'); // 'orders' | 'services'
@@ -332,7 +333,7 @@ const AdminStats = memo(({
   }, [stats, previousStats]);
 
   const pendingDeposits = Number(stats.pending_deposits || 0);
-  const openTickets = Number(stats.open_tickets || 0);
+  const openTickets = typeof unreadTicketsCount === 'number' ? unreadTicketsCount : Number(stats.open_tickets || 0);
   const rejectedDeposits = Number(stats.rejected_deposits || 0);
   const riskCount = typeof profitRisksCount === 'number' ? profitRisksCount : 0;
 
@@ -465,7 +466,7 @@ const AdminStats = memo(({
           onClick={() => handleSectionClick(riskCount > 0 ? 'rate-catcher' : 'support')}
           className="admin-kpi-card text-left p-3.5 min-h-[100px] flex flex-col justify-between overflow-hidden group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
         >
-          <span className="text-xs font-medium text-slate-500 truncate">Open tickets</span>
+          <span className="text-xs font-medium text-slate-500 truncate">Unread tickets</span>
           <div className="flex flex-wrap items-baseline justify-between gap-x-1.5 gap-y-0.5 pt-3">
             <span className="admin-tabular text-[22px] 2xl:text-[26px] leading-none font-semibold tracking-tight text-slate-900">
               {openTickets}
@@ -1071,7 +1072,7 @@ const AdminStats = memo(({
             <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
             <div>
               <p className="text-sm font-semibold text-slate-900">All clear</p>
-              <p className="text-xs text-slate-500">No pending deposits, open tickets, or pricing risks.</p>
+              <p className="text-xs text-slate-500">No pending deposits, unread tickets, or pricing risks.</p>
             </div>
           </div>
         ) : (
@@ -1117,7 +1118,7 @@ const AdminStats = memo(({
               <div className="admin-inset-card p-3.5 flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <p className="text-sm font-semibold text-slate-900 admin-tabular">
-                    {openTickets} Open support ticket{openTickets === 1 ? '' : 's'}
+                    {openTickets} Unread support ticket{openTickets === 1 ? '' : 's'}
                   </p>
                   <p className="text-xs text-slate-500">Awaiting agent response</p>
                 </div>
