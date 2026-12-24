@@ -283,38 +283,40 @@ const AdminDashboard = memo(({ user, onLogout }) => {
 
       if (openConversations.length > 0) {
         const openIds = openConversations.map((c) => c.id);
-        const userByConvId = new Map(openConversations.map((c) => [c.id, c.user_id]));
         const latestMsgByConv = new Map();
-        const hasUnreadUserMsg = new Set();
 
-        // Chunk IDs to avoid PostgREST URL length limits
-        const CHUNK_SIZE = 100;
+        // Use smaller chunks in parallel so messages per chunk stay well under Supabase's 1,000-row cap
+        const CHUNK_SIZE = 20;
+        const chunks = [];
         for (let i = 0; i < openIds.length; i += CHUNK_SIZE) {
-          const chunk = openIds.slice(i, i + CHUNK_SIZE);
-          const { data: msgs } = await supabase
-            .from('messages')
-            .select('conversation_id, sender_id, sender_role, read_at, created_at')
-            .in('conversation_id', chunk)
-            .order('created_at', { ascending: false });
+          chunks.push(openIds.slice(i, i + CHUNK_SIZE));
+        }
 
-          for (const msg of msgs || []) {
+        const chunkResults = await Promise.all(
+          chunks.map((chunk) =>
+            supabase
+              .from('messages')
+              .select('conversation_id, sender_id, sender_role, created_at')
+              .in('conversation_id', chunk)
+              .order('created_at', { ascending: false })
+          )
+        );
+
+        for (const res of chunkResults) {
+          for (const msg of res.data || []) {
             if (!latestMsgByConv.has(msg.conversation_id)) {
               latestMsgByConv.set(msg.conversation_id, msg);
-            }
-            const convUserId = userByConvId.get(msg.conversation_id);
-            const isFromUser = msg.sender_role === 'user' || (convUserId && msg.sender_id === convUserId);
-            if (!msg.read_at && isFromUser) {
-              hasUnreadUserMsg.add(msg.conversation_id);
             }
           }
         }
 
         for (const conv of openConversations) {
           const lastMsg = latestMsgByConv.get(conv.id);
-          const isLastFromUser =
-            (lastMsg && (lastMsg.sender_role === 'user' || lastMsg.sender_id === conv.user_id)) ||
-            hasUnreadUserMsg.has(conv.id);
-          if (isLastFromUser) {
+          // A conversation is unreplied only if its latest message was sent by the user
+          const isUnreplied =
+            Boolean(lastMsg) &&
+            (lastMsg.sender_role === 'user' || lastMsg.sender_id === conv.user_id);
+          if (isUnreplied) {
             unrepliedCount += 1;
           }
         }
@@ -325,7 +327,8 @@ const AdminDashboard = memo(({ user, onLogout }) => {
         pending_deposits: depositsResult.count || 0,
       };
     },
-    staleTime: 60 * 1000,
+    staleTime: 15 * 1000,
+    refetchInterval: 30 * 1000,
     gcTime: 5 * 60 * 1000,
   });
 

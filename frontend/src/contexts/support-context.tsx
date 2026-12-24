@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useEffect, useCallback, useRef } from 'react';
 import { supabase } from '@/lib/supabase';
+import { queryClient } from '@/lib/queryClient';
 import { useUserRole } from '@/hooks/useUserRole';
 import { toast } from 'sonner';
 import type {
@@ -785,6 +786,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       // Mark as read immediately
       await markMessagesAsRead(targetConv.id, false);
+      queryClient.invalidateQueries({ queryKey: ['admin', 'stats', 'conversations'] });
     } catch (error: any) {
       console.error('Error sending message:', error);
       toast.error('Failed to send message');
@@ -976,6 +978,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         )
       );
 
+      queryClient.invalidateQueries({ queryKey: ['admin', 'stats', 'conversations'] });
       if (currentConversation?.id === conversationId) {
         setCurrentConversation((prev) => {
           const updated = prev ? { ...prev, status } : null;

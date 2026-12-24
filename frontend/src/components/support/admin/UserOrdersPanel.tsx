@@ -56,6 +56,11 @@ interface OrderRecord {
   quickmedia_order_id?: string | null;
   dynamic_provider?: string | null;
   dynamic_order_id?: string | null;
+  component_provider_order_ids?: Array<{
+    provider?: string | null;
+    provider_order_id?: string | number | null;
+    status?: string | null;
+  }> | null;
   service_name?: string | null;
   last_provider_error?: string | null;
   refund_status?: string | null;
@@ -94,33 +99,73 @@ const STATUS_OPTIONS = [
   { value: 'submission_failed', label: 'Submission Failed' },
 ];
 
-function getProviderInfo(order: OrderRecord): { provider: string; providerId: string } | null {
-  if (order.dynamic_order_id) {
-    return {
-      provider: order.dynamic_provider || 'Dynamic',
-      providerId: String(order.dynamic_order_id),
-    };
-  }
-  const candidates: Array<[string, string | number | null | undefined]> = [
-    ['SMMGen', order.smmgen_order_id],
-    ['SMMCost', order.smmcost_order_id],
-    ['JBSMMPanel', order.jbsmmpanel_order_id],
-    ['WorldOfSMM', order.worldofsmm_order_id],
-    ['G1618', order.g1618_order_id],
-    ['OldSMM', order.oldsmm_order_id],
-    ['APIOwner', order.apiowner_order_id],
-    ['Tiksta', order.tiksta_order_id],
-    ['SmmRaja', order.smmraja_order_id],
-    ['SmmTake', order.smmtake_order_id],
-    ['QuickMedia', order.quickmedia_order_id],
-  ];
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
-  for (const [provider, val] of candidates) {
-    if (val !== null && val !== undefined && String(val).trim() !== '') {
-      return { provider, providerId: String(val) };
+const PROVIDER_LABELS: Record<string, string> = {
+  dynamic: 'Dynamic',
+  smmraja: 'SMM Raja',
+  smmtake: 'SMM Take',
+  quickmedia: 'QuickMedia',
+  tiksta: 'Tiksta',
+  apiowner: 'ApiOwner',
+  oldsmm: 'OldSMM',
+  g1618: 'G1618',
+  worldofsmm: 'WorldOfSMM',
+  smmcost: 'SMMCost',
+  smmcostnewone: 'SMMCost',
+  jbsmmpanel: 'JBSMMPanel',
+  smmgen: 'SMMGen',
+  tiktok_motion: 'PC Automation',
+};
+
+function isPlaceholderId(order: OrderRecord, value: unknown): boolean {
+  if (value === null || value === undefined) return true;
+  const text = String(value).trim();
+  if (text === '' || text === '0') return true;
+  if (text.toLowerCase().includes('not placed')) return true;
+  return UUID_RE.test(text) && text === String(order.id);
+}
+
+function formatProviderName(provider?: string | null): string {
+  if (!provider) return 'Provider';
+  return PROVIDER_LABELS[provider.toLowerCase()] || provider;
+}
+
+function getProviderIds(order: OrderRecord): Array<{ provider: string; providerId: string }> {
+  const results: Array<{ provider: string; providerId: string }> = [];
+  const seen = new Set<string>();
+
+  const add = (provider: string, rawVal: unknown) => {
+    if (isPlaceholderId(order, rawVal)) return;
+    const providerId = String(rawVal).trim();
+    const key = `${provider}:${providerId}`;
+    if (seen.has(key)) return;
+    seen.add(key);
+    results.push({ provider, providerId });
+  };
+
+  // Priority order matching AdminOrders.jsx
+  add(formatProviderName(order.dynamic_provider || 'dynamic'), order.dynamic_order_id);
+  add('SMM Raja', order.smmraja_order_id);
+  add('SMM Take', order.smmtake_order_id);
+  add('QuickMedia', order.quickmedia_order_id);
+  add('Tiksta', order.tiksta_order_id);
+  add('ApiOwner', order.apiowner_order_id);
+  add('OldSMM', order.oldsmm_order_id);
+  add('G1618', order.g1618_order_id);
+  add('WorldOfSMM', order.worldofsmm_order_id);
+  add('SMMCost', order.smmcost_order_id);
+  add('JBSMMPanel', order.jbsmmpanel_order_id);
+  add('SMMGen', order.smmgen_order_id);
+
+  if (Array.isArray(order.component_provider_order_ids)) {
+    for (const comp of order.component_provider_order_ids) {
+      if (!comp || isPlaceholderId(order, comp.provider_order_id)) continue;
+      add(formatProviderName(comp.provider), comp.provider_order_id);
     }
   }
-  return null;
+
+  return results;
 }
 
 function getStatusBadgeClass(status?: string | null): string {
@@ -240,7 +285,7 @@ export const UserOrdersPanel: React.FC<UserOrdersPanelProps> = ({ userId }) => {
                smmgen_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id,
                g1618_order_id, oldsmm_order_id, apiowner_order_id, tiksta_order_id,
                smmraja_order_id, smmtake_order_id, quickmedia_order_id,
-               dynamic_provider, dynamic_order_id, service_name, last_provider_error,
+               dynamic_provider, dynamic_order_id, component_provider_order_ids, service_name, last_provider_error,
                refund_status, created_at, completed_at,
                services ( id, name, platform, service_type ),
                promotion_packages ( id, name, platform, service_type )`,
@@ -473,7 +518,7 @@ export const UserOrdersPanel: React.FC<UserOrdersPanelProps> = ({ userId }) => {
         <div className="space-y-2.5">
           {orders.map((order) => {
             const isExpanded = Boolean(expandedIds[order.id]);
-            const providerInfo = getProviderInfo(order);
+            const providerIds = getProviderIds(order);
             const serviceTitle =
               order.services?.name ||
               order.promotion_packages?.name ||
@@ -561,29 +606,30 @@ export const UserOrdersPanel: React.FC<UserOrdersPanelProps> = ({ userId }) => {
                       ID: {order.id.slice(0, 8)}
                     </Button>
 
-                    {providerInfo && (
+                    {providerIds.map((p, idx) => (
                       <Button
+                        key={`${p.provider}-${p.providerId}-${idx}`}
                         type="button"
                         variant="outline"
                         size="sm"
                         onClick={(e) =>
                           handleCopy(
                             e,
-                            providerInfo.providerId,
-                            `${providerInfo.provider} ID`,
-                            `prov-${order.id}`
+                            p.providerId,
+                            `${p.provider} Order ID`,
+                            `prov-${order.id}-${idx}`
                           )
                         }
-                        className="h-6 px-2 text-[11px] font-mono text-slate-600 gap-1"
+                        className="h-6 px-2 text-[11px] font-mono text-indigo-700 border-indigo-200 bg-indigo-50/50 hover:bg-indigo-50 gap-1"
                       >
-                        {copiedKey === `prov-${order.id}` ? (
+                        {copiedKey === `prov-${order.id}-${idx}` ? (
                           <Check className="h-3 w-3 text-emerald-600" />
                         ) : (
                           <Copy className="h-3 w-3" />
                         )}
-                        {providerInfo.provider}: {providerInfo.providerId}
+                        {p.provider}: {p.providerId}
                       </Button>
-                    )}
+                    ))}
 
                     {order.link && (
                       <Button
@@ -613,10 +659,10 @@ export const UserOrdersPanel: React.FC<UserOrdersPanelProps> = ({ userId }) => {
                         <span className="font-mono text-slate-800 break-all">{order.id}</span>
                       </div>
                       <div>
-                        <span className="text-slate-500 block">Provider Order ID</span>
+                        <span className="text-slate-500 block">Provider Order ID{providerIds.length > 1 ? 's' : ''}</span>
                         <span className="font-mono text-slate-800">
-                          {providerInfo
-                            ? `${providerInfo.provider} (#${providerInfo.providerId})`
+                          {providerIds.length > 0
+                            ? providerIds.map((p) => `${p.provider} (#${p.providerId})`).join(', ')
                             : 'Not assigned'}
                         </span>
                       </div>
