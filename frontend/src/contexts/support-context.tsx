@@ -609,6 +609,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
           )
         );
 
+        queryClient.invalidateQueries({ queryKey: ['admin', 'stats', 'conversations'] });
         // Update unread count for the conversation in the list
         setConversations((prev) =>
           prev.map((c) =>
