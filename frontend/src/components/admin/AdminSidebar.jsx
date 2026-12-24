@@ -166,7 +166,7 @@ const AdminSidebar = memo(({
         {!isCompact ? (
           <div className="flex items-center gap-2.5 min-w-0">
             <div className="w-8 h-8 rounded-full bg-slate-900 flex items-center justify-center shrink-0 shadow-sm overflow-hidden">
-              <img src="/favicon.svg" alt="" className="w-8 h-8 object-cover" />
+              <img src="/favicon.png" alt="BoostUpGH" className="w-8 h-8 object-cover rounded-full" />
             </div>
             <span className="font-semibold text-[15px] tracking-tight text-slate-900 truncate">
               BoostUpGH
@@ -180,7 +180,7 @@ const AdminSidebar = memo(({
             title="Expand sidebar"
             aria-label="Expand sidebar"
           >
-            <img src="/favicon.svg" alt="BoostUpGH" className="w-9 h-9 object-cover" />
+            <img src="/favicon.png" alt="BoostUpGH" className="w-9 h-9 object-cover rounded-full" />
           </button>
         )}
 
