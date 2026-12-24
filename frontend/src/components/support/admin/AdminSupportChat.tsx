@@ -27,7 +27,7 @@ export const AdminSupportChat: React.FC<AdminSupportChatProps> = ({ onBackToList
   // Prioritize conversations over tickets
   if (!currentConversation && !currentTicket) {
     return (
-      <div className="flex items-center justify-center h-full text-gray-500 bg-[#f0f2f5]">
+      <div className="flex items-center justify-center h-full text-gray-500 bg-white">
         <div className="text-center">
           <p className="text-lg font-medium">Select a conversation to view</p>
           <p className="text-sm">Active chats will appear here</p>
