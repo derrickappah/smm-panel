@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useCallback, lazy, Suspense, memo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback, lazy, Suspense, memo } from 'react';
 import { useNavigate, useLocation, useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
