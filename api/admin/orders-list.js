@@ -66,8 +66,12 @@ export default async function handler(req, res) {
       mandatoryVideoOnly = false,
       videoWatchFilter = 'all',
       videoTargetFilter = 'all',
-      adminProcessedFilter = 'all'
+      adminProcessedFilter = 'all',
+      userId = '',
+      includeUserSummary = false
     } = body;
+
+    const trimmedUserId = typeof userId === 'string' ? userId.trim() : '';
 
     const pageNum = Math.max(0, parseInt(page, 10) || 0);
     const limitNum = Math.min(Math.max(1, parseInt(limit, 10) || 50), 200);
@@ -138,14 +142,18 @@ export default async function handler(req, res) {
       const hasStatus = Boolean(statusFilter && statusFilter !== 'all');
       const hasDate = Boolean(dateFilter);
       const hasOrderType = Boolean(orderTypeFilter && orderTypeFilter !== 'all');
+      const hasUserId = Boolean(trimmedUserId);
 
       // Use planned count when scanning the full orders table or apiOnly index without narrow filters
       // to avoid full-table exact count timeouts on 400k+ rows while preserving pagination totals.
-      const countStrategy = hasSearch
-        ? 'estimated'
-        : (hasStatus || hasDate || hasOrderType)
-          ? 'exact'
-          : 'planned';
+      // When filtering by a single userId, exact count is fast via the user_id index.
+      const countStrategy = hasUserId
+        ? 'exact'
+        : hasSearch
+          ? 'estimated'
+          : (hasStatus || hasDate || hasOrderType)
+            ? 'exact'
+            : 'planned';
 
       let q = supabase
         .from('orders')
@@ -157,6 +165,10 @@ export default async function handler(req, res) {
           }),
           { count: countStrategy }
         );
+
+      if (hasUserId) {
+        q = q.eq('user_id', trimmedUserId);
+      }
 
       // Filter to API v2 orders only when requested
       if (apiOnly) {
@@ -218,6 +230,29 @@ export default async function handler(req, res) {
     }
 
     const statusCounts = { all: totalCount || 0 };
+    let userSummary = undefined;
+
+    if (trimmedUserId && (includeUserSummary === true || includeUserSummary === 'true')) {
+      const { data: summaryRows, error: summaryError } = await supabase
+        .from('orders')
+        .select('total_cost, status')
+        .eq('user_id', trimmedUserId);
+
+      if (!summaryError && Array.isArray(summaryRows)) {
+        let totalSpent = 0;
+        for (const row of summaryRows) {
+          const st = String(row.status || '').toLowerCase();
+          if (st !== 'canceled' && st !== 'cancelled' && st !== 'refunded') {
+            totalSpent += Number(row.total_cost) || 0;
+          }
+        }
+        userSummary = {
+          totalOrders: summaryRows.length,
+          totalSpent: Number(totalSpent.toFixed(2)),
+        };
+      }
+    }
+
     const searchTimeMs = Math.round(performance.now() - startTime);
 
     return res.status(200).json({
@@ -227,6 +262,7 @@ export default async function handler(req, res) {
       page: pageNum,
       pageSize: limitNum,
       statusCounts,
+      ...(userSummary ? { userSummary } : {}),
       searchTimeMs
     });
 
