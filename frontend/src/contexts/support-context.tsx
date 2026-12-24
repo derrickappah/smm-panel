@@ -167,7 +167,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       // Check if there are more conversations to load
       const totalLoaded = offset + (data?.length || 0);
-      setHasMoreConversations(totalLoaded < (count || 0));
+      setHasMoreConversations(count !== null && count !== undefined ? totalLoaded < count : (data?.length || 0) === limit);
 
       if (!data || data.length === 0) {
         if (reset) {
