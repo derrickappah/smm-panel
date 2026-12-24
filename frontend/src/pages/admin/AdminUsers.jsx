@@ -12,6 +12,12 @@ import { Search, RefreshCw, Edit, Download, Eye, ArrowUpDown, ArrowUp, ArrowDown
 import { toast } from 'sonner';
 import { logUserActivity } from '@/lib/activityLogger';
 import { supabase } from '@/lib/supabase';
+import {
+  AdminSurfaceCard,
+  AdminPageHeader,
+  AdminFilterBar,
+  AdminPagination,
+} from '@/components/admin/AdminPageShell';
 
 const ITEMS_PER_PAGE = 50;
 const VIRTUAL_SCROLL_THRESHOLD = 100;
@@ -550,28 +556,30 @@ const AdminUsers = memo(({ onRefresh, refreshing = false }) => {
 
   if (isLoading) {
     return (
-      <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-6 shadow-sm">
+      <AdminSurfaceCard>
         <div className="space-y-4">
-          <div className="h-8 bg-gray-200 rounded animate-pulse w-1/3"></div>
-          <div className="h-12 bg-gray-200 rounded animate-pulse"></div>
-          <div className="space-y-2">
+          <div className="h-7 bg-slate-200/70 rounded-full animate-pulse w-36" />
+          <div className="h-24 bg-[#F4F6FB] rounded-2xl animate-pulse" />
+          <div className="space-y-2.5">
             {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="h-20 bg-gray-200 rounded animate-pulse"></div>
+              <div key={i} className="h-16 bg-[#F4F6FB] rounded-2xl animate-pulse" />
             ))}
           </div>
         </div>
-      </div>
+      </AdminSurfaceCard>
     );
   }
 
   const useVirtualScroll = filteredUsers.length > VIRTUAL_SCROLL_THRESHOLD;
 
   return (
-    <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-6 shadow-sm w-full max-w-full overflow-hidden">
-      <div className="flex flex-col gap-4 mb-6">
-        <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-          <div className="flex items-center gap-4 flex-wrap">
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">All Users</h2>
+    <AdminSurfaceCard>
+      <AdminPageHeader
+        title="All Users"
+        count={displayTotal}
+        subtitle="Inspect accounts, edit balances, filter deposit activity, and export contacts"
+        actions={
+          <>
             <Button
               onClick={() => {
                 refetch();
@@ -580,14 +588,14 @@ const AdminUsers = memo(({ onRefresh, refreshing = false }) => {
               disabled={refreshing}
               variant="outline"
               size="sm"
-              className="flex items-center gap-2 min-h-[44px]"
+              className="h-10 px-4 rounded-full border-slate-200/90 text-slate-700 hover:border-indigo-300 hover:text-indigo-700 flex items-center gap-2"
             >
-              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-indigo-600' : ''}`} />
               Refresh
             </Button>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-2 flex-wrap">
               <Select value={exportFormat} onValueChange={setExportFormat}>
-                <SelectTrigger className="w-full sm:w-[180px] min-h-[44px]">
+                <SelectTrigger className="w-full sm:w-[164px] h-10 rounded-full bg-white border-slate-200/90 text-xs">
                   <SelectValue placeholder="Export format" />
                 </SelectTrigger>
                 <SelectContent>
@@ -600,13 +608,12 @@ const AdminUsers = memo(({ onRefresh, refreshing = false }) => {
                 placeholder="Custom tag (optional)"
                 value={exportTag}
                 onChange={(e) => setExportTag(e.target.value)}
-                className="w-full sm:w-[150px] min-h-[44px] text-base"
+                className="w-full sm:w-[144px] h-10 rounded-full bg-white border-slate-200/90 text-xs"
               />
               <Button
                 onClick={handleExportCSV}
-                variant="outline"
                 size="sm"
-                className="flex items-center gap-2 min-h-[44px]"
+                className="h-10 px-4 rounded-full bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-2"
                 disabled={filteredUsers.length === 0}
               >
                 <Download className="w-4 h-4" />
@@ -614,109 +621,115 @@ const AdminUsers = memo(({ onRefresh, refreshing = false }) => {
                 <span className="sm:hidden">Export</span>
               </Button>
             </div>
-          </div>
+          </>
+        }
+      />
+
+      <AdminFilterBar>
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
+          <Input
+            placeholder="Search by username, email, or phone..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-10 h-11 rounded-xl bg-white border-slate-200/80 text-sm"
+          />
         </div>
-        {/* Search, Date Filter, and Sort */}
-        <div className="flex flex-col gap-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
-            <Input
-              placeholder="Search by username, email, or phone..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-11 h-12 text-base"
-            />
-          </div>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <div className="flex flex-col sm:flex-row gap-2 w-full sm:flex-[2]">
-              <div className="relative flex-1">
-                <span className="absolute -top-2 left-2 bg-white px-1 text-[10px] text-gray-500 z-10 transition-all peer-placeholder-shown:text-base peer-placeholder-shown:top-2 peer-focus:-top-2 peer-focus:text-[10px]">From</span>
-                <Input
-                  type="date"
-                  value={startDate}
-                  onChange={(e) => {
-                    setStartDate(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full h-12 text-base pt-4"
-                />
-              </div>
-              <div className="relative flex-1">
-                <span className="absolute -top-2 left-2 bg-white px-1 text-[10px] text-gray-500 z-10 transition-all peer-placeholder-shown:text-base peer-placeholder-shown:top-2 peer-focus:-top-2 peer-focus:text-[10px]">To</span>
-                <Input
-                  type="date"
-                  value={endDate}
-                  onChange={(e) => {
-                    setEndDate(e.target.value);
-                    setPage(1);
-                  }}
-                  className="w-full h-12 text-base pt-4"
-                />
-              </div>
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="flex flex-col sm:flex-row gap-2 w-full sm:flex-[2]">
+            <div className="relative flex-1">
+              <span className="absolute -top-2 left-3 bg-[#F4F6FB] px-1 text-[10px] font-medium text-slate-500 z-10 rounded">
+                From
+              </span>
+              <Input
+                type="date"
+                value={startDate}
+                onChange={(e) => {
+                  setStartDate(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full h-11 rounded-xl bg-white border-slate-200/80 text-sm admin-tabular"
+              />
             </div>
-            <Select 
-              value={depositStatusFilter} 
+            <div className="relative flex-1">
+              <span className="absolute -top-2 left-3 bg-[#F4F6FB] px-1 text-[10px] font-medium text-slate-500 z-10 rounded">
+                To
+              </span>
+              <Input
+                type="date"
+                value={endDate}
+                onChange={(e) => {
+                  setEndDate(e.target.value);
+                  setPage(1);
+                }}
+                className="w-full h-11 rounded-xl bg-white border-slate-200/80 text-sm admin-tabular"
+              />
+            </div>
+          </div>
+          <Select
+            value={depositStatusFilter}
+            onValueChange={(value) => {
+              setDepositStatusFilter(value);
+              setPage(1);
+            }}
+          >
+            <SelectTrigger className="w-full sm:w-[180px] h-11 rounded-xl bg-white border-slate-200/80 text-sm">
+              <Filter className="w-4 h-4 mr-2 text-slate-400" />
+              <SelectValue placeholder="Deposit Status" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Users</SelectItem>
+              <SelectItem value="pending">Pending Deposits</SelectItem>
+              <SelectItem value="approved">Approved Deposits</SelectItem>
+              <SelectItem value="rejected">Rejected Deposits</SelectItem>
+              <SelectItem value="no_deposits">No Deposits</SelectItem>
+            </SelectContent>
+          </Select>
+          <div className="flex gap-2">
+            <Select
+              value={sortField}
               onValueChange={(value) => {
-                setDepositStatusFilter(value);
+                setSortField(value);
                 setPage(1);
               }}
             >
-              <SelectTrigger className="w-full sm:w-[180px] h-12 text-base">
-                <Filter className="w-4 h-4 mr-2" />
-                <SelectValue placeholder="Deposit Status" />
+              <SelectTrigger className="w-full sm:w-[136px] h-11 rounded-xl bg-white border-slate-200/80 text-sm">
+                <SelectValue placeholder="Sort by" />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="all">All Users</SelectItem>
-                <SelectItem value="pending">Pending Deposits</SelectItem>
-                <SelectItem value="approved">Approved Deposits</SelectItem>
-                <SelectItem value="rejected">Rejected Deposits</SelectItem>
-                <SelectItem value="no_deposits">No Deposits</SelectItem>
+                <SelectItem value="none">No Sort</SelectItem>
+                <SelectItem value="name">Name</SelectItem>
+                <SelectItem value="balance">Balance</SelectItem>
               </SelectContent>
             </Select>
-            <div className="flex gap-2">
-              <Select 
-                value={sortField} 
-                onValueChange={(value) => {
-                  setSortField(value);
-                  setPage(1);
-                }}
-              >
-                <SelectTrigger className="w-full sm:w-[140px] h-12 text-base">
-                  <SelectValue placeholder="Sort by" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">No Sort</SelectItem>
-                  <SelectItem value="name">Name</SelectItem>
-                  <SelectItem value="balance">Balance</SelectItem>
-                </SelectContent>
-              </Select>
-              <Button
-                onClick={() => {
-                  setSortDirection(prev => prev === 'asc' ? 'desc' : 'asc');
-                  setPage(1);
-                }}
-                variant="outline"
-                size="sm"
-                className="h-12 px-3 flex items-center gap-2"
-                title={sortDirection === 'asc' ? 'Ascending' : 'Descending'}
-                disabled={sortField === 'none'}
-              >
-                {sortDirection === 'asc' ? (
-                  <ArrowUp className="w-4 h-4" />
-                ) : (
-                  <ArrowDown className="w-4 h-4" />
-                )}
-                <span className="hidden sm:inline">
-                  {sortDirection === 'asc' ? 'Asc' : 'Desc'}
-                </span>
-              </Button>
-            </div>
+            <Button
+              onClick={() => {
+                setSortDirection((prev) => (prev === 'asc' ? 'desc' : 'asc'));
+                setPage(1);
+              }}
+              variant="outline"
+              size="sm"
+              className="h-11 px-3 rounded-xl bg-white border-slate-200/80 flex items-center gap-1.5"
+              title={sortDirection === 'asc' ? 'Ascending' : 'Descending'}
+              disabled={sortField === 'none'}
+            >
+              {sortDirection === 'asc' ? (
+                <ArrowUp className="w-4 h-4" />
+              ) : (
+                <ArrowDown className="w-4 h-4" />
+              )}
+              <span className="hidden sm:inline text-xs">
+                {sortDirection === 'asc' ? 'Asc' : 'Desc'}
+              </span>
+            </Button>
           </div>
         </div>
-      </div>
+      </AdminFilterBar>
 
       {filteredUsers.length === 0 ? (
-        <p className="text-gray-600 text-center py-8">No users found</p>
+        <div className="admin-inset-card py-12 px-4 text-center">
+          <p className="text-sm font-medium text-slate-600">No users found</p>
+        </div>
       ) : (
         <>
           <div ref={tableContainerRef}>
@@ -731,58 +744,15 @@ const AdminUsers = memo(({ onRefresh, refreshing = false }) => {
             />
           </div>
 
-          {/* Pagination Controls */}
-          <div className="flex items-center justify-between mt-4">
-            <div className="text-sm text-gray-600">
-              Showing {(page - 1) * ITEMS_PER_PAGE + 1} to {Math.min(page * ITEMS_PER_PAGE, displayTotal)} of {displayTotal} users
-              {hasNextPage && !isFetchingNextPage && (
-                <span className="ml-2 text-xs text-gray-500">(Loading more...)</span>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={() => setPage(prev => Math.max(1, prev - 1))}
-                disabled={page === 1}
-                variant="outline"
-                size="sm"
-              >
-                Previous
-              </Button>
-              <div className="flex items-center gap-1">
-                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                  let pageNum;
-                  if (totalPages <= 5) {
-                    pageNum = i + 1;
-                  } else if (page <= 3) {
-                    pageNum = i + 1;
-                  } else if (page >= totalPages - 2) {
-                    pageNum = totalPages - 4 + i;
-                  } else {
-                    pageNum = page - 2 + i;
-                  }
-                  return (
-                    <Button
-                      key={pageNum}
-                      onClick={() => setPage(pageNum)}
-                      variant={page === pageNum ? "default" : "outline"}
-                      size="sm"
-                      className={page === pageNum ? "bg-indigo-600 hover:bg-indigo-700 text-white" : ""}
-                    >
-                      {pageNum}
-                    </Button>
-                  );
-                })}
-              </div>
-              <Button
-                onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}
-                disabled={page === totalPages}
-                variant="outline"
-                size="sm"
-              >
-                Next
-              </Button>
-            </div>
-          </div>
+          <AdminPagination
+            page={page}
+            totalPages={totalPages}
+            totalItems={displayTotal}
+            itemsPerPage={ITEMS_PER_PAGE}
+            itemLabel="users"
+            onPageChange={setPage}
+            extraStatusText={hasNextPage && !isFetchingNextPage ? '(Loading more...)' : null}
+          />
         </>
       )}
 
@@ -792,7 +762,7 @@ const AdminUsers = memo(({ onRefresh, refreshing = false }) => {
         open={isDetailsDialogOpen}
         onOpenChange={setIsDetailsDialogOpen}
       />
-    </div>
+    </AdminSurfaceCard>
   );
 });
 

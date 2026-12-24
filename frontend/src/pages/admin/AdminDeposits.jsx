@@ -11,6 +11,12 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Search, RefreshCw, Filter, CheckCircle, XCircle, AlertCircle, Image as ImageIcon, Info, ShieldAlert } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
 import { toast } from 'sonner';
+import {
+  AdminSurfaceCard,
+  AdminPageHeader,
+  AdminFilterBar,
+  AdminPagination,
+} from '@/components/admin/AdminPageShell';
 
 const ITEMS_PER_PAGE = 50;
 const VIRTUAL_SCROLL_THRESHOLD = 100;
@@ -1527,103 +1533,106 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
 
   if (isLoading) {
     return (
-      <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-6 shadow-sm">
+      <AdminSurfaceCard>
         <div className="space-y-4">
-          <div className="h-8 bg-gray-200 rounded animate-pulse w-1/3"></div>
-          <div className="h-12 bg-gray-200 rounded animate-pulse"></div>
-          <div className="space-y-2">
+          <div className="h-7 bg-slate-200/70 rounded-full animate-pulse w-48" />
+          <div className="h-24 bg-[#F4F6FB] rounded-2xl animate-pulse" />
+          <div className="space-y-2.5">
             {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="h-24 bg-gray-200 rounded animate-pulse"></div>
+              <div key={i} className="h-20 bg-[#F4F6FB] rounded-2xl animate-pulse" />
             ))}
           </div>
         </div>
-      </div>
+      </AdminSurfaceCard>
     );
   }
 
   const useVirtualScroll = filteredDeposits.length > VIRTUAL_SCROLL_THRESHOLD;
 
   return (
-    <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-6 shadow-sm w-full max-w-full overflow-hidden">
-      <div className="flex flex-col gap-4 mb-6">
-        <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-          <div className="flex items-center gap-4">
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Payment Deposits</h2>
-            <Button
-              onClick={() => {
-                refetch();
-                if (onRefresh) onRefresh();
-              }}
-              disabled={refreshing}
-              variant="outline"
-              size="sm"
-              className="flex items-center gap-2 min-h-[44px]"
-            >
-              <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
-              Refresh
-            </Button>
-          </div>
+    <AdminSurfaceCard>
+      <AdminPageHeader
+        title="Payment Deposits"
+        count={displayTotal}
+        subtitle="Verify Paystack, Moolre, Hubtel, Korapay, expressPay, and manual MoMo transfers"
+        actions={
+          <Button
+            onClick={() => {
+              refetch();
+              if (onRefresh) onRefresh();
+            }}
+            disabled={refreshing}
+            variant="outline"
+            size="sm"
+            className="h-10 px-4 rounded-full border-slate-200/90 text-slate-700 hover:border-indigo-300 hover:text-indigo-700 flex items-center gap-2"
+          >
+            <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-indigo-600' : ''}`} />
+            Refresh
+          </Button>
+        }
+      />
+
+      <AdminFilterBar>
+        <div className="relative">
+          <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
+          <Input
+            placeholder="Search by username, email, phone, or transaction ID..."
+            value={searchTerm}
+            onChange={(e) => setSearchTerm(e.target.value)}
+            className="pl-10 h-11 rounded-xl bg-white border-slate-200/80 text-sm"
+          />
         </div>
-        <div className="flex flex-col gap-3">
-          <div className="relative">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
+        <div className="flex flex-col sm:flex-row gap-2.5">
+          <div className="flex-1">
             <Input
-              placeholder="Search by username, email, phone, or transaction ID..."
-              value={searchTerm}
-              onChange={(e) => setSearchTerm(e.target.value)}
-              className="pl-11 h-12 text-base"
+              type="date"
+              placeholder="Filter by date"
+              value={dateFilter}
+              onChange={(e) => {
+                setDateFilter(e.target.value);
+                setPage(1);
+              }}
+              className="w-full h-11 rounded-xl bg-white border-slate-200/80 text-sm admin-tabular"
             />
           </div>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <div className="flex-1">
-              <Input
-                type="date"
-                placeholder="Filter by date"
-                value={dateFilter}
-                onChange={(e) => {
-                  setDateFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full h-12 text-base"
-              />
-            </div>
-            <Select value={statusFilter} onValueChange={setStatusFilter}>
-              <SelectTrigger className="w-full sm:w-48 min-h-[44px]">
-                <Filter className="w-4 h-4 mr-2" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="approved">Approved</SelectItem>
-                <SelectItem value="rejected">Rejected</SelectItem>
-                <SelectItem value="expired">Expired</SelectItem>
-              </SelectContent>
-            </Select>
-            <Select value={paymentMethodFilter} onValueChange={setPaymentMethodFilter}>
-              <SelectTrigger className="w-full sm:w-52 min-h-[44px]">
-                <Filter className="w-4 h-4 mr-2" />
-                <SelectValue placeholder="All Methods" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Payment Methods</SelectItem>
-                <SelectItem value="moolre_all">Moolre (All)</SelectItem>
-                <SelectItem value="moolre_web">Moolre Web</SelectItem>
-                <SelectItem value="moolre">Moolre (Direct)</SelectItem>
-                <SelectItem value="hubtel">Hubtel</SelectItem>
-                <SelectItem value="korapay">Korapay</SelectItem>
-                <SelectItem value="paystack">Paystack</SelectItem>
-                <SelectItem value="expresspay">ExpressPay</SelectItem>
-                <SelectItem value="manual">Manual / MoMo</SelectItem>
-                <SelectItem value="bachs">Bachs</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
+          <Select value={statusFilter} onValueChange={setStatusFilter}>
+            <SelectTrigger className="w-full sm:w-44 h-11 rounded-xl bg-white border-slate-200/80">
+              <Filter className="w-4 h-4 mr-2 text-slate-400" />
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="pending">Pending</SelectItem>
+              <SelectItem value="approved">Approved</SelectItem>
+              <SelectItem value="rejected">Rejected</SelectItem>
+              <SelectItem value="expired">Expired</SelectItem>
+            </SelectContent>
+          </Select>
+          <Select value={paymentMethodFilter} onValueChange={setPaymentMethodFilter}>
+            <SelectTrigger className="w-full sm:w-52 h-11 rounded-xl bg-white border-slate-200/80">
+              <Filter className="w-4 h-4 mr-2 text-slate-400" />
+              <SelectValue placeholder="All Methods" />
+            </SelectTrigger>
+            <SelectContent>
+              <SelectItem value="all">All Payment Methods</SelectItem>
+              <SelectItem value="moolre_all">Moolre (All)</SelectItem>
+              <SelectItem value="moolre_web">Moolre Web</SelectItem>
+              <SelectItem value="moolre">Moolre (Direct)</SelectItem>
+              <SelectItem value="hubtel">Hubtel</SelectItem>
+              <SelectItem value="korapay">Korapay</SelectItem>
+              <SelectItem value="paystack">Paystack</SelectItem>
+              <SelectItem value="expresspay">ExpressPay</SelectItem>
+              <SelectItem value="manual">Manual / MoMo</SelectItem>
+              <SelectItem value="bachs">Bachs</SelectItem>
+            </SelectContent>
+          </Select>
         </div>
-      </div>
+      </AdminFilterBar>
 
       {filteredDeposits.length === 0 ? (
-        <p className="text-gray-600 text-center py-8">No deposits found</p>
+        <div className="admin-inset-card py-12 px-4 text-center">
+          <p className="text-sm font-medium text-slate-600">No deposits found</p>
+        </div>
       ) : (
         <>
           <ResponsiveTable
@@ -1637,54 +1646,14 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
             itemHeight={100}
           />
 
-          <div className="flex items-center justify-between mt-4">
-            <div className="text-sm text-gray-600">
-              Showing {displayTotal > 0 ? (page - 1) * ITEMS_PER_PAGE + 1 : 0} to {Math.min(page * ITEMS_PER_PAGE, displayTotal)} of {displayTotal} deposits
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={() => setPage(prev => Math.max(1, prev - 1))}
-                disabled={page === 1}
-                variant="outline"
-                size="sm"
-              >
-                Previous
-              </Button>
-              <div className="flex items-center gap-1">
-                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                  let pageNum;
-                  if (totalPages <= 5) {
-                    pageNum = i + 1;
-                  } else if (page <= 3) {
-                    pageNum = i + 1;
-                  } else if (page >= totalPages - 2) {
-                    pageNum = totalPages - 4 + i;
-                  } else {
-                    pageNum = page - 2 + i;
-                  }
-                  return (
-                    <Button
-                      key={pageNum}
-                      onClick={() => setPage(pageNum)}
-                      variant={page === pageNum ? "default" : "outline"}
-                      size="sm"
-                      className={page === pageNum ? "bg-indigo-600 hover:bg-indigo-700 text-white" : ""}
-                    >
-                      {pageNum}
-                    </Button>
-                  );
-                })}
-              </div>
-              <Button
-                onClick={() => setPage(prev => Math.min(Math.max(1, totalPages), prev + 1))}
-                disabled={page >= totalPages || totalPages <= 1}
-                variant="outline"
-                size="sm"
-              >
-                Next
-              </Button>
-            </div>
-          </div>
+          <AdminPagination
+            page={page}
+            totalPages={totalPages}
+            totalItems={displayTotal}
+            itemsPerPage={ITEMS_PER_PAGE}
+            itemLabel="deposits"
+            onPageChange={setPage}
+          />
         </>
       )}
 
@@ -1949,7 +1918,7 @@ const AdminDeposits = memo(({ onRefresh, refreshing = false }) => {
           </DialogFooter>
         </DialogContent>
       </Dialog>
-    </div>
+    </AdminSurfaceCard>
   );
 });
 

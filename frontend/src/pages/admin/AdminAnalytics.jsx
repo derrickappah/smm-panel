@@ -333,34 +333,36 @@ export default function AdminAnalytics() {
     }, []);
 
     return (
-        <div className="space-y-6">
-            {/* Top Navigation Tabs */}
-            <div className="flex border-b border-gray-200">
+        <div className="space-y-5">
+            {/* Segmented View Tabs */}
+            <div className="inline-flex items-center bg-white border border-slate-200/80 p-1 rounded-full shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
                 <button
+                    type="button"
                     onClick={() => setActiveTab('segmentation')}
-                    className={`px-6 py-3 font-semibold text-sm transition-colors border-b-2 -mb-px flex items-center gap-2 ${
-                        activeTab === 'segmentation' 
-                            ? 'border-indigo-600 text-indigo-600' 
-                            : 'border-transparent text-gray-500 hover:text-gray-700'
+                    className={`px-4 py-2 font-medium text-xs sm:text-sm rounded-full transition-colors flex items-center gap-2 ${
+                        activeTab === 'segmentation'
+                            ? 'bg-slate-900 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                     <Activity className="w-4 h-4" />
                     User Segmentation
                 </button>
                 <button
+                    type="button"
                     onClick={() => setActiveTab('live')}
-                    className={`px-6 py-3 font-semibold text-sm transition-colors border-b-2 -mb-px flex items-center gap-2 relative ${
-                        activeTab === 'live' 
-                            ? 'border-indigo-600 text-indigo-600' 
-                            : 'border-transparent text-gray-500 hover:text-gray-700'
+                    className={`px-4 py-2 font-medium text-xs sm:text-sm rounded-full transition-colors flex items-center gap-2 ${
+                        activeTab === 'live'
+                            ? 'bg-slate-900 text-white shadow-sm'
+                            : 'text-slate-600 hover:text-slate-900'
                     }`}
                 >
                     <Globe className="w-4 h-4" />
                     Live Presence
                     {liveMetrics.total > 0 && (
-                        <span className="flex h-2.5 w-2.5 absolute top-2 right-1">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-green-400 opacity-75"></span>
-                            <span className="relative inline-flex rounded-full h-2.5 w-2.5 bg-green-500"></span>
+                        <span className="admin-tabular inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/20 text-emerald-700">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                            {liveMetrics.total}
                         </span>
                     )}
                 </button>
@@ -370,163 +372,171 @@ export default function AdminAnalytics() {
             {activeTab === 'segmentation' && (
                 <>
                     {/* Segmentation KPI Cards */}
-                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+                    <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">
                         {/* Total Users */}
-                        <div 
+                        <button
+                            type="button"
                             onClick={() => handleSegmentChange('all')}
-                            className={`p-4 bg-white border rounded-lg cursor-pointer transition-all ${
-                                activeSegment === 'all' 
-                                    ? 'border-indigo-600 ring-2 ring-indigo-100 shadow-md scale-[1.02]' 
-                                    : 'border-gray-200 hover:border-indigo-300'
+                            className={`admin-kpi-card text-left p-4 min-h-[108px] flex flex-col justify-between cursor-pointer ${
+                                activeSegment === 'all'
+                                    ? 'border-indigo-600 ring-2 ring-indigo-500/20'
+                                    : ''
                             }`}
                         >
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="p-1.5 bg-indigo-50 text-indigo-600 rounded">
-                                    <Users className="w-4 h-4" />
-                                </span>
-                                <span className="text-xl font-bold text-gray-900">
-                                    {statsLoading ? '...' : segmentStats.total_users}
-                                </span>
+                            <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-medium text-slate-500">Total Profiles</h3>
+                                <span className="w-2 h-2 rounded-full bg-indigo-500 shrink-0" />
                             </div>
-                            <h3 className="text-xs font-semibold text-gray-700">Total Profiles</h3>
-                            <p className="text-[10px] text-gray-400 mt-1">Entire site directory</p>
-                        </div>
+                            <div className="pt-2">
+                                <span className="admin-tabular text-2xl font-semibold tracking-tight text-slate-900">
+                                    {statsLoading ? '...' : segmentStats.total_users?.toLocaleString?.() ?? segmentStats.total_users}
+                                </span>
+                                <p className="text-[11px] text-slate-400 mt-1 truncate">Entire site directory</p>
+                            </div>
+                        </button>
 
                         {/* Active Depositors */}
-                        <div 
+                        <button
+                            type="button"
                             onClick={() => handleSegmentChange('deposited_and_used')}
-                            className={`p-4 bg-white border rounded-lg cursor-pointer transition-all ${
-                                activeSegment === 'deposited_and_used' 
-                                    ? 'border-emerald-600 ring-2 ring-emerald-100 shadow-md scale-[1.02]' 
-                                    : 'border-gray-200 hover:border-emerald-300'
+                            className={`admin-kpi-card text-left p-4 min-h-[108px] flex flex-col justify-between cursor-pointer ${
+                                activeSegment === 'deposited_and_used'
+                                    ? 'border-emerald-600 ring-2 ring-emerald-500/20'
+                                    : ''
                             }`}
                         >
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="p-1.5 bg-emerald-50 text-emerald-600 rounded">
-                                    <DollarSign className="w-4 h-4" />
-                                </span>
-                                <span className="text-xl font-bold text-gray-900">
-                                    {statsLoading ? '...' : segmentStats.deposited_and_used}
-                                </span>
+                            <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-medium text-slate-500">Active Depositors</h3>
+                                <span className="w-2 h-2 rounded-full bg-emerald-500 shrink-0" />
                             </div>
-                            <h3 className="text-xs font-semibold text-gray-700">Active Depositors</h3>
-                            <p className="text-[10px] text-gray-400 mt-1">Deposited & placed orders</p>
-                        </div>
+                            <div className="pt-2">
+                                <span className="admin-tabular text-2xl font-semibold tracking-tight text-slate-900">
+                                    {statsLoading ? '...' : segmentStats.deposited_and_used?.toLocaleString?.() ?? segmentStats.deposited_and_used}
+                                </span>
+                                <p className="text-[11px] text-slate-400 mt-1 truncate">Deposited & ordered</p>
+                            </div>
+                        </button>
 
                         {/* Idle Depositors */}
-                        <div 
+                        <button
+                            type="button"
                             onClick={() => handleSegmentChange('deposited_unused')}
-                            className={`p-4 bg-white border rounded-lg cursor-pointer transition-all ${
-                                activeSegment === 'deposited_unused' 
-                                    ? 'border-amber-600 ring-2 ring-amber-100 shadow-md scale-[1.02]' 
-                                    : 'border-gray-200 hover:border-amber-300'
+                            className={`admin-kpi-card text-left p-4 min-h-[108px] flex flex-col justify-between cursor-pointer ${
+                                activeSegment === 'deposited_unused'
+                                    ? 'border-amber-600 ring-2 ring-amber-500/20'
+                                    : ''
                             }`}
                         >
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="p-1.5 bg-amber-50 text-amber-600 rounded">
-                                    <ShoppingCart className="w-4 h-4" />
-                                </span>
-                                <span className="text-xl font-bold text-gray-900">
-                                    {statsLoading ? '...' : segmentStats.deposited_unused}
-                                </span>
+                            <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-medium text-slate-500">Idle Depositors</h3>
+                                <span className="w-2 h-2 rounded-full bg-amber-500 shrink-0" />
                             </div>
-                            <h3 className="text-xs font-semibold text-gray-700">Idle Depositors</h3>
-                            <p className="text-[10px] text-gray-400 mt-1">Balance remaining, 0 orders</p>
-                        </div>
+                            <div className="pt-2">
+                                <span className="admin-tabular text-2xl font-semibold tracking-tight text-slate-900">
+                                    {statsLoading ? '...' : segmentStats.deposited_unused?.toLocaleString?.() ?? segmentStats.deposited_unused}
+                                </span>
+                                <p className="text-[11px] text-slate-400 mt-1 truncate">Balance unused, 0 orders</p>
+                            </div>
+                        </button>
 
                         {/* Dead Signups */}
-                        <div 
+                        <button
+                            type="button"
                             onClick={() => handleSegmentChange('never_deposited_or_ordered')}
-                            className={`p-4 bg-white border rounded-lg cursor-pointer transition-all ${
-                                activeSegment === 'never_deposited_or_ordered' 
-                                    ? 'border-red-600 ring-2 ring-red-100 shadow-md scale-[1.02]' 
-                                    : 'border-gray-200 hover:border-red-300'
+                            className={`admin-kpi-card text-left p-4 min-h-[108px] flex flex-col justify-between cursor-pointer ${
+                                activeSegment === 'never_deposited_or_ordered'
+                                    ? 'border-rose-600 ring-2 ring-rose-500/20'
+                                    : ''
                             }`}
                         >
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="p-1.5 bg-red-50 text-red-600 rounded">
-                                    <Users className="w-4 h-4" />
-                                </span>
-                                <span className="text-xl font-bold text-gray-900">
-                                    {statsLoading ? '...' : segmentStats.never_deposited_or_ordered}
-                                </span>
+                            <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-medium text-slate-500">Dead Signups</h3>
+                                <span className="w-2 h-2 rounded-full bg-rose-500 shrink-0" />
                             </div>
-                            <h3 className="text-xs font-semibold text-gray-700">Dead Signups</h3>
-                            <p className="text-[10px] text-gray-400 mt-1">Never deposited or ordered</p>
-                        </div>
+                            <div className="pt-2">
+                                <span className="admin-tabular text-2xl font-semibold tracking-tight text-slate-900">
+                                    {statsLoading ? '...' : segmentStats.never_deposited_or_ordered?.toLocaleString?.() ?? segmentStats.never_deposited_or_ordered}
+                                </span>
+                                <p className="text-[11px] text-slate-400 mt-1 truncate">Never deposited</p>
+                            </div>
+                        </button>
 
                         {/* Browsers */}
-                        <div 
+                        <button
+                            type="button"
                             onClick={() => handleSegmentChange('browsers')}
-                            className={`p-4 bg-white border rounded-lg cursor-pointer transition-all ${
-                                activeSegment === 'browsers' 
-                                    ? 'border-cyan-600 ring-2 ring-cyan-100 shadow-md scale-[1.02]' 
-                                    : 'border-gray-200 hover:border-cyan-300'
+                            className={`admin-kpi-card text-left p-4 min-h-[108px] flex flex-col justify-between cursor-pointer ${
+                                activeSegment === 'browsers'
+                                    ? 'border-sky-600 ring-2 ring-sky-500/20'
+                                    : ''
                             }`}
                         >
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="p-1.5 bg-cyan-50 text-cyan-600 rounded">
-                                    <Activity className="w-4 h-4" />
-                                </span>
-                                <span className="text-xl font-bold text-gray-900">
-                                    {statsLoading ? '...' : segmentStats.browsers}
-                                </span>
+                            <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-medium text-slate-500">Active Browsers</h3>
+                                <span className="w-2 h-2 rounded-full bg-sky-500 shrink-0" />
                             </div>
-                            <h3 className="text-xs font-semibold text-gray-700">Active Browsers</h3>
-                            <p className="text-[10px] text-gray-400 mt-1">Logged in last 30d, 0 deposits</p>
-                        </div>
+                            <div className="pt-2">
+                                <span className="admin-tabular text-2xl font-semibold tracking-tight text-slate-900">
+                                    {statsLoading ? '...' : segmentStats.browsers?.toLocaleString?.() ?? segmentStats.browsers}
+                                </span>
+                                <p className="text-[11px] text-slate-400 mt-1 truncate">30d active, 0 deposits</p>
+                            </div>
+                        </button>
 
                         {/* Frequent Buyers */}
-                        <div 
+                        <button
+                            type="button"
                             onClick={() => handleSegmentChange('frequent_buyers')}
-                            className={`p-4 bg-white border rounded-lg cursor-pointer transition-all ${
-                                activeSegment === 'frequent_buyers' 
-                                    ? 'border-purple-600 ring-2 ring-purple-100 shadow-md scale-[1.02]' 
-                                    : 'border-gray-200 hover:border-purple-300'
+                            className={`admin-kpi-card text-left p-4 min-h-[108px] flex flex-col justify-between cursor-pointer ${
+                                activeSegment === 'frequent_buyers'
+                                    ? 'border-violet-600 ring-2 ring-violet-500/20'
+                                    : ''
                             }`}
                         >
-                            <div className="flex items-center justify-between mb-2">
-                                <span className="p-1.5 bg-purple-50 text-purple-600 rounded">
-                                    <ShoppingCart className="w-4 h-4" />
-                                </span>
-                                <span className="text-xl font-bold text-gray-900">
-                                    {statsLoading ? '...' : segmentStats.frequent_buyers}
-                                </span>
+                            <div className="flex items-center justify-between gap-2">
+                                <h3 className="text-xs font-medium text-slate-500">Frequent Buyers</h3>
+                                <span className="w-2 h-2 rounded-full bg-violet-500 shrink-0" />
                             </div>
-                            <h3 className="text-xs font-semibold text-gray-700">Frequent Buyers</h3>
-                            <p className="text-[10px] text-gray-400 mt-1">Customer loyalty (10+ orders)</p>
-                        </div>
+                            <div className="pt-2">
+                                <span className="admin-tabular text-2xl font-semibold tracking-tight text-slate-900">
+                                    {statsLoading ? '...' : segmentStats.frequent_buyers?.toLocaleString?.() ?? segmentStats.frequent_buyers}
+                                </span>
+                                <p className="text-[11px] text-slate-400 mt-1 truncate">10+ orders placed</p>
+                            </div>
+                        </button>
                     </div>
 
                     {/* Chart Visualizations */}
-                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+                    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                         {/* Cohort Distribution Card (Donut / Bar) */}
-                        <Card className="shadow-sm">
+                        <Card className="admin-bento-card border-0">
                             <CardHeader className="flex flex-row items-center justify-between pb-2 space-y-0">
                                 <div>
-                                    <CardTitle className="text-base font-bold flex items-center gap-2">
-                                        <Activity className="w-4 h-4 text-indigo-500" />
+                                    <CardTitle className="text-base font-semibold tracking-tight text-slate-900 flex items-center gap-2">
+                                        <Activity className="w-4 h-4 text-indigo-600" />
                                         Cohort Distribution
                                     </CardTitle>
-                                    <CardDescription>Visualizing user proportions by lifecycle segment</CardDescription>
+                                    <CardDescription className="text-xs text-slate-500">Visualizing user proportions by lifecycle segment</CardDescription>
                                 </div>
-                                <div className="flex bg-gray-100 p-0.5 rounded-lg border border-gray-200">
+                                <div className="flex bg-[#F3F5FA] p-1 rounded-full border border-slate-200/60">
                                     <button
+                                        type="button"
                                         onClick={() => setChartType('donut')}
-                                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                                            chartType === 'donut' 
-                                                ? 'bg-white text-gray-900 shadow-sm border border-gray-200/50' 
-                                                : 'text-gray-500 hover:text-gray-700'
+                                        className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
+                                            chartType === 'donut'
+                                                ? 'bg-slate-900 text-white shadow-sm'
+                                                : 'text-slate-600 hover:text-slate-900'
                                         }`}
                                     >
                                         Donut
                                     </button>
                                     <button
+                                        type="button"
                                         onClick={() => setChartType('bar')}
-                                        className={`px-3 py-1.5 text-xs font-semibold rounded-md transition-all ${
-                                            chartType === 'bar' 
-                                                ? 'bg-white text-gray-900 shadow-sm border border-gray-200/50' 
-                                                : 'text-gray-500 hover:text-gray-700'
+                                        className={`px-3 py-1 text-xs font-medium rounded-full transition-colors ${
+                                            chartType === 'bar'
+                                                ? 'bg-slate-900 text-white shadow-sm'
+                                                : 'text-slate-600 hover:text-slate-900'
                                         }`}
                                     >
                                         Bar
@@ -624,13 +634,13 @@ export default function AdminAnalytics() {
                         </Card>
 
                         {/* User Signup Growth Trend (Area Chart) */}
-                        <Card className="shadow-sm">
+                        <Card className="admin-bento-card border-0">
                             <CardHeader>
-                                <CardTitle className="text-base font-bold flex items-center gap-2">
-                                    <TrendingUp className="w-5 h-5 text-indigo-500" />
+                                <CardTitle className="text-base font-semibold tracking-tight text-slate-900 flex items-center gap-2">
+                                    <TrendingUp className="w-4 h-4 text-indigo-600" />
                                     User Signup Growth Trend
                                 </CardTitle>
-                                <CardDescription>Daily registration count for the last 14 days</CardDescription>
+                                <CardDescription className="text-xs text-slate-500">Daily registration count for the last 14 days</CardDescription>
                             </CardHeader>
                             <CardContent className="h-72">
                                 {statsLoading ? (
@@ -681,13 +691,13 @@ export default function AdminAnalytics() {
                     </div>
 
                     {/* Segment Cohort Users Directory Table */}
-                    <Card className="shadow-sm">
+                    <Card className="admin-bento-card border-0">
                         <CardHeader className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                             <div>
-                                <CardTitle className="text-base font-bold text-gray-900">
+                                <CardTitle className="text-base font-semibold tracking-tight text-slate-900">
                                     {SEGMENTS[activeSegment].label} List
                                 </CardTitle>
-                                <CardDescription>{SEGMENTS[activeSegment].desc}</CardDescription>
+                                <CardDescription className="text-xs text-slate-500">{SEGMENTS[activeSegment].desc}</CardDescription>
                             </div>
                             <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-3 w-full sm:w-auto">
                                 {/* Segment Selector */}

@@ -61,13 +61,16 @@ const AdminSupportContent = () => {
   };
 
   return (
-    <div className="bg-white border border-gray-200 rounded-lg shadow-sm w-full max-w-full overflow-hidden flex flex-col h-[calc(100vh-3rem)]">
+    <div className="admin-bento-card w-full max-w-full overflow-hidden flex flex-col h-[calc(100vh-7.25rem)] min-h-[560px]">
       {/* Mobile View - Toggle between list and chat */}
       <div className="md:hidden flex flex-1 min-h-0">
         {mobileView === 'list' ? (
           <div className="w-full flex flex-col bg-white">
-            <div className="p-4 border-b border-gray-200">
-              <h2 className="text-lg font-semibold">Conversations</h2>
+            <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
+              <h2 className="text-base font-semibold tracking-tight text-slate-900">Conversations</h2>
+              <span className="admin-tabular text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#F4F6FB] text-slate-600">
+                {safeConversations.length}
+              </span>
             </div>
             <ConversationSearch filters={filters} onFiltersChange={setFilters} />
             <div className="flex-1 min-h-0 overflow-hidden">
@@ -92,9 +95,12 @@ const AdminSupportContent = () => {
       {/* Desktop View - Side-by-side layout */}
       <div className="hidden md:flex flex-1 min-h-0">
         {/* Sidebar - Conversations List */}
-        <div className="md:w-80 border-r border-gray-200 flex flex-col bg-white">
-          <div className="p-4 border-b border-gray-200">
-            <h2 className="text-lg font-semibold">Conversations</h2>
+        <div className="md:w-80 border-r border-slate-200/70 flex flex-col bg-[#F8FAFD]">
+          <div className="px-4 py-3.5 border-b border-slate-200/70 flex items-center justify-between bg-white">
+            <h2 className="text-base font-semibold tracking-tight text-slate-900">Conversations</h2>
+            <span className="admin-tabular text-xs font-medium px-2.5 py-0.5 rounded-full bg-[#EEF2FF] text-indigo-700">
+              {safeConversations.length}
+            </span>
           </div>
           <ConversationSearch filters={filters} onFiltersChange={setFilters} />
           <div className="flex-1 min-h-0 overflow-hidden">
@@ -111,7 +117,7 @@ const AdminSupportContent = () => {
         </div>
 
         {/* Main Chat Area */}
-        <div className="flex-1 flex flex-col overflow-hidden min-h-0">
+        <div className="flex-1 flex flex-col overflow-hidden min-h-0 bg-white">
           <AdminSupportChat />
         </div>
       </div>

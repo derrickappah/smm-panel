@@ -3,16 +3,7 @@ import { cn } from '@/lib/utils';
 import VirtualizedList from '@/components/VirtualizedList';
 
 /**
- * ResponsiveTable - A component that switches between table and card views based on screen size
- * 
- * @param {Array} items - Array of items to display
- * @param {Function} renderTableHeader - Function to render table header (desktop)
- * @param {Function} renderTableRow - Function to render table row (desktop)
- * @param {Function} renderCard - Function to render card (mobile)
- * @param {String} className - Additional className for container
- * @param {Number} itemHeight - Height of each item for virtual scrolling
- * @param {Number} height - Container height for virtual scrolling
- * @param {Boolean} useVirtualScroll - Whether to use virtual scrolling
+ * ResponsiveTable - Switches between desktop data table and mobile card views.
  */
 const ResponsiveTable = memo(({
   items = [],
@@ -24,25 +15,30 @@ const ResponsiveTable = memo(({
   height = 600,
   useVirtualScroll = false,
   emptyMessage = 'No items found',
-  minTableWidth = '1200px'
+  minTableWidth = '1200px',
 }) => {
   if (items.length === 0) {
     return (
-      <div className="flex items-center justify-center py-12">
-        <p className="text-gray-600">{emptyMessage}</p>
+      <div className="flex flex-col items-center justify-center py-12 px-4 rounded-2xl bg-[#F4F6FB] border border-slate-200/60">
+        <p className="text-sm font-medium text-slate-500">{emptyMessage}</p>
       </div>
     );
   }
 
   return (
-    <div className={cn('rounded-xl border border-gray-200 w-full max-w-full overflow-hidden', className)}>
+    <div
+      className={cn(
+        'rounded-2xl border border-slate-200/80 bg-white w-full max-w-full overflow-hidden shadow-[0_1px_2px_rgba(15,23,42,0.02)]',
+        className
+      )}
+    >
       {/* Desktop Table View */}
       <div className="hidden md:block w-full max-w-full">
         <div className="w-full max-w-full overflow-x-auto">
-          <div style={{ minWidth: minTableWidth }}>
+          <div style={{ minWidth: minTableWidth }} className="admin-tabular">
             {useVirtualScroll ? (
               <>
-                <div className="bg-gray-50 border-b border-gray-200 sticky top-0 z-10">
+                <div className="bg-[#F6F8FC] border-b border-slate-200/80 sticky top-0 z-10 text-slate-500">
                   {renderTableHeader()}
                 </div>
                 <div className="max-h-[600px] overflow-y-auto">
@@ -56,11 +52,11 @@ const ResponsiveTable = memo(({
               </>
             ) : (
               <>
-                <div className="bg-gray-50 border-b border-gray-200 sticky top-0 z-10">
+                <div className="bg-[#F6F8FC] border-b border-slate-200/80 sticky top-0 z-10 text-slate-500">
                   {renderTableHeader()}
                 </div>
                 <div className="max-h-[600px] overflow-y-auto">
-                  <div className="divide-y divide-gray-200/50">
+                  <div className="divide-y divide-slate-100">
                     {items.map((item, index) => (
                       <div key={item.id || index}>
                         {renderTableRow(item, index)}
@@ -76,7 +72,7 @@ const ResponsiveTable = memo(({
 
       {/* Mobile Card View */}
       <div className="md:hidden">
-        <div className="divide-y divide-gray-200">
+        <div className="divide-y divide-slate-100">
           {items.map((item, index) => (
             <div key={item.id || index}>
               {renderCard(item, index)}
@@ -91,4 +87,3 @@ const ResponsiveTable = memo(({
 ResponsiveTable.displayName = 'ResponsiveTable';
 
 export default ResponsiveTable;
-

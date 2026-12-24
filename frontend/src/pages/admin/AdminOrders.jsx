@@ -16,6 +16,13 @@ import { checkOrdersStatusBatch } from '@/lib/orderStatusCheck';
 import { formatOrderQuantityDisplay, hasVariableQuantityRange } from '@/lib/packageQuantityRange';
 
 import AdminComboOrdersView from '@/components/admin/AdminComboOrdersView';
+import {
+  AdminSurfaceCard,
+  AdminPageHeader,
+  AdminFilterBar,
+  AdminPagination,
+  AdminStatusPill,
+} from '@/components/admin/AdminPageShell';
 
 const ITEMS_PER_PAGE = 50;
 const VIRTUAL_SCROLL_THRESHOLD = 100;
@@ -635,19 +642,12 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
     return (
       <div className="grid grid-cols-12 gap-4 p-4 items-start bg-white hover:bg-gray-50 transition-colors min-h-[100px]">
         <div className="col-span-1.5 flex flex-col gap-1">
-          <span className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 w-fit ${order.status === 'completed' ? 'bg-green-100 text-green-700' :
-            order.status === 'processing' || order.status === 'in progress' ? 'bg-blue-100 text-blue-700' :
-              order.status === 'partial' ? 'bg-orange-100 text-orange-700' :
-                order.status === 'canceled' || order.status === 'cancelled' ? 'bg-red-100 text-red-700' :
-                  order.status === 'refunds' ? 'bg-purple-100 text-purple-700' :
-                    order.status === 'refunded' ? 'bg-gray-100 text-gray-700' :
-                      order.status === 'submission_failed' ? 'bg-red-50 text-red-600 border border-red-100' :
-                        'bg-yellow-100 text-yellow-700'
-            }`}>
-            {order.status === 'refunded' ? 'already refunded' : (order.status || 'pending')}
-          </span>
+          <AdminStatusPill
+            status={order.status || 'pending'}
+            label={order.status === 'refunded' ? 'already refunded' : (order.status || 'pending')}
+          />
           {order.refund_status && (
-            <p className="text-xs text-gray-500 mt-1">Refund: {order.refund_status}</p>
+            <p className="text-xs text-slate-500 mt-0.5">Refund: {order.refund_status}</p>
           )}
         </div>
         <div className="col-span-1">
@@ -1517,52 +1517,62 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
 
   if (isLoading) {
     return (
-      <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-6 shadow-sm">
+      <AdminSurfaceCard>
         <div className="space-y-4">
-          <div className="h-8 bg-gray-200 rounded animate-pulse w-1/3"></div>
-          <div className="h-12 bg-gray-200 rounded animate-pulse"></div>
-          <div className="space-y-2">
+          <div className="h-7 bg-slate-200/70 rounded-full animate-pulse w-40" />
+          <div className="h-24 bg-[#F4F6FB] rounded-2xl animate-pulse" />
+          <div className="space-y-2.5">
             {[1, 2, 3, 4, 5].map((i) => (
-              <div key={i} className="h-24 bg-gray-200 rounded animate-pulse"></div>
+              <div key={i} className="h-20 bg-[#F4F6FB] rounded-2xl animate-pulse" />
             ))}
           </div>
         </div>
-      </div>
+      </AdminSurfaceCard>
     );
   }
 
   const useVirtualScroll = paginatedOrders.length > VIRTUAL_SCROLL_THRESHOLD;
 
   return (
-    <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-6 shadow-sm w-full max-w-full overflow-hidden space-y-6">
-      {/* Top Section Tab Selector */}
-      <div className="flex border-b border-gray-200 pb-3 gap-2">
-        <button
-          onClick={() => setActiveTab('standard')}
-          className={`px-4 py-2 text-sm font-bold rounded-lg transition-colors ${
-            activeTab === 'standard' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-          }`}
-        >
-          Standard Orders
-        </button>
-        <button
-          onClick={() => setActiveTab('combo')}
-          className={`px-4 py-2 text-sm font-bold rounded-lg transition-colors flex items-center gap-2 ${
-            activeTab === 'combo' ? 'bg-indigo-600 text-white shadow-sm' : 'bg-gray-100 text-gray-600 hover:bg-gray-200'
-          }`}
-        >
-          Combo Orders Builder
-        </button>
+    <AdminSurfaceCard className="space-y-5">
+      {/* Segmented View Toggle */}
+      <div className="flex items-center justify-between flex-wrap gap-3 pb-4 border-b border-slate-100">
+        <div className="inline-flex items-center bg-[#F3F5FA] p-1 rounded-full border border-slate-200/60">
+          <button
+            type="button"
+            onClick={() => setActiveTab('standard')}
+            className={`px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors ${
+              activeTab === 'standard'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Standard Orders
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('combo')}
+            className={`px-4 py-1.5 text-xs sm:text-sm font-medium rounded-full transition-colors flex items-center gap-2 ${
+              activeTab === 'combo'
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            Combo Orders Builder
+          </button>
+        </div>
       </div>
 
       {activeTab === 'combo' ? (
         <AdminComboOrdersView />
       ) : (
         <>
-          <div className="flex flex-col gap-4 mb-6">
-            <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
-              <div className="flex items-center gap-4">
-                <h2 className="text-xl sm:text-2xl font-bold text-gray-900">Orders</h2>
+          <AdminPageHeader
+            title="Orders"
+            count={displayTotal}
+            subtitle="Monitor fulfillment status, provider routing, retries, and refunds"
+            actions={
+              <>
                 <Button
                   onClick={() => {
                     refetch();
@@ -1571,110 +1581,115 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                   disabled={refreshing}
                   variant="outline"
                   size="sm"
-                  className="flex items-center gap-2 min-h-[44px]"
+                  className="h-10 px-4 rounded-full border-slate-200/90 text-slate-700 hover:border-indigo-300 hover:text-indigo-700 flex items-center gap-2"
                 >
-                  <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
+                  <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin text-indigo-600' : ''}`} />
                   Refresh
                 </Button>
                 <Button
                   onClick={handleCheckPendingOrders}
                   disabled={isCheckingStatus || refreshing}
-                  variant="outline"
                   size="sm"
-                  className="flex items-center gap-2 min-h-[44px]"
+                  className="h-10 px-4 rounded-full bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-2 shadow-sm"
                 >
                   <CheckCircle2 className={`w-4 h-4 ${isCheckingStatus ? 'animate-spin' : ''}`} />
                   {isCheckingStatus ? 'Checking...' : 'Check Pending Orders'}
                 </Button>
-              </div>
-            </div>
-          </div>
-        <div className="flex flex-col gap-3">
-          <div className="flex flex-col sm:flex-row gap-3">
-            <Select
-              value={searchType}
-              onValueChange={(value) => {
-                setSearchType(value);
-                setPage(1);
-              }}
-            >
-              <SelectTrigger className="w-full sm:w-48 min-h-[44px]">
-                <SelectValue placeholder="Search type" />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All</SelectItem>
-                <SelectItem value="service_name">Service Name</SelectItem>
-                <SelectItem value="package_name">Package Name</SelectItem>
-                <SelectItem value="order_id">Order ID</SelectItem>
-                <SelectItem value="user_name">User Name</SelectItem>
-                <SelectItem value="user_info">User Info</SelectItem>
-                <SelectItem value="link">Link</SelectItem>
-              </SelectContent>
-            </Select>
-            <div className="relative flex-1">
-              <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-5 h-5" />
-              <Input
-                placeholder="Search by order ID, username, email, phone, service name, package name, or link..."
-                value={searchTerm}
-                onChange={(e) => setSearchTerm(e.target.value)}
-                className="pl-11 h-12 text-base"
-              />
-            </div>
-          </div>
-          <div className="flex flex-col sm:flex-row gap-3">
-            <div className="flex-1">
-              <Input
-                type="date"
-                placeholder="Filter by date"
-                value={dateFilter}
-                onChange={(e) => {
-                  setDateFilter(e.target.value);
+              </>
+            }
+          />
+
+          <AdminFilterBar>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <Select
+                value={searchType}
+                onValueChange={(value) => {
+                  setSearchType(value);
                   setPage(1);
                 }}
-                className="w-full h-12 text-base"
-              />
+              >
+                <SelectTrigger className="w-full sm:w-44 h-11 rounded-xl bg-white border-slate-200/80">
+                  <SelectValue placeholder="Search type" />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All</SelectItem>
+                  <SelectItem value="service_name">Service Name</SelectItem>
+                  <SelectItem value="package_name">Package Name</SelectItem>
+                  <SelectItem value="order_id">Order ID</SelectItem>
+                  <SelectItem value="user_name">User Name</SelectItem>
+                  <SelectItem value="user_info">User Info</SelectItem>
+                  <SelectItem value="link">Link</SelectItem>
+                </SelectContent>
+              </Select>
+              <div className="relative flex-1">
+                <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
+                <Input
+                  placeholder="Search by order ID, username, email, phone, service, package, or link..."
+                  value={searchTerm}
+                  onChange={(e) => setSearchTerm(e.target.value)}
+                  className="pl-10 h-11 rounded-xl bg-white border-slate-200/80 text-sm"
+                />
+              </div>
             </div>
-            <Select value={statusFilter} onValueChange={(value) => {
-              setStatusFilter(value);
-              setPage(1);
-            }}>
-              <SelectTrigger className="w-full sm:w-48 min-h-[44px]">
-                <Filter className="w-4 h-4 mr-2" />
-                <SelectValue />
-              </SelectTrigger>
-              <SelectContent>
-                <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="failed_to_smmgen">⚠️ Failed to SMMGen</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="in progress">In Progress</SelectItem>
-                <SelectItem value="processing">Processing</SelectItem>
-                <SelectItem value="partial">Partial</SelectItem>
-                <SelectItem value="completed">Completed</SelectItem>
-                <SelectItem value="canceled">Canceled</SelectItem>
-                <SelectItem value="refunds">Refunds</SelectItem>
-                <SelectItem value="refunded">Already Refunded</SelectItem>
-                <SelectItem value="submission_failed">Placement Failed</SelectItem>
-              </SelectContent>
-            </Select>
-          </div>
-        </div>
+            <div className="flex flex-col sm:flex-row gap-2.5">
+              <div className="flex-1">
+                <Input
+                  type="date"
+                  placeholder="Filter by date"
+                  value={dateFilter}
+                  onChange={(e) => {
+                    setDateFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full h-11 rounded-xl bg-white border-slate-200/80 text-sm admin-tabular"
+                />
+              </div>
+              <Select
+                value={statusFilter}
+                onValueChange={(value) => {
+                  setStatusFilter(value);
+                  setPage(1);
+                }}
+              >
+                <SelectTrigger className="w-full sm:w-52 h-11 rounded-xl bg-white border-slate-200/80">
+                  <Filter className="w-4 h-4 mr-2 text-slate-400" />
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value="all">All Status</SelectItem>
+                  <SelectItem value="failed_to_smmgen">Failed to SMMGen</SelectItem>
+                  <SelectItem value="pending">Pending</SelectItem>
+                  <SelectItem value="in progress">In Progress</SelectItem>
+                  <SelectItem value="processing">Processing</SelectItem>
+                  <SelectItem value="partial">Partial</SelectItem>
+                  <SelectItem value="completed">Completed</SelectItem>
+                  <SelectItem value="canceled">Canceled</SelectItem>
+                  <SelectItem value="refunds">Refunds</SelectItem>
+                  <SelectItem value="refunded">Already Refunded</SelectItem>
+                  <SelectItem value="submission_failed">Placement Failed</SelectItem>
+                </SelectContent>
+              </Select>
+            </div>
+          </AdminFilterBar>
 
       {isLoading && paginatedOrders.length === 0 ? (
-        <div className="space-y-2">
+        <div className="space-y-2.5">
           {[1, 2, 3, 4, 5].map((i) => (
-            <div key={i} className="h-24 bg-gray-200 rounded animate-pulse"></div>
+            <div key={i} className="h-20 bg-[#F4F6FB] rounded-2xl animate-pulse" />
           ))}
         </div>
       ) : paginatedOrders.length === 0 ? (
-        <p className="text-gray-600 text-center py-8">
-          {searchType === 'service_name' && searchTerm
-            ? `No orders found for service: ${searchTerm}`
-            : searchType === 'package_name' && searchTerm
-              ? `No orders found for package: ${searchTerm}`
-              : searchType === 'user_name' && searchTerm
-                ? `No orders found for user: ${searchTerm}`
-                : 'No orders found'}
-        </p>
+        <div className="admin-inset-card py-12 px-4 text-center">
+          <p className="text-sm font-medium text-slate-600">
+            {searchType === 'service_name' && searchTerm
+              ? `No orders found for service: ${searchTerm}`
+              : searchType === 'package_name' && searchTerm
+                ? `No orders found for package: ${searchTerm}`
+                : searchType === 'user_name' && searchTerm
+                  ? `No orders found for user: ${searchTerm}`
+                  : 'No orders found'}
+          </p>
+        </div>
       ) : (
         <>
           <ResponsiveTable
@@ -1688,57 +1703,15 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
             itemHeight={100}
           />
 
-          <div className="flex items-center justify-between mt-4">
-            <div className="text-sm text-gray-600">
-              Showing {(page - 1) * ITEMS_PER_PAGE + 1} to {Math.min(page * ITEMS_PER_PAGE, displayTotal)} of {displayTotal} orders
-              {isFetching && (
-                <span className="ml-2 text-xs text-gray-500">(Loading...)</span>
-              )}
-            </div>
-            <div className="flex items-center gap-2">
-              <Button
-                onClick={() => setPage(prev => Math.max(1, prev - 1))}
-                disabled={page === 1}
-                variant="outline"
-                size="sm"
-              >
-                Previous
-              </Button>
-              <div className="flex items-center gap-1">
-                {Array.from({ length: Math.min(5, totalPages) }, (_, i) => {
-                  let pageNum;
-                  if (totalPages <= 5) {
-                    pageNum = i + 1;
-                  } else if (page <= 3) {
-                    pageNum = i + 1;
-                  } else if (page >= totalPages - 2) {
-                    pageNum = totalPages - 4 + i;
-                  } else {
-                    pageNum = page - 2 + i;
-                  }
-                  return (
-                    <Button
-                      key={pageNum}
-                      onClick={() => setPage(pageNum)}
-                      variant={page === pageNum ? "default" : "outline"}
-                      size="sm"
-                      className={page === pageNum ? "bg-indigo-600 hover:bg-indigo-700 text-white" : ""}
-                    >
-                      {pageNum}
-                    </Button>
-                  );
-                })}
-              </div>
-              <Button
-                onClick={() => setPage(prev => Math.min(totalPages, prev + 1))}
-                disabled={page === totalPages}
-                variant="outline"
-                size="sm"
-              >
-                Next
-              </Button>
-            </div>
-          </div>
+          <AdminPagination
+            page={page}
+            totalPages={totalPages}
+            totalItems={displayTotal}
+            itemsPerPage={ITEMS_PER_PAGE}
+            itemLabel="orders"
+            onPageChange={setPage}
+            isFetching={isFetching}
+          />
         </>
       )}
     </>
@@ -1751,7 +1724,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
         orderId={errorModalOrder?.id}
         errorDetails={errorModalOrder?.provider_error_details}
       />
-    </div>
+    </AdminSurfaceCard>
   );
 });
 

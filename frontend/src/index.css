@@ -238,3 +238,129 @@ code {
 .cache-buster-rule-force-new-hash-v1 {
     color: rgb(249, 115, 22);
 }
+
+/* ==========================================================================
+   BoostUpGH Admin Design System (Scoped exclusively to .admin-shell)
+   ========================================================================== */
+.admin-shell {
+    --admin-canvas: #edf1f8;
+    --admin-surface: #ffffff;
+    --admin-surface-subtle: #f4f6fb;
+    --admin-surface-hover: #eaeff8;
+    --admin-border: rgba(15, 23, 42, 0.08);
+    --admin-ink: #0f172a;
+    --admin-ink-secondary: #475569;
+    --admin-muted: #64748b;
+    --admin-brand: #4f46e5;
+    --admin-brand-strong: #4338ca;
+    --admin-brand-soft: #e0e7ff;
+    --admin-brand-tint: #eef2ff;
+    --admin-radius-shell: 24px;
+    --admin-radius-card: 20px;
+    --admin-radius-inset: 16px;
+    background-color: var(--admin-canvas);
+    color: var(--admin-ink);
+    caret-color: var(--admin-brand);
+}
+
+.admin-shell ::selection {
+    background-color: #e0e7ff;
+    color: #1e1b4b;
+}
+
+.admin-shell h1,
+.admin-shell h2,
+.admin-shell h3,
+.admin-shell h4 {
+    font-family: inherit;
+    letter-spacing: -0.02em;
+}
+
+.admin-shell ::-webkit-scrollbar {
+    width: 6px;
+    height: 6px;
+}
+
+.admin-shell ::-webkit-scrollbar-track {
+    background: transparent;
+}
+
+.admin-shell ::-webkit-scrollbar-thumb {
+    background: rgba(100, 116, 139, 0.28);
+    border-radius: 9999px;
+}
+
+.admin-shell ::-webkit-scrollbar-thumb:hover {
+    background: rgba(79, 70, 229, 0.45);
+}
+
+.admin-tabular {
+    font-variant-numeric: tabular-nums;
+}
+
+.admin-bento-card {
+    background-color: var(--admin-surface);
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-shell);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 16px -8px rgba(15, 23, 42, 0.04);
+}
+
+.admin-kpi-card {
+    background-color: var(--admin-surface);
+    border: 1px solid var(--admin-border);
+    border-radius: var(--admin-radius-card);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03);
+    transition: border-color 180ms var(--ease-out-ui), box-shadow 180ms var(--ease-out-ui), transform 180ms var(--ease-out-ui);
+}
+
+.admin-kpi-card:hover {
+    border-color: rgba(79, 70, 229, 0.25);
+    box-shadow: 0 6px 18px -10px rgba(79, 70, 229, 0.16);
+}
+
+.admin-inset-card {
+    background-color: var(--admin-surface-subtle);
+    border: 1px solid rgba(15, 23, 42, 0.045);
+    border-radius: var(--admin-radius-inset);
+}
+
+/* Crisp architectural diagonal-hatch bar matching reference pipeline visuals */
+.admin-hatch-bar {
+    background-color: #ffffff;
+    background-image: repeating-linear-gradient(
+        -45deg,
+        transparent,
+        transparent 5px,
+        rgba(100, 116, 139, 0.16) 5px,
+        rgba(100, 116, 139, 0.16) 6.5px
+    );
+    border: 1px solid rgba(100, 116, 139, 0.22);
+    border-radius: 12px;
+}
+
+.admin-hatch-bar-indigo {
+    background-color: #f8faff;
+    background-image: repeating-linear-gradient(
+        -45deg,
+        transparent,
+        transparent 5px,
+        rgba(79, 70, 229, 0.2) 5px,
+        rgba(79, 70, 229, 0.2) 6.5px
+    );
+    border: 1px solid rgba(79, 70, 229, 0.28);
+    border-radius: 12px;
+}
+
+/* Harmonize legacy unedited utility/provider admin subpages cleanly */
+.admin-subpage-scope > div > .bg-white.border.border-gray-200.rounded-lg,
+.admin-subpage-scope > .bg-white.border.border-gray-200.rounded-lg {
+    border-radius: 22px;
+    border-color: rgba(15, 23, 42, 0.08);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 16px -8px rgba(15, 23, 42, 0.04);
+}
+
+.admin-subpage-scope > div > .bg-white.border.border-gray-200.rounded-2xl {
+    border-radius: 22px;
+    border-color: rgba(15, 23, 42, 0.08);
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.03), 0 4px 16px -8px rgba(15, 23, 42, 0.04);
+}

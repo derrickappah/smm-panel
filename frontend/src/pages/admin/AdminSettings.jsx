@@ -15,6 +15,7 @@ import { toast } from 'sonner';
 import { logUserActivity } from '@/lib/activityLogger';
 import { usePaymentMethods, DEFAULT_PAYMENT_ORDER } from '@/hooks/usePaymentMethods';
 import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
+import { AdminStatusPill } from '@/components/admin/AdminPageShell';
 import {
   DndContext,
   closestCenter,
@@ -51,20 +52,20 @@ const SortablePaymentMethodCard = ({ method, handleTogglePaymentMethod, isToggle
 
   return (
     <div ref={setNodeRef} style={style}>
-      <Card className={`group transition-all duration-300 hover:shadow-lg border-2 h-full ${method.enabled ? 'border-primary/10' : 'border-gray-100 bg-gray-50/50'} ${isDragging ? 'ring-2 ring-primary shadow-xl cursor-grabbing' : ''}`}>
+      <Card className={`group transition-all duration-200 rounded-[22px] border h-full shadow-[0_1px_2px_rgba(15,23,42,0.03)] ${method.enabled ? 'bg-white border-slate-200/80 hover:border-indigo-300/80 hover:shadow-[0_6px_18px_-10px_rgba(79,70,229,0.2)]' : 'border-slate-200/60 bg-[#F4F6FB]/70'} ${isDragging ? 'ring-2 ring-indigo-500/40 shadow-lg cursor-grabbing' : ''}`}>
         <CardHeader className="flex flex-row items-center justify-between space-y-0 pb-2">
           <div className="flex items-center gap-2">
             <button
               type="button"
               {...attributes}
               {...listeners}
-              className="cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-700 p-1 -ml-1 rounded transition-colors touch-none"
+              className="cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-700 p-1 -ml-1 rounded-lg transition-colors touch-none"
               aria-label={`Drag to reorder ${method.name}`}
             >
               <GripVertical className="w-5 h-5" />
             </button>
-            <div className={`p-2 rounded-lg ${method.color} transition-colors group-hover:scale-110 duration-300`}>
-              <method.icon className="w-5 h-5" />
+            <div className={`p-2 rounded-xl ${method.color}`}>
+              <method.icon className="w-4 h-4" />
             </div>
           </div>
           <Switch
@@ -75,21 +76,19 @@ const SortablePaymentMethodCard = ({ method, handleTogglePaymentMethod, isToggle
           />
         </CardHeader>
         <CardContent>
-          <div className="flex justify-between items-start mb-4">
-            <div>
-              <CardTitle className="text-lg font-semibold">{method.name}</CardTitle>
-              <CardDescription className="text-xs mt-1">
+          <div className="flex justify-between items-start gap-2 mb-4">
+            <div className="min-w-0">
+              <CardTitle className="text-base font-semibold tracking-tight text-slate-900">{method.name}</CardTitle>
+              <CardDescription className="text-xs text-slate-500 mt-1">
                 {method.description}
               </CardDescription>
             </div>
-            <Badge variant={method.enabled ? "default" : "secondary"} className={method.enabled ? "bg-green-500 hover:bg-green-600" : "bg-gray-200 text-gray-500"}>
-              {method.enabled ? 'Active' : 'Inactive'}
-            </Badge>
+            <AdminStatusPill status={method.enabled ? 'active' : 'disabled'} label={method.enabled ? 'Active' : 'Inactive'} />
           </div>
 
-          <div className="space-y-2 pt-2 border-t">
+          <div className="space-y-2 pt-3 border-t border-slate-100">
             <div className="flex items-center justify-between">
-              <Label htmlFor={`${method.id}-min`} className="text-sm font-medium text-gray-600">
+              <Label htmlFor={`${method.id}-min`} className="text-xs font-medium text-slate-600">
                 Min Deposit (₵)
               </Label>
               <Input
@@ -104,7 +103,7 @@ const SortablePaymentMethodCard = ({ method, handleTogglePaymentMethod, isToggle
                     handleUpdateMinDeposit(method.id, val);
                   }
                 }}
-                className="w-24 h-8 text-right font-mono text-sm"
+                className="w-24 h-8 rounded-xl text-right admin-tabular text-sm bg-[#F4F6FB] border-slate-200/80 focus:bg-white"
               />
             </div>
           </div>
@@ -1464,55 +1463,55 @@ const AdminSettings = memo(({ section = 'all' }) => {
   }, [paymentMethods, paymentMethodsOrder]);
 
   return (
-    <div className="space-y-8 animate-in fade-in duration-500">
+    <div className="space-y-6">
       {showPaymentMethods && (
         <>
-          <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
-            <div>
-              <h2 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent">Payment Methods</h2>
-              <p className="text-muted-foreground mt-1">Configure available payment options, deposit limits, and drag cards using the handle to set display order on user dashboard.</p>
+          <div className="admin-bento-card p-5 sm:p-6">
+            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 mb-5">
+              <div>
+                <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">Payment Methods</h2>
+                <p className="text-sm text-slate-500 mt-0.5">Configure active gateways, minimum deposits, and drag cards to reorder storefront priority.</p>
+              </div>
+              <Button
+                onClick={() => refetch()}
+                disabled={isLoading}
+                variant="outline"
+                size="sm"
+                className="h-10 px-4 rounded-full border-slate-200/90 text-slate-700 hover:border-indigo-300 hover:text-indigo-700 gap-2"
+              >
+                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-indigo-600' : ''}`} />
+                Refresh Status
+              </Button>
             </div>
-            <Button
-              onClick={() => refetch()}
-              disabled={isLoading}
-              variant="outline"
-              size="sm"
-              className="gap-2 transition-all hover:bg-gray-100"
+
+            <DndContext
+              sensors={paymentOrderSensors}
+              collisionDetection={closestCenter}
+              onDragEnd={handlePaymentOrderDragEnd}
             >
-              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
-              Refresh Status
-            </Button>
+              <SortableContext
+                items={sortedPaymentMethods.map((m) => m.id)}
+                strategy={rectSortingStrategy}
+              >
+                <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
+                  {sortedPaymentMethods.map((method) => (
+                    <SortablePaymentMethodCard
+                      key={method.id}
+                      method={method}
+                      handleTogglePaymentMethod={handleTogglePaymentMethod}
+                      isTogglePending={togglePaymentMethod.isPending}
+                      handleUpdateMinDeposit={handleUpdateMinDeposit}
+                    />
+                  ))}
+                </div>
+              </SortableContext>
+            </DndContext>
           </div>
 
-          <DndContext
-            sensors={paymentOrderSensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handlePaymentOrderDragEnd}
-          >
-            <SortableContext
-              items={sortedPaymentMethods.map((m) => m.id)}
-              strategy={rectSortingStrategy}
-            >
-              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-                {sortedPaymentMethods.map((method) => (
-                  <SortablePaymentMethodCard
-                    key={method.id}
-                    method={method}
-                    handleTogglePaymentMethod={handleTogglePaymentMethod}
-                    isTogglePending={togglePaymentMethod.isPending}
-                    handleUpdateMinDeposit={handleUpdateMinDeposit}
-                  />
-                ))}
-              </div>
-            </SortableContext>
-          </DndContext>
-
-          <Separator className="my-8" />
-
-          <div className="space-y-6">
+          <div className="space-y-5">
             {/* Bachs Gateway Credentials */}
-          <Card className="border-2 border-indigo-100 shadow-md">
-            <CardHeader className="bg-gradient-to-r from-indigo-50/60 to-purple-50/60">
+          <Card className="admin-bento-card border-0 overflow-hidden">
+            <CardHeader className="bg-[#F6F8FC] border-b border-slate-100">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-indigo-100 text-indigo-700 rounded-lg">
@@ -1589,8 +1588,8 @@ const AdminSettings = memo(({ section = 'all' }) => {
           </Card>
 
           {/* expressPay Ghana Gateway Credentials */}
-          <Card className="border-2 border-emerald-100 shadow-md">
-            <CardHeader className="bg-gradient-to-r from-emerald-50/60 to-teal-50/60">
+          <Card className="admin-bento-card border-0 overflow-hidden">
+            <CardHeader className="bg-[#F6F8FC] border-b border-slate-100">
               <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
                 <div className="flex items-center gap-3">
                   <div className="p-2 bg-emerald-100 text-emerald-700 rounded-lg">
@@ -1662,10 +1661,10 @@ const AdminSettings = memo(({ section = 'all' }) => {
             </CardFooter>
           </Card>
 
-          <Card className="border-2 border-primary/5 shadow-md">
-            <CardHeader>
+          <Card className="admin-bento-card border-0 overflow-hidden">
+            <CardHeader className="bg-[#F6F8FC] border-b border-slate-100">
               <div className="flex items-center gap-3">
-                <div className="p-2 bg-yellow-100 text-yellow-700 rounded-lg">
+                <div className="p-2 bg-amber-100 text-amber-700 rounded-xl">
                   <SettingsIcon className="w-5 h-5" />
                 </div>
                 <div>
@@ -1729,26 +1728,26 @@ const AdminSettings = memo(({ section = 'all' }) => {
       {showSiteSettings && (
         <>
           {section === 'site-settings' && (
-            <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
+            <div className="admin-bento-card p-5 sm:p-6 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
               <div>
-                <h2 className="text-3xl font-bold tracking-tight bg-gradient-to-r from-gray-900 to-gray-600 bg-clip-text text-transparent">Site Settings</h2>
-                <p className="text-muted-foreground mt-1">Manage support contacts, security verification, SMS gateway failover, and global post-order video settings.</p>
+                <h2 className="text-xl sm:text-2xl font-semibold tracking-tight text-slate-900">Site Settings</h2>
+                <p className="text-sm text-slate-500 mt-0.5">Manage support contacts, security verification, SMS gateway failover, and global post-order video settings.</p>
               </div>
               <Button
                 onClick={() => refetch()}
                 disabled={isLoading}
                 variant="outline"
                 size="sm"
-                className="gap-2 transition-all hover:bg-gray-100"
+                className="h-10 px-4 rounded-full border-slate-200/90 text-slate-700 hover:border-indigo-300 hover:text-indigo-700 gap-2"
               >
-                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+                <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-indigo-600' : ''}`} />
                 Refresh Status
               </Button>
             </div>
           )}
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-            <Card className="border-2 border-green-100 shadow-md">
+          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+            <Card className="admin-bento-card border-0 overflow-hidden">
             <CardHeader>
               <div className="flex items-center gap-3">
                 <div className="p-2 bg-green-100 text-green-700 rounded-lg">
@@ -1839,10 +1838,10 @@ const AdminSettings = memo(({ section = 'all' }) => {
             </CardFooter>
           </Card>
 
-          <Card className="border-2 border-indigo-100 shadow-md">
+          <Card className="admin-bento-card border-0 overflow-hidden">
             <CardHeader>
               <div className="flex items-center gap-3">
-                <div className="p-2 bg-indigo-100 text-indigo-700 rounded-lg">
+                <div className="p-2 bg-indigo-100 text-indigo-700 rounded-xl">
                   <ShieldCheck className="w-5 h-5" />
                 </div>
                 <div>
@@ -1907,11 +1906,11 @@ const AdminSettings = memo(({ section = 'all' }) => {
       </div>
 
       {/* Floating Support Icon Click Stats */}
-      <Card className="border-2 border-sky-100 shadow-md">
-        <CardHeader className="bg-gradient-to-r from-green-50/50 via-white to-sky-50/50">
+      <Card className="admin-bento-card border-0 overflow-hidden">
+        <CardHeader className="bg-[#F6F8FC] border-b border-slate-100">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="p-2 bg-sky-100 text-sky-700 rounded-lg">
+              <div className="p-2 bg-sky-100 text-sky-700 rounded-xl">
                 <MessageCircle className="w-5 h-5" />
               </div>
               <div>
@@ -1925,7 +1924,7 @@ const AdminSettings = memo(({ section = 'all' }) => {
               disabled={loadingIconClickStats}
               variant="outline"
               size="sm"
-              className="gap-2"
+              className="gap-2 rounded-full"
             >
               <RefreshCw className={`w-4 h-4 ${loadingIconClickStats ? 'animate-spin' : ''}`} />
               Refresh Stats
@@ -1993,22 +1992,22 @@ const AdminSettings = memo(({ section = 'all' }) => {
       <Separator className="my-8" />
 
       {/* Unified SMS Gateway & Failover Control Center */}
-      <Card className="border-2 border-purple-100 shadow-md">
-        <CardHeader className="bg-gradient-to-r from-purple-50/50 via-indigo-50/50 to-blue-50/50">
+      <Card className="admin-bento-card border-0 overflow-hidden">
+        <CardHeader className="bg-[#F6F8FC] border-b border-slate-100">
           <div className="flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4">
             <div className="flex items-center gap-3">
-              <div className="p-2.5 bg-gradient-to-tr from-purple-600 to-indigo-600 text-white rounded-xl shadow-sm">
+              <div className="p-2.5 bg-indigo-600 text-white rounded-xl shadow-sm">
                 <Send className="w-5 h-5" />
               </div>
               <div>
-                <CardTitle className="text-lg font-bold">Unified SMS Gateway & Failover Control Center</CardTitle>
+                <CardTitle className="text-lg font-semibold tracking-tight text-slate-900">Unified SMS Gateway & Failover Control Center</CardTitle>
                 <CardDescription>Manage Moolre & Hubtel credentials, set Primary & Secondary SMS providers, and test live SMS delivery.</CardDescription>
               </div>
             </div>
             <Button
               onClick={handleSaveMoolreSettings}
               disabled={savingMoolreConfig}
-              className="bg-purple-600 hover:bg-purple-700 text-white shadow-sm"
+              className="bg-indigo-600 hover:bg-indigo-700 text-white rounded-full px-5 shadow-sm"
             >
               <Save className="w-4 h-4 mr-2" />
               {savingMoolreConfig ? 'Saving...' : 'Save All SMS Settings'}
@@ -2017,10 +2016,10 @@ const AdminSettings = memo(({ section = 'all' }) => {
         </CardHeader>
         <CardContent className="space-y-8 pt-6">
           {/* Provider Failover Routing Section */}
-          <div className="p-4 bg-gradient-to-r from-indigo-50/70 to-purple-50/70 rounded-2xl border border-indigo-100 space-y-4">
+          <div className="p-4 bg-[#F4F6FB] rounded-2xl border border-slate-200/70 space-y-4">
             <div className="flex items-center gap-2">
               <RefreshCw className="w-4 h-4 text-indigo-600" />
-              <h4 className="text-sm font-bold text-gray-900 uppercase tracking-wider">SMS Provider Failover Routing</h4>
+              <h4 className="text-sm font-semibold text-slate-900">SMS Provider Failover Routing</h4>
             </div>
 
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
@@ -2206,7 +2205,7 @@ const AdminSettings = memo(({ section = 'all' }) => {
       </Card>
 
       {/* Global Post-Order Mandatory Video Fallback */}
-      <Card className="border-2 border-amber-200/80 shadow-sm">
+      <Card className="admin-bento-card border-0 overflow-hidden">
         <CardHeader>
           <CardTitle className="text-lg font-bold text-gray-900">
             Global Post-Order Mandatory Video (Fallback)

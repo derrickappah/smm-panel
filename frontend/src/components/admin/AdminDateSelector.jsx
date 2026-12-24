@@ -1,16 +1,17 @@
 import React, { memo } from 'react';
 import { RefreshCw } from 'lucide-react';
+import { cn } from '@/lib/utils';
 
 const AdminDateSelector = memo(({
   selectedDate,
   todayDate,
   onDateChange,
   onRefresh,
-  isRefreshing = false
+  isRefreshing = false,
+  variant = 'default',
 }) => {
   const isToday = selectedDate === todayDate;
 
-  // Calculate yesterday's date string (YYYY-MM-DD)
   const yesterdayDate = (() => {
     const d = new Date();
     d.setDate(d.getDate() - 1);
@@ -19,35 +20,80 @@ const AdminDateSelector = memo(({
 
   const isYesterday = selectedDate === yesterdayDate;
 
+  if (variant === 'pill') {
+    return (
+      <div className="inline-flex items-center h-10 bg-white border border-slate-200/80 rounded-full p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <button
+          type="button"
+          onClick={() => onDateChange(todayDate)}
+          className={cn(
+            'px-2.5 h-8 text-xs font-medium rounded-full transition-colors',
+            isToday
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-[#F4F6FB]'
+          )}
+        >
+          Today
+        </button>
+        <button
+          type="button"
+          onClick={() => onDateChange(yesterdayDate)}
+          className={cn(
+            'px-2.5 h-8 text-xs font-medium rounded-full transition-colors',
+            isYesterday
+              ? 'bg-slate-900 text-white shadow-sm'
+              : 'text-slate-600 hover:text-slate-900 hover:bg-[#F4F6FB]'
+          )}
+        >
+          Yesterday
+        </button>
+        <div className="flex items-center pl-2 pr-2 h-8 ml-0.5 border-l border-slate-200/80">
+          <input
+            type="date"
+            max={todayDate}
+            value={selectedDate}
+            aria-label="Select dashboard date"
+            onChange={(e) => {
+              if (e.target.value) {
+                onDateChange(e.target.value);
+              }
+            }}
+            className="admin-tabular text-xs font-medium text-slate-700 bg-transparent focus:outline-none cursor-pointer w-[108px]"
+          />
+        </div>
+      </div>
+    );
+  }
+
   return (
-    <div className="flex items-center justify-between gap-3 mb-4">
-      {/* Date display label */}
-      <div className="text-sm font-semibold text-gray-800">
+    <div className="flex flex-wrap items-center justify-between gap-2.5">
+      <div className="text-sm font-semibold text-slate-800 admin-tabular">
         {isToday ? 'Today' : isYesterday ? 'Yesterday' : selectedDate}
       </div>
 
-      {/* Simple Date Controls */}
       <div className="flex items-center gap-2">
-        <div className="inline-flex items-center bg-white border border-gray-200 rounded-lg p-1 shadow-sm">
+        <div className="inline-flex items-center bg-white border border-slate-200/80 rounded-full p-1 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <button
             type="button"
             onClick={() => onDateChange(todayDate)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-              isToday 
-                ? 'bg-indigo-600 text-white font-semibold shadow-sm' 
-                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-            }`}
+            className={cn(
+              'px-3 py-1.5 text-xs font-medium rounded-full transition-colors',
+              isToday
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-[#F4F6FB]'
+            )}
           >
             Today
           </button>
           <button
             type="button"
             onClick={() => onDateChange(yesterdayDate)}
-            className={`px-3 py-1.5 text-xs font-medium rounded-md transition-colors ${
-              isYesterday 
-                ? 'bg-indigo-600 text-white font-semibold shadow-sm' 
-                : 'text-gray-600 hover:text-gray-900 hover:bg-gray-100'
-            }`}
+            className={cn(
+              'px-3 py-1.5 text-xs font-medium rounded-full transition-colors',
+              isYesterday
+                ? 'bg-slate-900 text-white shadow-sm'
+                : 'text-slate-600 hover:text-slate-900 hover:bg-[#F4F6FB]'
+            )}
           >
             Yesterday
           </button>
@@ -55,12 +101,13 @@ const AdminDateSelector = memo(({
             type="date"
             max={todayDate}
             value={selectedDate}
+            aria-label="Select dashboard date"
             onChange={(e) => {
               if (e.target.value) {
                 onDateChange(e.target.value);
               }
             }}
-            className="text-xs border-l border-gray-200 pl-2 pr-1 py-1 text-gray-700 bg-transparent focus:outline-none cursor-pointer"
+            className="admin-tabular text-xs border-l border-slate-200/80 pl-2.5 pr-2 py-1 text-slate-700 bg-transparent focus:outline-none cursor-pointer"
           />
         </div>
 
@@ -70,7 +117,8 @@ const AdminDateSelector = memo(({
             onClick={onRefresh}
             disabled={isRefreshing}
             title="Refresh stats"
-            className="p-2 text-gray-500 hover:text-gray-700 bg-white border border-gray-200 rounded-lg hover:bg-gray-50 transition-colors shadow-sm"
+            aria-label="Refresh stats"
+            className="h-9 w-9 inline-flex items-center justify-center text-slate-600 hover:text-indigo-600 bg-white border border-slate-200/80 rounded-full hover:border-indigo-300 transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)]"
           >
             <RefreshCw className={`w-4 h-4 ${isRefreshing ? 'animate-spin text-indigo-600' : ''}`} />
           </button>

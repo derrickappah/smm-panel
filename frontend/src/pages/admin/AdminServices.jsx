@@ -16,6 +16,7 @@ import ServiceVideoGuideCard from '@/components/dashboard/ServiceVideoGuideCard'
 import { uploadVideoFile } from '@/lib/videoUpload';
 import PostOrderVideoConfigCard from '@/components/admin/PostOrderVideoConfigCard';
 import AutoCompleteConfigCard from '@/components/admin/AutoCompleteConfigCard';
+import { AdminSurfaceCard, AdminPageHeader, AdminStatusPill } from '@/components/admin/AdminPageShell';
 import {
   applyPostOrderVideoChange,
   hasExternalProviderConfigured,
@@ -72,10 +73,10 @@ const SortableServiceItem = memo(({ service, editingService, onEdit, onToggle, o
     <div
       ref={setNodeRef}
       style={style}
-      className={`p-4 rounded-xl transition-all ${service.enabled === false
-        ? 'bg-gray-100/50 border-2 border-gray-300 opacity-75'
-        : 'bg-white/50 border-2 border-green-200'
-        } ${isDragging ? 'cursor-grabbing' : ''}`}
+      className={`p-4 rounded-2xl border transition-all ${service.enabled === false
+        ? 'bg-[#F4F6FB]/75 border-slate-200/80 opacity-80'
+        : 'bg-white border-slate-200/80 hover:border-indigo-200 hover:shadow-[0_4px_14px_-8px_rgba(79,70,229,0.2)]'
+        } ${isDragging ? 'cursor-grabbing ring-2 ring-indigo-500/30 shadow-md' : ''}`}
     >
       {editingService?.id === service.id ? (
         <ServiceEditForm
@@ -86,38 +87,21 @@ const SortableServiceItem = memo(({ service, editingService, onEdit, onToggle, o
         />
       ) : (
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div className="flex items-start gap-3 flex-1">
+          <div className="flex items-start gap-3 flex-1 min-w-0">
             <button
               {...attributes}
               {...listeners}
-              className="mt-1 cursor-grab active:cursor-grabbing text-gray-400 hover:text-gray-600 transition-colors"
+              className="mt-1 cursor-grab active:cursor-grabbing text-slate-400 hover:text-slate-600 transition-colors"
               aria-label="Drag to reorder"
             >
               <GripVertical className="w-5 h-5" />
             </button>
-            <div className="flex-1">
+            <div className="flex-1 min-w-0">
               <div className="flex items-center gap-2 flex-wrap">
-                <div className="flex items-center gap-2">
-                  {service.enabled !== false ? (
-                    <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse"></div>
-                  ) : (
-                    <div className="w-3 h-3 rounded-full bg-red-500"></div>
-                  )}
-                  <p className={`font-medium ${service.enabled === false ? 'text-gray-500 line-through' : 'text-gray-900'}`}>
-                    {service.name}
-                  </p>
-                </div>
-                {service.enabled !== false ? (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 text-xs font-medium rounded-full border border-green-300">
-                    <CheckCircle className="w-3 h-3" />
-                    Enabled
-                  </span>
-                ) : (
-                  <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 text-xs font-medium rounded-full border border-red-300">
-                    <PowerOff className="w-3 h-3" />
-                    Disabled
-                  </span>
-                )}
+                <p className={`font-semibold text-sm ${service.enabled === false ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
+                  {service.name}
+                </p>
+                <AdminStatusPill status={service.enabled !== false ? 'enabled' : 'disabled'} />
                 {service.video_url && (
                   <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-100 text-purple-700 text-xs font-medium rounded-full border border-purple-200">
                     <Video className="w-3 h-3" />
@@ -631,10 +615,14 @@ const AdminServices = memo(() => {
   }
 
   return (
-    <div className="space-y-6">
+    <div className="space-y-5">
       {/* Add Service Form */}
-      <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-8 shadow-sm">
-        <h2 className="text-xl sm:text-2xl font-bold text-gray-900 mb-6">Add New Service</h2>
+      <AdminSurfaceCard padding="p-5 sm:p-7">
+        <AdminPageHeader
+          title="Add New Service"
+          subtitle="Create a catalog service, set GHS pricing, video guides, and provider mapping"
+          className="mb-6"
+        />
         <form onSubmit={handleCreateService} className="space-y-5">
           <div className="grid md:grid-cols-2 gap-4">
             <div>
@@ -1129,50 +1117,56 @@ const AdminServices = memo(() => {
           <Button
             type="submit"
             disabled={createService.isPending}
-            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white h-11 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
+            className="w-full bg-indigo-600 hover:bg-indigo-700 text-white h-11 rounded-full font-medium shadow-sm focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:ring-offset-2"
           >
             {createService.isPending ? 'Creating...' : 'Create Service'}
           </Button>
         </form>
-      </div>
+      </AdminSurfaceCard>
 
       {/* Services List */}
-      <div className="bg-white border border-gray-200 rounded-lg p-4 sm:p-6 shadow-sm">
-        <div className="flex flex-col sm:flex-row gap-4 mb-6">
-          <div className="flex items-center gap-4">
-            <h2 className="text-xl sm:text-2xl font-bold text-gray-900">All Services</h2>
+      <AdminSurfaceCard>
+        <AdminPageHeader
+          title="All Services"
+          count={filteredServices.length}
+          subtitle="Drag handles to reorder display priority across the user storefront"
+          actions={
             <Button
               onClick={handleRefresh}
               disabled={isLoading}
               variant="outline"
               size="sm"
-              className="flex items-center gap-2"
+              className="h-10 px-4 rounded-full border-slate-200/90 text-slate-700 hover:border-indigo-300 hover:text-indigo-700 flex items-center gap-2"
             >
-              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin' : ''}`} />
+              <RefreshCw className={`w-4 h-4 ${isLoading ? 'animate-spin text-indigo-600' : ''}`} />
               Refresh
             </Button>
-          </div>
-          <div className="relative flex-1">
-            <Search className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4" />
+          }
+        />
+        <div className="admin-inset-card p-3 mb-5">
+          <div className="relative">
+            <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 w-4 h-4" />
             <Input
-              placeholder="Search services..."
+              placeholder="Search services by name, platform, or type..."
               value={serviceSearch}
               onChange={(e) => setServiceSearch(e.target.value)}
-              className="pl-10"
+              className="pl-10 h-11 rounded-xl bg-white border-slate-200/80 text-sm"
             />
           </div>
         </div>
         {filteredServices.length === 0 ? (
-          <p className="text-gray-600 text-center py-8">No services found</p>
+          <div className="admin-inset-card py-12 px-4 text-center">
+            <p className="text-sm font-medium text-slate-600">No services found</p>
+          </div>
         ) : debouncedSearch ? (
           // When searching, show services without drag and drop
-          <div className="space-y-4">
+          <div className="space-y-3">
             {filteredServices.map((service) => (
               <div
                 key={service.id}
-                className={`p-4 rounded-xl transition-all ${service.enabled === false
-                  ? 'bg-gray-100/50 border-2 border-gray-300 opacity-75'
-                  : 'bg-white/50 border-2 border-green-200'
+                className={`p-4 rounded-2xl border transition-all ${service.enabled === false
+                  ? 'bg-[#F4F6FB]/75 border-slate-200/80 opacity-80'
+                  : 'bg-white border-slate-200/80 hover:border-indigo-200'
                   }`}
               >
                 {editingService?.id === service.id ? (
@@ -1184,29 +1178,12 @@ const AdminServices = memo(() => {
                   />
                 ) : (
                   <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                    <div className="flex-1">
+                    <div className="flex-1 min-w-0">
                       <div className="flex items-center gap-2 flex-wrap">
-                        <div className="flex items-center gap-2">
-                          {service.enabled !== false ? (
-                            <div className="w-3 h-3 rounded-full bg-green-500 animate-pulse"></div>
-                          ) : (
-                            <div className="w-3 h-3 rounded-full bg-red-500"></div>
-                          )}
-                          <p className={`font-medium ${service.enabled === false ? 'text-gray-500 line-through' : 'text-gray-900'}`}>
-                            {service.name}
-                          </p>
-                        </div>
-                        {service.enabled !== false ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-green-100 text-green-700 text-xs font-medium rounded-full border border-green-300">
-                            <CheckCircle className="w-3 h-3" />
-                            Enabled
-                          </span>
-                        ) : (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-red-100 text-red-700 text-xs font-medium rounded-full border border-red-300">
-                            <PowerOff className="w-3 h-3" />
-                            Disabled
-                          </span>
-                        )}
+                        <p className={`font-semibold text-sm ${service.enabled === false ? 'text-slate-500 line-through' : 'text-slate-900'}`}>
+                          {service.name}
+                        </p>
+                        <AdminStatusPill status={service.enabled !== false ? 'enabled' : 'disabled'} />
                         {service.is_combo && (
                           <span className="inline-flex items-center gap-1 px-2 py-0.5 bg-purple-100 text-purple-700 text-xs font-medium rounded-full">
                             <Layers className="w-3 h-3" />
@@ -1372,7 +1349,7 @@ const AdminServices = memo(() => {
             </SortableContext>
           </DndContext>
         )}
-      </div>
+      </AdminSurfaceCard>
     </div>
   );
 });
