@@ -5,6 +5,7 @@ import AnimatedNumber from '@/components/admin/AnimatedNumber';
 import { AdminStatusPill } from '@/components/admin/AdminPageShell';
 import {
   ArrowUpRight,
+  ArrowDownRight,
   ChevronRight,
   Heart,
   Users,
@@ -335,6 +336,16 @@ const AdminStats = memo(({
   const rejectedDeposits = Number(stats.rejected_deposits || 0);
   const riskCount = typeof profitRisksCount === 'number' ? profitRisksCount : 0;
 
+  const depositsTodayAmount = Number(stats.deposits_amount_today || 0);
+  const depositsPrevDayAmount = Number(stats.deposits_amount_previous_day || 0);
+  const depositsDeltaPct = useMemo(() => {
+    if (depositsPrevDayAmount > 0) {
+      return Math.round(((depositsTodayAmount - depositsPrevDayAmount) / depositsPrevDayAmount) * 100);
+    }
+    if (depositsTodayAmount > 0) return 100;
+    return 0;
+  }, [depositsTodayAmount, depositsPrevDayAmount]);
+
   const attentionCount = (pendingDeposits > 0 ? 1 : 0) + (openTickets > 0 ? 1 : 0) + (riskCount > 0 ? 1 : 0);
 
   return (
@@ -479,15 +490,24 @@ const AdminStats = memo(({
         <button
           type="button"
           onClick={() => handleSectionClick('deposits')}
+          title={`vs ₵${Math.floor(depositsPrevDayAmount).toLocaleString()} previous day`}
           className="col-span-2 sm:col-span-1 rounded-[20px] bg-indigo-600 hover:bg-indigo-700 text-white p-3.5 min-h-[100px] flex flex-col justify-between text-left overflow-hidden transition-all duration-150 shadow-[0_10px_24px_-12px_rgba(79,70,229,0.65)] cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-400 focus-visible:ring-offset-2"
         >
           <div className="flex items-center justify-between gap-1.5">
             <span className="text-xs font-medium text-indigo-100 truncate">
               Deposits{!isToday ? ` (${shortDateLabel})` : ''}
             </span>
-            <span className="admin-tabular text-[11px] font-medium text-indigo-100 inline-flex items-center gap-0.5 shrink-0">
-              <ArrowUpRight className="w-3 h-3" />
-              {calcPct(completedOrders)}%
+            <span
+              className={`admin-tabular text-[11px] font-medium inline-flex items-center gap-0.5 shrink-0 ${
+                depositsDeltaPct < 0 ? 'text-rose-200' : 'text-indigo-100'
+              }`}
+            >
+              {depositsDeltaPct < 0 ? (
+                <ArrowDownRight className="w-3 h-3" />
+              ) : (
+                <ArrowUpRight className="w-3 h-3" />
+              )}
+              {depositsDeltaPct > 0 ? `+${depositsDeltaPct}%` : `${depositsDeltaPct}%`}
             </span>
           </div>
           <div className="pt-2.5">

@@ -13,7 +13,6 @@ import {
   PanelLeftOpen,
   ArrowUpRight,
   LogOut,
-  Sparkles,
   Search,
   Shield,
   X,
@@ -371,43 +370,8 @@ const AdminSidebar = memo(({
         </div>
       </nav>
 
-      {/* Bottom Operations Pulse Spotlight + Admin Profile Footer */}
-      <div className={cn('shrink-0 pt-2 pb-3.5 space-y-2.5 border-t border-slate-100', isCompact ? 'px-2' : 'px-3.5')}>
-        {/* BoostUpGH Indigo Operations Pulse Card (mirrors reference bottom widget) */}
-        {!isCompact && (
-          <div className="rounded-[18px] bg-[#E3E8FF] p-3 border border-indigo-200/70">
-            <div className="flex items-center justify-between gap-2 mb-2.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className="w-7 h-7 rounded-full bg-slate-900 text-indigo-200 flex items-center justify-center shrink-0">
-                  <Sparkles className="w-3.5 h-3.5" />
-                </div>
-                <div className="min-w-0">
-                  <p className="text-xs font-semibold text-indigo-950 truncate leading-tight">
-                    Operations Pulse
-                  </p>
-                  <p className="text-[11px] text-indigo-800/90 truncate leading-tight mt-0.5 admin-tabular">
-                    Live · {activePaymentMethodsCount} gateway{activePaymentMethodsCount === 1 ? '' : 's'} active
-                  </p>
-                </div>
-              </div>
-              <span className="w-2.5 h-2.5 rounded-full bg-indigo-600 shrink-0 ring-4 ring-indigo-500/20" />
-            </div>
-
-            <button
-              type="button"
-              onClick={() => onSectionChange(reviewTargetSection)}
-              className="w-full flex items-center justify-between px-3 py-1.5 rounded-full bg-white hover:bg-indigo-50/60 text-indigo-950 text-xs font-medium transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.05)]"
-            >
-              <span className="admin-tabular truncate">
-                {totalReviewItems > 0
-                  ? `${totalReviewItems} item${totalReviewItems === 1 ? '' : 's'} need review`
-                  : 'All queues clear'}
-              </span>
-              <ChevronRight className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
-            </button>
-          </div>
-        )}
-
+      {/* Bottom Admin Profile Footer */}
+      <div className={cn('shrink-0 pt-2.5 pb-3.5 border-t border-slate-100', isCompact ? 'px-2' : 'px-3.5')}>
         {/* Admin Profile Row */}
         {!isCompact ? (
           <div className="flex items-center gap-2.5 px-1.5 pt-0.5">

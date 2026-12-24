@@ -6,7 +6,11 @@ import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import SEO from '@/components/SEO';
 import { Menu, RefreshCw, Search } from 'lucide-react';
 import { useReferralStats } from '@/hooks/useAdminReferrals';
-import { usePaymentMethods } from '@/hooks/usePaymentMethods';
+import {
+  usePaymentMethods,
+  DEFAULT_PAYMENT_ORDER,
+  isPaymentMethodEnabled,
+} from '@/hooks/usePaymentMethods';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { ADMIN_SECTION_MAP, ADMIN_SECTION_TITLES } from '@/components/admin/adminNavConfig';
@@ -144,18 +148,21 @@ const AdminDashboard = memo(({ user, onLogout }) => {
   const [commandPaletteOpen, setCommandPaletteOpen] = useState(false);
 
   // Reuse shared payment method settings cache (singleton Realtime channel)
-  const { data: sharedPaymentMethods, isLoading: isLoadingSettings } = usePaymentMethods();
+  const { paymentMethodSettings: sharedPaymentMethods, isLoading: isLoadingSettings } = usePaymentMethods();
   const paymentMethodSettings = useMemo(() => ({
     paystack_enabled: sharedPaymentMethods?.paystack_enabled ?? false,
     manual_enabled: sharedPaymentMethods?.manual_enabled ?? false,
     hubtel_enabled: sharedPaymentMethods?.hubtel_enabled ?? false,
-    korapay_enabled: sharedPaymentMethods?.korapay_enabled ?? false,
+    korapay_ghs_enabled: sharedPaymentMethods?.korapay_ghs_enabled ?? false,
+    korapay_ngn_enabled: sharedPaymentMethods?.korapay_ngn_enabled ?? false,
     moolre_enabled: sharedPaymentMethods?.moolre_enabled ?? false,
     moolre_web_enabled: sharedPaymentMethods?.moolre_web_enabled ?? false,
+    expresspay_enabled: sharedPaymentMethods?.expresspay_enabled ?? false,
+    bachs_enabled: sharedPaymentMethods?.bachs_enabled ?? false,
   }), [sharedPaymentMethods]);
 
   const activePaymentMethodsCount = useMemo(() => (
-    Object.values(paymentMethodSettings).filter(Boolean).length
+    DEFAULT_PAYMENT_ORDER.filter((method) => isPaymentMethodEnabled(method, paymentMethodSettings)).length
   ), [paymentMethodSettings]);
 
   const { data: referralStats = { total_referrals: 0, pending_bonuses: 0 } } = useReferralStats({

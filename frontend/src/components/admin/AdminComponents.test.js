@@ -185,9 +185,7 @@ describe('Admin UI Redesign Components', () => {
 
     expect(html).toContain('BoostUpGH');
     expect(html).toContain('Admin Console');
-    expect(html).toContain('Operations Pulse');
-    expect(html).toContain('5 gateways active');
-    expect(html).toContain('9 items need review');
+    expect(html).not.toContain('Operations Pulse');
     expect(html).toContain('SMM Providers');
     expect(html).toContain('System &amp; Settings');
     expect(html).toContain('₵2450.75');
