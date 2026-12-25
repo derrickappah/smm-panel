@@ -9,7 +9,7 @@
  * - Refreshes last_status_check for active orders in bulk
  */
 
-import { getServiceRoleClient } from '../utils/auth.js';
+import { getServiceRoleClient, verifyAdmin } from '../utils/auth.js';
 import { getConfig } from '../utils/config.js';
 import {
     mapSMMGenStatus,
@@ -122,6 +122,16 @@ async function verifyCronAuth(req) {
     // 4. Check QStash signature
     if (req.headers['upstash-signature']) {
         return true;
+    }
+
+    // 5. Allow authenticated Admin users from the Admin Dashboard
+    if (authHeader.startsWith('Bearer ')) {
+        try {
+            const { isAdmin } = await verifyAdmin(req);
+            if (isAdmin) return true;
+        } catch {
+            // Fall through to unauthorized
+        }
     }
 
     return false;

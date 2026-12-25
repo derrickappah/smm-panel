@@ -7,6 +7,7 @@ import {
   Search,
   Bell,
   RefreshCw,
+  RefreshCcw,
   ChevronRight,
   AlertTriangle,
   DollarSign,
@@ -29,6 +30,8 @@ const AdminTopBar = memo(({
   onOpenCommandPalette,
   onRefresh,
   refreshing = false,
+  onSyncOrders,
+  syncingOrders = false,
   selectedDate,
   todayDate,
   onDateChange,
@@ -214,6 +217,21 @@ const AdminTopBar = memo(({
             </div>
           </PopoverContent>
         </Popover>
+
+        {/* Manual Order Sync Pill */}
+        {onSyncOrders && (
+          <button
+            type="button"
+            onClick={onSyncOrders}
+            disabled={syncingOrders}
+            title="Sync unfinalized order statuses from providers"
+            aria-label="Sync orders from providers"
+            className="h-10 px-3.5 rounded-full bg-white border border-slate-200/80 hover:border-indigo-300 text-slate-700 hover:text-indigo-700 text-[13px] font-medium inline-flex items-center gap-1.5 transition-colors shadow-[0_1px_2px_rgba(15,23,42,0.03)] disabled:opacity-60 focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
+          >
+            <RefreshCcw className={cn('w-3.5 h-3.5', syncingOrders && 'animate-spin text-indigo-600')} />
+            <span>{syncingOrders ? 'Syncing...' : 'Sync Orders'}</span>
+          </button>
+        )}
 
         {/* Circular Refresh Action */}
         <button

@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Tabs, TabsContent } from '@/components/ui/tabs';
 import { Sheet, SheetContent, SheetTrigger } from '@/components/ui/sheet';
 import SEO from '@/components/SEO';
-import { Menu, RefreshCw, Search } from 'lucide-react';
+import { Menu, RefreshCw, RefreshCcw, Search } from 'lucide-react';
+import { toast } from 'sonner';
 import { useReferralStats } from '@/hooks/useAdminReferrals';
 import {
   usePaymentMethods,
@@ -262,6 +263,52 @@ const AdminDashboard = memo(({ user, onLogout }) => {
     }
   }, [queryClient]);
 
+  // Manual order status sync handler
+  const [syncingOrders, setSyncingOrders] = useState(false);
+  const handleManualSyncOrders = useCallback(async () => {
+    if (syncingOrders) return;
+    setSyncingOrders(true);
+    const toastId = toast.loading('Syncing order statuses with providers...');
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        toast.error('Session expired. Please log in again.', { id: toastId });
+        return;
+      }
+
+      const response = await fetch('/api/cron/sync-orders', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
+        },
+      });
+
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || data.message || `Sync failed (${response.status})`);
+      }
+
+      const s = data.summary || data;
+      const checked = s.checked || 0;
+      const completed = s.completed || 0;
+      const refunded = s.refunded || 0;
+      const partial = s.partial || 0;
+
+      toast.success(
+        `Synced ${checked.toLocaleString()} orders: ${completed.toLocaleString()} completed, ${refunded.toLocaleString()} refunded, ${partial.toLocaleString()} partial`,
+        { id: toastId, duration: 6000 }
+      );
+
+      await handleRefresh();
+    } catch (error) {
+      console.error('Manual order sync error:', error);
+      toast.error(error.message || 'Failed to sync orders', { id: toastId });
+    } finally {
+      setSyncingOrders(false);
+    }
+  }, [syncingOrders, handleRefresh]);
+
   // Lightweight HEAD count queries for unread user support messages & pending deposits
   const { data: stats = {}, isLoading: isLoadingStats } = useQuery({
     queryKey: ['admin', 'stats', 'conversations'],
@@ -448,6 +495,18 @@ const AdminDashboard = memo(({ user, onLogout }) => {
               </Button>
               <Button
                 type="button"
+                onClick={handleManualSyncOrders}
+                disabled={syncingOrders}
+                variant="outline"
+                size="icon"
+                className="h-11 w-11 rounded-full bg-white border-slate-200/80 text-slate-700"
+                title="Sync orders from providers"
+                aria-label="Sync orders from providers"
+              >
+                <RefreshCcw className={`h-4 w-4 ${syncingOrders ? 'animate-spin text-indigo-600' : ''}`} />
+              </Button>
+              <Button
+                type="button"
                 onClick={handleRefresh}
                 disabled={refreshing}
                 variant="outline"
@@ -494,6 +553,8 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                 onOpenCommandPalette={() => setCommandPaletteOpen(true)}
                 onRefresh={handleRefresh}
                 refreshing={refreshing}
+                onSyncOrders={handleManualSyncOrders}
+                syncingOrders={syncingOrders}
                 selectedDate={selectedDate}
                 todayDate={todayStr}
                 onDateChange={handleDateChange}
