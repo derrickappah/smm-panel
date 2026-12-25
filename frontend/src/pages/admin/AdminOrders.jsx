@@ -287,116 +287,65 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
     }
   }, []);
 
-  // Handle checking pending orders status from panels
+  // Handle syncing unfinalized orders via server-side bulk sync endpoint
   const handleCheckPendingOrders = useCallback(async (arg = true) => {
     const isManual = arg !== false;
-    console.log('[AdminOrders] ===== handleCheckPendingOrders CALLED =====', {
-      isCheckingStatus,
-      isManual,
-      timestamp: new Date().toISOString()
-    });
+    if (isCheckingStatus) return;
 
-    if (isCheckingStatus) {
-      console.log('[AdminOrders] Status check already in progress, skipping');
-      return; // Prevent multiple simultaneous checks
-    }
-
-    console.log('[AdminOrders] Setting isCheckingStatus to true...');
     setIsCheckingStatus(true);
-    console.log('[AdminOrders] Starting status check...');
+    const toastId = isManual ? toast.loading('Syncing order statuses with providers...') : undefined;
 
     try {
-      // Fetch all pending/processing/in-progress orders
-      const pendingOrders = await fetchPendingOrders();
-      console.log('[AdminOrders] Fetched pending orders:', pendingOrders.length);
-
-      if (pendingOrders.length === 0) {
-        console.log('[AdminOrders] No pending orders to check');
-        if (isManual) toast.info('No pending orders to check');
-        setIsCheckingStatus(false);
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) {
+        if (isManual) toast.error('Session expired. Please log in again.', { id: toastId });
         return;
       }
 
-      // Debounce query invalidations to avoid too frequent updates
-      let invalidationTimeout = null;
-      const debouncedInvalidation = () => {
-        if (invalidationTimeout) {
-          clearTimeout(invalidationTimeout);
-        }
-        invalidationTimeout = setTimeout(() => {
-          queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] });
-        }, 500); // Debounce to 500ms
-      };
-
-      // Check orders status with high concurrency
-      console.log('[AdminOrders] Calling checkOrdersStatusBatch with:', {
-        orderCount: pendingOrders.length,
-        jbsmmpanelOrders: pendingOrders.filter(o => o.jbsmmpanel_order_id).length,
-        orderIds: pendingOrders.map(o => o.id),
-        jbsmmpanelOrderIds: pendingOrders.filter(o => o.jbsmmpanel_order_id).map(o => ({
-          orderId: o.id,
-          jbsmmpanel_order_id: o.jbsmmpanel_order_id,
-          status: o.status
-        }))
-      });
-
-      const result = await checkOrdersStatusBatch(pendingOrders, {
-        concurrency: 12, // High concurrency (10-15 range)
-        minIntervalMinutes: isManual ? 0 : 5, // Respect 5-min cooldown for automatic mount checks
-        useServerSideBulkCheck: true, // Use more reliable server-side checks
-        onStatusUpdate: (orderId, newStatus, oldStatus) => {
-          console.log('[AdminOrders] Status updated:', { orderId, newStatus, oldStatus });
-          // Real-time UI updates via debounced query invalidation
-          debouncedInvalidation();
+      const response = await fetch('/api/cron/sync-orders', {
+        method: 'POST',
+        headers: {
+          'Authorization': `Bearer ${session.access_token}`,
+          'Content-Type': 'application/json',
         },
-        onProgress: (checked, total) => {
-          // Progress callback if needed in future
-          console.log(`[AdminOrders] Status check progress: ${checked}/${total}`);
-        }
       });
 
-      console.log('[AdminOrders] Status check result:', result);
-
-      // Clear any pending invalidation and do final refresh
-      if (invalidationTimeout) {
-        clearTimeout(invalidationTimeout);
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok || !data.success) {
+        throw new Error(data.error || data.message || `Sync failed (${response.status})`);
       }
-      if (result.updated > 0 || isManual) {
+
+      const s = data.summary || data;
+      const checked = s.checked || 0;
+      const completed = s.completed || 0;
+      const refunded = s.refunded || 0;
+      const partial = s.partial || 0;
+      const updated = completed + refunded + partial;
+
+      if (updated > 0 || isManual) {
         queryClient.invalidateQueries({ queryKey: ['admin', 'orders'] });
         queryClient.invalidateQueries({ queryKey: ['admin', 'stats'] });
       }
 
-      // Show summary toast notification
-      const errorCount = result.errors?.length || 0;
-      if (errorCount > 0) {
-        toast.warning(
-          `Status check complete: Checked ${result.checked} orders, updated ${result.updated}, ${errorCount} errors`,
-          { duration: 5000 }
-        );
-      } else if (isManual || result.updated > 0) {
+      if (isManual || updated > 0) {
         toast.success(
-          `Status check complete: Checked ${result.checked} orders, updated ${result.updated}`,
-          { duration: 4000 }
+          `Synced ${checked.toLocaleString()} orders: ${completed.toLocaleString()} completed, ${refunded.toLocaleString()} refunded, ${partial.toLocaleString()} partial`,
+          { id: toastId, duration: 6000 }
         );
       }
 
-      // Refresh parent component if callback provided
-      if (onRefresh && (result.updated > 0 || isManual)) {
+      if (onRefresh && (updated > 0 || isManual)) {
         onRefresh();
       }
     } catch (error) {
-      console.error('[AdminOrders] ===== ERROR checking pending orders =====', {
-        error,
-        errorMessage: error.message,
-        errorStack: error.stack,
-        errorName: error.name
-      });
-      toast.error('Failed to check pending orders: ' + (error.message || 'Unknown error'));
+      console.error('[AdminOrders] Error syncing orders:', error);
+      if (isManual) {
+        toast.error(error.message || 'Failed to sync orders', { id: toastId });
+      }
     } finally {
-      console.log('[AdminOrders] Status check complete, setting isCheckingStatus to false');
       setIsCheckingStatus(false);
     }
-  }, [isCheckingStatus, fetchPendingOrders, queryClient, onRefresh]);
+  }, [isCheckingStatus, queryClient, onRefresh]);
 
   // Auto-trigger status check on component mount (with 5-minute session cooldown across tab switches)
   useEffect(() => {
@@ -1593,7 +1542,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                   className="h-10 px-4 rounded-full bg-slate-900 hover:bg-slate-800 text-white flex items-center gap-2 shadow-sm"
                 >
                   <CheckCircle2 className={`w-4 h-4 ${isCheckingStatus ? 'animate-spin' : ''}`} />
-                  {isCheckingStatus ? 'Checking...' : 'Check Pending Orders'}
+                  {isCheckingStatus ? 'Syncing...' : 'Sync Orders'}
                 </Button>
               </>
             }
