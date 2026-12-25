@@ -31,6 +31,7 @@ const CACHE_OWNER_KEY = "boostup_query_cache_owner";
 import AuthPage from "@/pages/AuthPage";
 import RewardPage from "@/pages/RewardPage";
 import DashboardSkeleton from "@/components/dashboard/DashboardSkeleton";
+import AdminSkeleton from "@/components/admin/AdminSkeleton";
 
 // Lazy load secondary page components for code splitting with chunk-error retry & cache recovery
 const LandingPage = lazyWithRetry(() => import("@/pages/LandingPage"));
@@ -61,7 +62,12 @@ const ApiDocsPage = lazyWithRetry(() => import("@/pages/ApiDocsPage"));
 const ReferralsPage = lazyWithRetry(() => import("@/pages/ReferralsPage"));
 
 // Loading fallback component - Skeleton loader
-const PageLoader = () => <DashboardSkeleton />;
+const PageLoader = () => {
+  if (typeof window !== 'undefined' && window.location.pathname.startsWith('/admin')) {
+    return <AdminSkeleton />;
+  }
+  return <DashboardSkeleton />;
+};
 
 
 const InitialRedirect = () => {
