@@ -1,4 +1,4 @@
-import React, { useMemo } from 'react';
+import React, { useMemo, useRef, useEffect } from 'react';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
@@ -80,8 +80,30 @@ export const ConversationsList: React.FC<ConversationsListProps> = ({
     });
   }, [conversations, filters]);
 
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null);
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!hasMoreConversations || !onLoadMore) return;
+    const sentinel = loadMoreSentinelRef.current;
+    const root = scrollContainerRef.current;
+    if (!sentinel || !root) return;
+
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries[0]?.isIntersecting && !isLoadingMoreConversations) {
+          onLoadMore();
+        }
+      },
+      { root, rootMargin: '120px', threshold: 0.01 }
+    );
+
+    observer.observe(sentinel);
+    return () => observer.disconnect();
+  }, [hasMoreConversations, isLoadingMoreConversations, onLoadMore, filteredConversations.length]);
+
   return (
-    <div className="h-full overflow-y-auto overscroll-contain" style={{ scrollbarWidth: 'thin' }}>
+    <div ref={scrollContainerRef} className="h-full overflow-y-auto overscroll-contain" style={{ scrollbarWidth: 'thin' }}>
       {filteredConversations.length === 0 ? (
         <div className="p-4 text-center text-gray-500">
           <p>No conversations found</p>
@@ -165,9 +187,9 @@ export const ConversationsList: React.FC<ConversationsListProps> = ({
             );
           })}
           
-          {/* Load More Button */}
+          {/* Auto-load Sentinel + Load More Fallback */}
           {hasMoreConversations && (
-            <div className="p-4 flex justify-center">
+            <div ref={loadMoreSentinelRef} className="p-4 flex justify-center">
               <Button
                 variant="outline"
                 onClick={onLoadMore}
@@ -177,7 +199,7 @@ export const ConversationsList: React.FC<ConversationsListProps> = ({
                 {isLoadingMoreConversations ? (
                   <>
                     <Loader2 className="w-4 h-4 mr-2 animate-spin" />
-                    Loading...
+                    Loading more...
                   </>
                 ) : (
                   'Load More Conversations'

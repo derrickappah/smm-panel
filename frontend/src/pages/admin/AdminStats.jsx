@@ -184,6 +184,7 @@ const AdminStats = memo(({
 
   // Derived pipeline numbers for Tier 2
   const totalPeriodOrders = Number(stats.orders_today ?? stats.total_orders ?? 0);
+  const pendingOrders = Number(stats.pending_orders ?? 0);
   const completedOrders = Number(stats.completed_orders ?? 0);
   const processingOrders = Number(stats.processing_orders ?? 0);
   const cancelledOrders = Number(stats.cancelled_orders ?? 0);
@@ -192,7 +193,7 @@ const AdminStats = memo(({
   const orderDenominator = Math.max(
     1,
     totalPeriodOrders,
-    completedOrders + processingOrders + cancelledOrders + refundedOrders
+    pendingOrders + completedOrders + processingOrders + cancelledOrders + refundedOrders
   );
 
   const calcPct = (val) => Math.min(100, Math.round((val / orderDenominator) * 100));
@@ -211,6 +212,17 @@ const AdminStats = memo(({
       pctLabel: '100%',
       heightPx: calcBarHeight(totalPeriodOrders, orderDenominator),
       variant: 'lead',
+    },
+    {
+      id: 'pending',
+      label: 'Pending',
+      dotColor: 'bg-sky-500',
+      value: pendingOrders,
+      prevValue: previousStats?.pending_orders,
+      unit: 'queued',
+      pctLabel: `${calcPct(pendingOrders)}%`,
+      heightPx: calcBarHeight(pendingOrders, orderDenominator),
+      variant: 'neutral',
     },
     {
       id: 'processing',
@@ -257,6 +269,7 @@ const AdminStats = memo(({
     },
   ], [
     totalPeriodOrders,
+    pendingOrders,
     processingOrders,
     cancelledOrders,
     refundedOrders,
@@ -672,7 +685,7 @@ const AdminStats = memo(({
         </div>
 
         {pipelineView === 'orders' ? (
-          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+          <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
             {orderStages.map((stage) => (
               <button
                 key={stage.id}
