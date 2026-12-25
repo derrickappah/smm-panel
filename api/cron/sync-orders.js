@@ -236,31 +236,49 @@ export default async function handler(req, res) {
                 return;
             }
 
-            // Split into chunks of 100
+            // Split into chunks (smaller concurrency chunks for single-order JSON providers like SMMCost)
+            const chunkSize = isJson ? 15 : 100;
             const chunks = [];
-            for (let i = 0; i < providerOrders.length; i += 100) {
-                chunks.push(providerOrders.slice(i, i + 100));
+            for (let i = 0; i < providerOrders.length; i += chunkSize) {
+                chunks.push(providerOrders.slice(i, i + chunkSize));
             }
 
             for (const chunk of chunks) {
-                const ids = chunk.map(o => o[orderIdField]).join(',');
                 try {
-                    let response;
+                    let data;
                     if (isJson) {
-                        response = await fetch(apiUrl, {
-                            method: 'POST',
-                            headers: { 'Content-Type': 'application/json' },
-                            body: JSON.stringify({ key: apiKey, action: 'status', orders: ids })
-                        });
+                        // Providers like SMMCost require single-order JSON requests ({ action: 'status', order: <int> })
+                        data = {};
+                        await Promise.all(chunk.map(async (order) => {
+                            const panelId = String(order[orderIdField]);
+                            try {
+                                const parsedId = parseInt(panelId, 10);
+                                const response = await fetch(apiUrl, {
+                                    method: 'POST',
+                                    headers: { 'Content-Type': 'application/json' },
+                                    body: JSON.stringify({
+                                        key: apiKey,
+                                        action: 'status',
+                                        order: Number.isNaN(parsedId) ? panelId : parsedId
+                                    })
+                                });
+                                const singleData = await response.json();
+                                if (singleData) {
+                                    data[panelId] = singleData;
+                                }
+                            } catch (singleErr) {
+                                summary.errors.push({ provider: providerName, order_id: panelId, error: singleErr.message });
+                            }
+                        }));
                     } else {
+                        const ids = chunk.map(o => o[orderIdField]).join(',');
                         const form = new URLSearchParams();
                         form.append('key', apiKey);
                         form.append('action', 'status');
                         form.append('orders', ids);
-                        response = await fetch(apiUrl, { method: 'POST', body: form });
+                        const response = await fetch(apiUrl, { method: 'POST', body: form });
+                        data = await response.json();
                     }
-
-                    const data = await response.json();
                     if (!data || data.error) {
                         summary.errors.push({ provider: providerName, error: data?.error || 'No response data' });
                         const chunkOrderIds = chunk.map(o => o.id);
