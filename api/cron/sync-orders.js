@@ -144,6 +144,10 @@ export default async function handler(req, res) {
     }
 
     const startTime = Date.now();
+    const runStartIso = new Date(startTime).toISOString();
+    const BATCH_LIMIT = 500;
+    const MAX_ITERATIONS = 6;
+    const TIME_BUDGET_MS = 40000; // Leave 20s headroom within Vercel's 60s maxDuration
     const supabase = getServiceRoleClient();
 
     try {
@@ -155,76 +159,7 @@ export default async function handler(req, res) {
             console.log(`[CronSync] Auto-completed ${autoCompletedRows.length} due order(s).`);
         }
 
-        // 1. Fetch unfinalized orders prioritized by oldest last_status_check
-        const { data: orders, error: fetchError } = await supabase
-            .from('orders')
-            .select('id, status, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, smmgen_order_id, dynamic_provider, dynamic_order_id, quantity, total_cost, completed_at, created_at, last_status_check')
-            .in('status', ['pending', 'processing', 'in progress'])
-            .order('last_status_check', { ascending: true, nullsFirst: true })
-            .limit(250);
-
-        if (fetchError) {
-            console.error('[CronSync] Failed to fetch unfinalized orders:', fetchError);
-            return res.status(500).json({ error: 'Failed to fetch unfinalized orders', details: fetchError.message });
-        }
-
-        if (!orders || orders.length === 0) {
-            const durationMs = Date.now() - startTime;
-            if (autoCompletedRows.length > 0) {
-                try {
-                    await supabase.rpc('record_cron_job_run', {
-                        p_job_name: 'sync-orders',
-                        p_status: 'SUCCESS',
-                        p_duration_ms: durationMs,
-                        p_details: {
-                            total_unfinalized: autoCompletedRows.length,
-                            checked: autoCompletedRows.length,
-                            completed: autoCompletedRows.length,
-                            auto_completed: autoCompletedRows.length,
-                        },
-                        p_error_message: null,
-                    });
-                } catch {}
-            }
-            return res.status(200).json({
-                success: true,
-                message: autoCompletedRows.length > 0
-                    ? `Auto-completed ${autoCompletedRows.length} order(s). No upstream orders remaining.`
-                    : 'No unfinalized orders found. System is completely up to date.',
-                checked: autoCompletedRows.length,
-                completed: autoCompletedRows.length,
-                auto_completed: autoCompletedRows.length,
-                duration_ms: durationMs
-            });
-        }
-
-        console.log(`[CronSync] Found ${orders.length} unfinalized orders to check.`);
-
-        // 2. Group orders by provider
-        const groups = {
-            oldsmm: orders.filter(o => o.oldsmm_order_id && String(o.oldsmm_order_id).trim() !== '' && !String(o.oldsmm_order_id).toLowerCase().startsWith('order not placed')),
-            apiowner: orders.filter(o => o.apiowner_order_id && String(o.apiowner_order_id).trim() !== '' && !String(o.apiowner_order_id).toLowerCase().startsWith('order not placed')),
-            tiksta: orders.filter(o => o.tiksta_order_id && String(o.tiksta_order_id).trim() !== '' && !String(o.tiksta_order_id).toLowerCase().startsWith('order not placed')),
-            smmraja: orders.filter(o => o.smmraja_order_id && String(o.smmraja_order_id).trim() !== '' && !String(o.smmraja_order_id).toLowerCase().startsWith('order not placed')),
-            smmtake: orders.filter(o => o.smmtake_order_id && String(o.smmtake_order_id).trim() !== '' && !String(o.smmtake_order_id).toLowerCase().startsWith('order not placed')),
-            quickmedia: orders.filter(o => o.quickmedia_order_id && String(o.quickmedia_order_id).trim() !== '' && !String(o.quickmedia_order_id).toLowerCase().startsWith('order not placed')),
-            smmcost: orders.filter(o => o.smmcost_order_id && String(o.smmcost_order_id).trim() !== '' && !String(o.smmcost_order_id).toLowerCase().startsWith('order not placed')),
-            jbsmmpanel: orders.filter(o => o.jbsmmpanel_order_id && Number(o.jbsmmpanel_order_id) > 0),
-            worldofsmm: orders.filter(o => o.worldofsmm_order_id && String(o.worldofsmm_order_id).trim() !== '' && !String(o.worldofsmm_order_id).toLowerCase().startsWith('order not placed')),
-            g1618: orders.filter(o => o.g1618_order_id && String(o.g1618_order_id).trim() !== '' && !String(o.g1618_order_id).toLowerCase().startsWith('order not placed')),
-            smmgen: orders.filter(o => o.smmgen_order_id && String(o.smmgen_order_id).trim() !== '' && o.smmgen_order_id !== o.id && !String(o.smmgen_order_id).toLowerCase().startsWith('order not placed'))
-        };
-
-        // Group dynamic provider orders
-        const dynamicOrders = orders.filter(o => o.dynamic_provider && o.dynamic_order_id && String(o.dynamic_order_id).trim() !== '' && !String(o.dynamic_order_id).toLowerCase().startsWith('order not placed'));
-        const dynamicGroups = {};
-        for (const o of dynamicOrders) {
-            const dpSlug = String(o.dynamic_provider).toLowerCase();
-            if (!dynamicGroups[dpSlug]) dynamicGroups[dpSlug] = [];
-            dynamicGroups[dpSlug].push(o);
-        }
-
-        // 3. Resolve active provider credentials dynamically
+        // Resolve active provider credentials & dynamic providers once per cron run
         const [
             oldsmmUrl, oldsmmKey,
             apiownerUrl, apiownerKey,
@@ -236,7 +171,8 @@ export default async function handler(req, res) {
             jbsmmpanelUrl, jbsmmpanelKey,
             worldofsmmUrl, worldofsmmKey,
             g1618Url, g1618Key,
-            smmgenUrl, smmgenKey
+            smmgenUrl, smmgenKey,
+            activeDynamicProviders
         ] = await Promise.all([
             getConfig('OLDSMM_API_URL', 'https://oldsmm.com/api/v2'),
             getConfig('OLDSMM_API_KEY'),
@@ -259,17 +195,20 @@ export default async function handler(req, res) {
             getConfig('G1618_API_URL', 'https://g1618.com/api/v2'),
             getConfig('G1618_API_KEY'),
             getConfig('SMMGEN_API_URL', 'https://smmgen.com/api/v2'),
-            getConfig('SMMGEN_API_KEY')
+            getConfig('SMMGEN_API_KEY'),
+            getActiveDynamicProviders().catch(() => [])
         ]);
 
         const summary = {
-            total_unfinalized: orders.length + autoCompletedRows.length,
+            total_unfinalized: autoCompletedRows.length,
             checked: autoCompletedRows.length,
             completed: autoCompletedRows.length,
             auto_completed: autoCompletedRows.length,
             refunded: 0,
             partial: 0,
             in_progress: 0,
+            skipped: 0,
+            iterations: 0,
             errors: []
         };
 
@@ -279,6 +218,11 @@ export default async function handler(req, res) {
 
             if (!apiKey || apiKey.includes('PLACEHOLDER')) {
                 console.warn(`[CronSync] ${providerName} key not configured. Skipping ${providerOrders.length} orders.`);
+                const unconfiguredIds = providerOrders.map(o => o.id);
+                summary.skipped += unconfiguredIds.length;
+                try {
+                    await supabase.from('orders').update({ last_status_check: new Date().toISOString() }).in('id', unconfiguredIds);
+                } catch {}
                 return;
             }
 
@@ -407,26 +351,139 @@ export default async function handler(req, res) {
             }
         };
 
-        const activeDynamicProviders = await getActiveDynamicProviders().catch(() => []);
-        const dynamicPromises = activeDynamicProviders
-            .filter(dp => dynamicGroups[dp.slug]?.length > 0)
-            .map(dp => processBatch(dp.name, dynamicGroups[dp.slug], dp.api_url, dp.api_key, mapSMMCostStatus, 'dynamic_order_id'));
+        // Process multiple batches within the time budget so backlogs drain quickly
+        for (let iter = 0; iter < MAX_ITERATIONS; iter++) {
+            if (iter > 0 && Date.now() - startTime >= TIME_BUDGET_MS) {
+                console.log(`[CronSync] Time budget (${TIME_BUDGET_MS}ms) reached after ${iter} iteration(s).`);
+                break;
+            }
 
-        // Run all providers concurrently
-        await Promise.all([
-            processBatch('oldsmm', groups.oldsmm, oldsmmUrl, oldsmmKey, mapOldSMMStatus, 'oldsmm_order_id'),
-            processBatch('apiowner', groups.apiowner, apiownerUrl, apiownerKey, mapApiOwnerStatus, 'apiowner_order_id'),
-            processBatch('tiksta', groups.tiksta, tikstaUrl, tikstaKey, mapTikstaStatus, 'tiksta_order_id'),
-            processBatch('smmraja', groups.smmraja, smmrajaUrl, smmrajaKey, mapSmmRajaStatus, 'smmraja_order_id'),
-            processBatch('smmtake', groups.smmtake, smmtakeUrl, smmtakeKey, mapSmmTakeStatus, 'smmtake_order_id'),
-            processBatch('quickmedia', groups.quickmedia, quickmediaUrl, quickmediaKey, mapQuickMediaStatus, 'quickmedia_order_id'),
-            processBatch('smmcost', groups.smmcost, smmcostUrl, smmcostKey, mapSMMCostStatus, 'smmcost_order_id', true),
-            processBatch('jbsmmpanel', groups.jbsmmpanel, jbsmmpanelUrl, jbsmmpanelKey, mapJBSMMPanelStatus, 'jbsmmpanel_order_id'),
-            processBatch('worldofsmm', groups.worldofsmm, worldofsmmUrl, worldofsmmKey, mapWorldOfSMMStatus, 'worldofsmm_order_id'),
-            processBatch('g1618', groups.g1618, g1618Url, g1618Key, mapG1618Status, 'g1618_order_id'),
-            processBatch('smmgen', groups.smmgen, smmgenUrl, smmgenKey, mapSMMGenStatus, 'smmgen_order_id'),
-            ...dynamicPromises
-        ]);
+            // 1. Fetch unfinalized orders not yet checked in this run, prioritized by oldest last_status_check
+            const { data: orders, error: fetchError } = await supabase
+                .from('orders')
+                .select('id, status, oldsmm_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, smmgen_order_id, dynamic_provider, dynamic_order_id, quantity, total_cost, completed_at, created_at, last_status_check')
+                .in('status', ['pending', 'processing', 'in progress'])
+                .or(`last_status_check.is.null,last_status_check.lt.${runStartIso}`)
+                .order('last_status_check', { ascending: true, nullsFirst: true })
+                .limit(BATCH_LIMIT);
+
+            if (fetchError) {
+                console.error('[CronSync] Failed to fetch unfinalized orders:', fetchError);
+                if (iter === 0) {
+                    return res.status(500).json({ error: 'Failed to fetch unfinalized orders', details: fetchError.message });
+                }
+                summary.errors.push({ provider: 'supabase', error: fetchError.message });
+                break;
+            }
+
+            if (!orders || orders.length === 0) {
+                if (iter === 0) {
+                    const durationMs = Date.now() - startTime;
+                    if (autoCompletedRows.length > 0) {
+                        try {
+                            await supabase.rpc('record_cron_job_run', {
+                                p_job_name: 'sync-orders',
+                                p_status: 'SUCCESS',
+                                p_duration_ms: durationMs,
+                                p_details: {
+                                    total_unfinalized: autoCompletedRows.length,
+                                    checked: autoCompletedRows.length,
+                                    completed: autoCompletedRows.length,
+                                    auto_completed: autoCompletedRows.length,
+                                },
+                                p_error_message: null,
+                            });
+                        } catch {}
+                    }
+                    return res.status(200).json({
+                        success: true,
+                        message: autoCompletedRows.length > 0
+                            ? `Auto-completed ${autoCompletedRows.length} order(s). No upstream orders remaining.`
+                            : 'No unfinalized orders found. System is completely up to date.',
+                        checked: autoCompletedRows.length,
+                        completed: autoCompletedRows.length,
+                        auto_completed: autoCompletedRows.length,
+                        duration_ms: durationMs
+                    });
+                }
+                break;
+            }
+
+            summary.iterations++;
+            summary.total_unfinalized += orders.length;
+            console.log(`[CronSync] Iteration ${summary.iterations}: Found ${orders.length} unfinalized orders to check.`);
+
+            // 2. Group orders by provider
+            const groups = {
+                oldsmm: orders.filter(o => o.oldsmm_order_id && String(o.oldsmm_order_id).trim() !== '' && !String(o.oldsmm_order_id).toLowerCase().startsWith('order not placed')),
+                apiowner: orders.filter(o => o.apiowner_order_id && String(o.apiowner_order_id).trim() !== '' && !String(o.apiowner_order_id).toLowerCase().startsWith('order not placed')),
+                tiksta: orders.filter(o => o.tiksta_order_id && String(o.tiksta_order_id).trim() !== '' && !String(o.tiksta_order_id).toLowerCase().startsWith('order not placed')),
+                smmraja: orders.filter(o => o.smmraja_order_id && String(o.smmraja_order_id).trim() !== '' && !String(o.smmraja_order_id).toLowerCase().startsWith('order not placed')),
+                smmtake: orders.filter(o => o.smmtake_order_id && String(o.smmtake_order_id).trim() !== '' && !String(o.smmtake_order_id).toLowerCase().startsWith('order not placed')),
+                quickmedia: orders.filter(o => o.quickmedia_order_id && String(o.quickmedia_order_id).trim() !== '' && !String(o.quickmedia_order_id).toLowerCase().startsWith('order not placed')),
+                smmcost: orders.filter(o => o.smmcost_order_id && String(o.smmcost_order_id).trim() !== '' && !String(o.smmcost_order_id).toLowerCase().startsWith('order not placed')),
+                jbsmmpanel: orders.filter(o => o.jbsmmpanel_order_id && Number(o.jbsmmpanel_order_id) > 0),
+                worldofsmm: orders.filter(o => o.worldofsmm_order_id && String(o.worldofsmm_order_id).trim() !== '' && !String(o.worldofsmm_order_id).toLowerCase().startsWith('order not placed')),
+                g1618: orders.filter(o => o.g1618_order_id && String(o.g1618_order_id).trim() !== '' && !String(o.g1618_order_id).toLowerCase().startsWith('order not placed')),
+                smmgen: orders.filter(o => o.smmgen_order_id && String(o.smmgen_order_id).trim() !== '' && o.smmgen_order_id !== o.id && !String(o.smmgen_order_id).toLowerCase().startsWith('order not placed'))
+            };
+
+            // Group dynamic provider orders
+            const dynamicOrders = orders.filter(o => o.dynamic_provider && o.dynamic_order_id && String(o.dynamic_order_id).trim() !== '' && !String(o.dynamic_order_id).toLowerCase().startsWith('order not placed'));
+            const dynamicGroups = {};
+            for (const o of dynamicOrders) {
+                const dpSlug = String(o.dynamic_provider).toLowerCase();
+                if (!dynamicGroups[dpSlug]) dynamicGroups[dpSlug] = [];
+                dynamicGroups[dpSlug].push(o);
+            }
+
+            // Track all orders matched to an active provider so unmatched/local orders still advance last_status_check
+            const matchedOrderIds = new Set();
+            for (const list of Object.values(groups)) {
+                for (const o of list) matchedOrderIds.add(o.id);
+            }
+            const activeDynamicBatches = activeDynamicProviders.filter(dp => dynamicGroups[dp.slug]?.length > 0);
+            for (const dp of activeDynamicBatches) {
+                for (const o of dynamicGroups[dp.slug]) matchedOrderIds.add(o.id);
+            }
+
+            const unmatchedIds = orders.filter(o => !matchedOrderIds.has(o.id)).map(o => o.id);
+            const tasks = [];
+
+            if (unmatchedIds.length > 0) {
+                summary.skipped += unmatchedIds.length;
+                console.log(`[CronSync] Rotating ${unmatchedIds.length} uncheckable/unmatched order(s) to back of queue.`);
+                tasks.push(
+                    supabase.from('orders')
+                        .update({ last_status_check: new Date().toISOString() })
+                        .in('id', unmatchedIds)
+                );
+            }
+
+            const dynamicPromises = activeDynamicBatches
+                .map(dp => processBatch(dp.name, dynamicGroups[dp.slug], dp.api_url, dp.api_key, mapSMMCostStatus, 'dynamic_order_id'));
+
+            // Run all providers concurrently
+            await Promise.all([
+                ...tasks,
+                processBatch('oldsmm', groups.oldsmm, oldsmmUrl, oldsmmKey, mapOldSMMStatus, 'oldsmm_order_id'),
+                processBatch('apiowner', groups.apiowner, apiownerUrl, apiownerKey, mapApiOwnerStatus, 'apiowner_order_id'),
+                processBatch('tiksta', groups.tiksta, tikstaUrl, tikstaKey, mapTikstaStatus, 'tiksta_order_id'),
+                processBatch('smmraja', groups.smmraja, smmrajaUrl, smmrajaKey, mapSmmRajaStatus, 'smmraja_order_id'),
+                processBatch('smmtake', groups.smmtake, smmtakeUrl, smmtakeKey, mapSmmTakeStatus, 'smmtake_order_id'),
+                processBatch('quickmedia', groups.quickmedia, quickmediaUrl, quickmediaKey, mapQuickMediaStatus, 'quickmedia_order_id'),
+                processBatch('smmcost', groups.smmcost, smmcostUrl, smmcostKey, mapSMMCostStatus, 'smmcost_order_id', true),
+                processBatch('jbsmmpanel', groups.jbsmmpanel, jbsmmpanelUrl, jbsmmpanelKey, mapJBSMMPanelStatus, 'jbsmmpanel_order_id'),
+                processBatch('worldofsmm', groups.worldofsmm, worldofsmmUrl, worldofsmmKey, mapWorldOfSMMStatus, 'worldofsmm_order_id'),
+                processBatch('g1618', groups.g1618, g1618Url, g1618Key, mapG1618Status, 'g1618_order_id'),
+                processBatch('smmgen', groups.smmgen, smmgenUrl, smmgenKey, mapSMMGenStatus, 'smmgen_order_id'),
+                ...dynamicPromises
+            ]);
+
+            if (orders.length < BATCH_LIMIT) {
+                break;
+            }
+        }
 
         summary.duration_ms = Date.now() - startTime;
         console.log(`[CronSync] Completed sync in ${summary.duration_ms}ms: Checked ${summary.checked}, Completed ${summary.completed}, Refunded ${summary.refunded}, Partial ${summary.partial}, InProgress ${summary.in_progress}`);
