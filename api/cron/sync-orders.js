@@ -548,6 +548,13 @@ export default async function handler(req, res) {
             }).catch(() => {});
         }
 
+        // Refresh daily active users rollup (yesterday + today) for fast admin exports
+        try {
+            await supabase.rpc('refresh_user_daily_activity');
+        } catch (rollupErr) {
+            console.warn('[CronSync] Active users rollup refresh notice:', rollupErr.message);
+        }
+
         // Periodic automated data retention cleanup (runs ~5% of cron executions = roughly once every 100m)
         if (Math.random() < 0.05) {
             try {
