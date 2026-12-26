@@ -384,7 +384,7 @@ const AdminStats = memo(({
         {/* 1. Active Users */}
         <button
           type="button"
-          onClick={() => handleSectionClick('users')}
+          onClick={() => handleSectionClick('active-users-export')}
           className="admin-kpi-card text-left p-3.5 min-h-[100px] flex flex-col justify-between overflow-hidden group cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-indigo-500/40"
         >
           <span className="text-xs font-medium text-slate-500 truncate">

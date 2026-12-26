@@ -28,6 +28,7 @@ const AdminUsers = lazy(() => import('@/pages/admin/AdminUsers'));
 const AdminUserSearch = lazy(() => import('@/pages/admin/AdminUserSearch'));
 const AdminBannedUsers = lazy(() => import('@/pages/admin/AdminBannedUsers'));
 const AdminUserExport = lazy(() => import('@/pages/admin/AdminUserExport'));
+const AdminActiveUsersExport = lazy(() => import('@/pages/admin/AdminActiveUsersExport'));
 const AdminUserTransactionsSearch = lazy(() => import('@/pages/admin/AdminUserTransactionsSearch'));
 const AdminOrders = lazy(() => import('@/pages/admin/AdminOrders'));
 const AdminMandatoryVideoOrders = lazy(() => import('@/pages/admin/AdminMandatoryVideoOrders'));
@@ -688,6 +689,13 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                   <TabsContent value="export-users" className="mt-0 w-full max-w-full">
                     <Suspense fallback={<ComponentLoader />}>
                       <AdminUserExport />
+                    </Suspense>
+                  </TabsContent>
+
+                  {/* Export Active Users Section */}
+                  <TabsContent value="active-users-export" className="mt-0 w-full max-w-full">
+                    <Suspense fallback={<ComponentLoader />}>
+                      <AdminActiveUsersExport />
                     </Suspense>
                   </TabsContent>
 
