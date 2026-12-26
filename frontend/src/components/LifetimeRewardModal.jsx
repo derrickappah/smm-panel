@@ -1,7 +1,17 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
-import { X, Check, Loader2, Sparkles } from 'lucide-react';
+import { X, Loader2, Sparkles, PartyPopper } from 'lucide-react';
 import { useClaimLifetimeReward } from '@/hooks/useLifetimeRewards';
+
+const CONFETTI_PIECES = Array.from({ length: 24 }, (_, i) => ({
+  id: i,
+  left: `${8 + ((i * 37) % 84)}%`,
+  delay: `${(i % 6) * 0.08}s`,
+  duration: `${1.1 + (i % 4) * 0.25}s`,
+  color: ['#9333EA', '#F59E0B', '#10B981', '#EC4899', '#3B82F6', '#A855F7'][i % 6],
+  rotate: `${(i * 45) % 360}deg`,
+  size: i % 3 === 0 ? 10 : 7,
+}));
 
 const formatGhs = (value) => {
   const num = Number(value) || 0;
@@ -12,29 +22,29 @@ const LifetimeRewardModal = ({ isOpen, onClose, progress }) => {
   const navigate = useNavigate();
   const location = useLocation();
   const claimMutation = useClaimLifetimeReward();
-  const [selectedTierId, setSelectedTierId] = useState(null);
+  const [celebrationAmount, setCelebrationAmount] = useState(null);
 
   const tiers = useMemo(() => progress?.tiers || [], [progress]);
   const totalDeposited = Number(progress?.total_deposited || 0);
-  const nextTier = progress?.next_tier || null;
 
-  // Find first claimable (unlocked & unclaimed) tier
-  const firstClaimableTier = useMemo(
-    () => tiers.find((t) => t.unlocked && !t.claimed) || null,
+  // Show only one tier at a time: the first unclaimed tier
+  const currentTier = useMemo(
+    () => tiers.find((t) => !t.claimed) || null,
     [tiers]
   );
 
-  // Sync selected tier whenever modal opens or tiers update
   useEffect(() => {
-    if (!isOpen) return;
-    if (firstClaimableTier) {
-      setSelectedTierId(firstClaimableTier.id);
-    } else if (nextTier) {
-      setSelectedTierId(nextTier.id);
-    } else if (tiers.length > 0) {
-      setSelectedTierId(tiers[0].id);
-    }
-  }, [isOpen, firstClaimableTier, nextTier, tiers]);
+    if (!celebrationAmount) return;
+    const timer = setTimeout(() => {
+      setCelebrationAmount(null);
+      if (!currentTier) onClose();
+    }, 3200);
+    return () => clearTimeout(timer);
+  }, [celebrationAmount, currentTier, onClose]);
+
+  useEffect(() => {
+    if (!isOpen) setCelebrationAmount(null);
+  }, [isOpen]);
 
   // Close on Escape key
   useEffect(() => {
@@ -47,19 +57,14 @@ const LifetimeRewardModal = ({ isOpen, onClose, progress }) => {
   }, [isOpen, onClose]);
 
   if (!isOpen || !progress) return null;
+  if (!currentTier && celebrationAmount === null) return null;
 
-  const activeTier =
-    tiers.find((t) => t.id === selectedTierId) ||
-    firstClaimableTier ||
-    nextTier ||
-    tiers[0];
-
-  const targetAmount = Number(activeTier?.target_amount || nextTier?.target_amount || 0);
+  const targetAmount = Number(currentTier?.target_amount || 0);
   const amountToGo = Math.max(targetAmount - totalDeposited, 0);
   const progressPercent =
     targetAmount > 0 ? Math.min(100, Math.round((totalDeposited / targetAmount) * 100)) : 0;
 
-  const isSelectedClaimable = Boolean(activeTier?.unlocked && !activeTier?.claimed);
+  const isClaimable = Boolean(currentTier?.unlocked && !currentTier?.claimed);
 
   const handleDepositNow = () => {
     onClose();
@@ -74,9 +79,12 @@ const LifetimeRewardModal = ({ isOpen, onClose, progress }) => {
   };
 
   const handleClaim = () => {
-    const tierToClaim = isSelectedClaimable ? activeTier : firstClaimableTier;
-    if (!tierToClaim) return;
-    claimMutation.mutate(tierToClaim.id);
+    if (!currentTier || !isClaimable) return;
+    claimMutation.mutate(currentTier.id, {
+      onSuccess: (data) => {
+        setCelebrationAmount(data?.reward_amount ?? currentTier.reward_amount);
+      },
+    });
   };
 
   return (
@@ -90,9 +98,68 @@ const LifetimeRewardModal = ({ isOpen, onClose, progress }) => {
       aria-label="Lifetime Deposit Rewards"
     >
       <div
-        className="relative w-full sm:max-w-[420px] bg-white rounded-t-[28px] sm:rounded-[28px] px-6 pt-3 pb-7 shadow-2xl animate-in slide-in-from-bottom-6 sm:zoom-in-95 duration-200"
+        className="relative w-full sm:max-w-[420px] bg-white rounded-t-[28px] sm:rounded-[28px] px-6 pt-3 pb-7 shadow-2xl animate-in slide-in-from-bottom-6 sm:zoom-in-95 duration-200 overflow-hidden"
         onClick={(e) => e.stopPropagation()}
       >
+        {/* Confetti Celebration Overlay */}
+        {celebrationAmount !== null && (
+          <>
+            <style>{`
+              @keyframes lr-confetti-fall {
+                0% { transform: translateY(-20px) rotate(0deg) scale(0.8); opacity: 1; }
+                75% { opacity: 1; }
+                100% { transform: translateY(320px) rotate(540deg) scale(1); opacity: 0; }
+              }
+              @keyframes lr-pop-in {
+                0% { transform: scale(0.5); opacity: 0; }
+                60% { transform: scale(1.08); opacity: 1; }
+                100% { transform: scale(1); opacity: 1; }
+              }
+            `}</style>
+            <div className="pointer-events-none absolute inset-0 overflow-hidden z-20">
+              {CONFETTI_PIECES.map((p) => (
+                <span
+                  key={p.id}
+                  style={{
+                    position: 'absolute',
+                    top: '-10px',
+                    left: p.left,
+                    width: `${p.size}px`,
+                    height: `${p.size * 0.6}px`,
+                    backgroundColor: p.color,
+                    borderRadius: '2px',
+                    transform: `rotate(${p.rotate})`,
+                    animation: `lr-confetti-fall ${p.duration} cubic-bezier(0.22, 1, 0.36, 1) ${p.delay} forwards`,
+                  }}
+                />
+              ))}
+            </div>
+            <div className="absolute inset-0 z-10 bg-white/95 backdrop-blur-sm flex flex-col items-center justify-center px-6 text-center">
+              <div
+                style={{ animation: 'lr-pop-in 0.45s ease-out forwards' }}
+                className="w-16 h-16 rounded-full bg-gradient-to-br from-purple-500 to-violet-600 text-amber-300 flex items-center justify-center shadow-lg shadow-purple-500/30 mb-4"
+              >
+                <PartyPopper className="w-8 h-8" />
+              </div>
+              <h3 className="text-2xl font-extrabold text-gray-900 tracking-tight">
+                +{formatGhs(celebrationAmount)} Claimed!
+              </h3>
+              <p className="text-sm text-gray-500 mt-1.5 mb-6">
+                Your bonus has been added to your wallet balance.
+              </p>
+              <button
+                type="button"
+                onClick={() => {
+                  setCelebrationAmount(null);
+                  if (!currentTier) onClose();
+                }}
+                className="px-7 py-2.5 rounded-xl bg-purple-600 hover:bg-purple-700 text-white font-semibold text-sm shadow-md shadow-purple-500/25 transition-all"
+              >
+                Awesome!
+              </button>
+            </div>
+          </>
+        )}
         {/* Top drag handle pill */}
         <div className="w-10 h-1 bg-gray-200 rounded-full mx-auto mb-3" />
 
@@ -108,14 +175,14 @@ const LifetimeRewardModal = ({ isOpen, onClose, progress }) => {
 
         {/* Headline */}
         <div className="text-center mt-2 mb-5">
-          {isSelectedClaimable ? (
+          {isClaimable ? (
             <>
               <div className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full bg-purple-100 text-purple-700 text-xs font-semibold mb-2">
                 <Sparkles className="w-3.5 h-3.5" />
                 Milestone Unlocked
               </div>
               <h2 className="text-[24px] font-extrabold text-gray-900 tracking-tight">
-                +{formatGhs(activeTier.reward_amount)} ready to claim
+                +{formatGhs(currentTier.reward_amount)} ready to claim
               </h2>
             </>
           ) : (
@@ -139,50 +206,27 @@ const LifetimeRewardModal = ({ isOpen, onClose, progress }) => {
           </div>
         </div>
 
-        {/* Milestone Tier Cards */}
-        <div className="grid grid-cols-2 gap-3 mb-6 max-h-[240px] overflow-y-auto pr-0.5">
-          {tiers.map((tier) => {
-            const isSelected = activeTier?.id === tier.id;
-            const isClaimable = tier.unlocked && !tier.claimed;
-            const isClaimed = tier.claimed;
-
-            return (
-              <button
-                key={tier.id}
-                type="button"
-                onClick={() => setSelectedTierId(tier.id)}
-                className={[
-                  'relative flex flex-col items-center justify-center rounded-2xl py-4 px-3 border-2 transition-all text-center',
-                  isClaimed
-                    ? 'border-emerald-200 bg-emerald-50/50 opacity-75'
-                    : isSelected || isClaimable
-                      ? 'border-purple-500 bg-purple-50/40 shadow-sm'
-                      : 'border-gray-200 bg-white hover:border-purple-200',
-                ].join(' ')}
-              >
-                {isClaimed && (
-                  <span className="absolute top-2 right-2 w-5 h-5 rounded-full bg-emerald-500 text-white flex items-center justify-center">
-                    <Check className="w-3 h-3 stroke-[3]" />
-                  </span>
-                )}
-                {isClaimable && !isClaimed && (
-                  <span className="absolute -top-2 right-2 px-2 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-bold uppercase tracking-wide shadow-sm">
-                    Claim
-                  </span>
-                )}
-                <span className="text-sm font-bold text-gray-800">
-                  {formatGhs(tier.target_amount)}
+        {/* Current Milestone Tier Card (one at a time) */}
+        {currentTier && (
+          <div className="mb-6">
+            <div className="relative flex flex-col items-center justify-center rounded-2xl py-5 px-4 border-2 border-purple-500 bg-purple-50/40 shadow-sm text-center">
+              {isClaimable && (
+                <span className="absolute -top-2.5 right-3 px-2.5 py-0.5 rounded-full bg-purple-600 text-white text-[10px] font-bold uppercase tracking-wide shadow-sm">
+                  Ready to Claim
                 </span>
-                <span className="text-lg font-extrabold text-purple-600 mt-1">
-                  + {formatGhs(tier.reward_amount)}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+              )}
+              <span className="text-sm font-bold text-gray-800">
+                Deposit {formatGhs(currentTier.target_amount)}
+              </span>
+              <span className="text-2xl font-extrabold text-purple-600 mt-1">
+                + {formatGhs(currentTier.reward_amount)}
+              </span>
+            </div>
+          </div>
+        )}
 
         {/* Primary CTA */}
-        {isSelectedClaimable || firstClaimableTier ? (
+        {isClaimable ? (
           <button
             type="button"
             disabled={claimMutation.isPending}
@@ -196,7 +240,7 @@ const LifetimeRewardModal = ({ isOpen, onClose, progress }) => {
               </>
             ) : (
               <>
-                Claim +{formatGhs((isSelectedClaimable ? activeTier : firstClaimableTier).reward_amount)}
+                Claim +{formatGhs(currentTier.reward_amount)}
               </>
             )}
           </button>

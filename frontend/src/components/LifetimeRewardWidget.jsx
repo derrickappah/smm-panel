@@ -20,8 +20,8 @@ const LifetimeRewardWidget = ({ user, isDragging = false, hasDragged = false }) 
   if (!shouldFetch || !progress) return null;
   if (!progress.enabled) return null;
   if (!Array.isArray(progress.tiers) || progress.tiers.length === 0) return null;
-  // Hide completely once all active tiers have been claimed
-  if (progress.all_claimed) return null;
+  // Hide completely once all active tiers have been claimed (unless modal is currently open showing celebration)
+  if (progress.all_claimed && !isModalOpen) return null;
 
   const unclaimedCount = Number(progress.unclaimed_count || 0);
 

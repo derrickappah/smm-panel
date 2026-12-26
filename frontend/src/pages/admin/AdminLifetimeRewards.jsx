@@ -28,6 +28,13 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogHeader,
+  DialogTitle,
+} from '@/components/ui/dialog';
 
 const toDateTimeLocal = (isoString) => {
   if (!isoString) return '';
@@ -58,6 +65,9 @@ const AdminLifetimeRewards = () => {
   const [editingId, setEditingId] = useState(null);
   const [editTarget, setEditTarget] = useState('');
   const [editReward, setEditReward] = useState('');
+
+  // Selected user for inspecting qualifying deposits since starts_at
+  const [selectedUser, setSelectedUser] = useState(null);
 
   // Fetch settings
   const { data: settings, isLoading: loadingSettings } = useQuery({
@@ -124,6 +134,32 @@ const AdminLifetimeRewards = () => {
       return data || [];
     },
   });
+
+  // Fetch qualifying deposits for the selected user since starts_at
+  const { data: userDeposits = [], isLoading: loadingUserDeposits } = useQuery({
+    queryKey: ['admin-lifetime-user-deposits', selectedUser?.id, settings?.starts_at],
+    queryFn: async () => {
+      let query = supabase
+        .from('transactions')
+        .select('id, amount, deposit_method, status, description, created_at')
+        .eq('user_id', selectedUser.id)
+        .eq('type', 'deposit')
+        .eq('status', 'approved')
+        .gt('amount', 0)
+        .order('created_at', { ascending: false });
+
+      if (settings?.starts_at) {
+        query = query.gte('created_at', settings.starts_at);
+      }
+
+      const { data, error } = await query;
+      if (error) throw error;
+      return (data || []).filter((tx) => tx.deposit_method !== 'ref_bonus');
+    },
+    enabled: Boolean(selectedUser?.id),
+  });
+
+  const userDepositsTotal = userDeposits.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
 
   // Update settings mutation
   const saveSettingsMutation = useMutation({
@@ -590,9 +626,20 @@ const AdminLifetimeRewards = () => {
               </thead>
               <tbody className="divide-y divide-slate-100">
                 {claims.map((claim) => (
-                  <tr key={claim.id} className="hover:bg-slate-50/60">
+                  <tr
+                    key={claim.id}
+                    onClick={() =>
+                      setSelectedUser({
+                        id: claim.user_id,
+                        name: claim.profiles?.name || 'User',
+                        email: claim.profiles?.email || '',
+                      })
+                    }
+                    className="hover:bg-purple-50/50 cursor-pointer transition-colors"
+                    title="Click to view qualifying deposits"
+                  >
                     <td className="py-2.5 px-3">
-                      <div className="font-medium text-slate-900">
+                      <div className="font-medium text-purple-700 hover:underline">
                         {claim.profiles?.name || 'User'}
                       </div>
                       <div className="text-xs text-slate-500">{claim.profiles?.email}</div>
@@ -613,6 +660,72 @@ const AdminLifetimeRewards = () => {
           </div>
         )}
       </div>
+
+      {/* User Qualifying Deposits Dialog */}
+      <Dialog open={Boolean(selectedUser)} onOpenChange={(open) => !open && setSelectedUser(null)}>
+        <DialogContent className="max-w-lg max-h-[85vh] flex flex-col">
+          <DialogHeader>
+            <DialogTitle className="text-slate-900">
+              {selectedUser?.name} — Qualifying Deposits
+            </DialogTitle>
+            <DialogDescription className="text-xs text-slate-500">
+              {selectedUser?.email}
+              {settings?.starts_at && (
+                <> • Approved deposits since {new Date(settings.starts_at).toLocaleString()}</>
+              )}
+            </DialogDescription>
+          </DialogHeader>
+
+          <div className="flex items-center justify-between bg-purple-50 border border-purple-100 rounded-xl px-4 py-3 text-sm">
+            <span className="font-medium text-purple-900">
+              Total Qualifying ({userDeposits.length} deposit{userDeposits.length === 1 ? '' : 's'})
+            </span>
+            <span className="text-base font-extrabold text-purple-700">
+              {formatGhs(userDepositsTotal)}
+            </span>
+          </div>
+
+          <div className="overflow-y-auto flex-1 -mx-1 px-1">
+            {loadingUserDeposits ? (
+              <div className="py-10 flex items-center justify-center text-sm text-slate-400 gap-2">
+                <Loader2 className="w-4 h-4 animate-spin" />
+                Loading deposits...
+              </div>
+            ) : userDeposits.length === 0 ? (
+              <div className="py-10 text-center text-sm text-slate-400">
+                No qualifying deposits found since the program start date.
+              </div>
+            ) : (
+              <table className="w-full text-sm">
+                <thead>
+                  <tr className="border-b border-slate-100 text-left text-xs font-semibold text-slate-500 uppercase">
+                    <th className="py-2 px-2">Date</th>
+                    <th className="py-2 px-2">Method</th>
+                    <th className="py-2 px-2 text-right">Amount</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-100">
+                  {userDeposits.map((tx) => (
+                    <tr key={tx.id} className="hover:bg-slate-50">
+                      <td className="py-2.5 px-2 text-xs text-slate-600">
+                        {new Date(tx.created_at).toLocaleString()}
+                      </td>
+                      <td className="py-2.5 px-2">
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-slate-100 text-slate-700 text-xs font-medium capitalize">
+                          {tx.deposit_method || 'deposit'}
+                        </span>
+                      </td>
+                      <td className="py-2.5 px-2 text-right font-semibold text-slate-900">
+                        {formatGhs(tx.amount)}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            )}
+          </div>
+        </DialogContent>
+      </Dialog>
     </div>
   );
 };
