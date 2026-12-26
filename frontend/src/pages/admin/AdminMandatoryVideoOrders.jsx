@@ -46,10 +46,38 @@ import {
   ClipboardCheck,
   Undo2,
   CheckSquare,
+  ChevronDown,
 } from 'lucide-react';
 import { toast } from 'sonner';
 
 const PAGE_SIZE = 50;
+
+const ORDER_STATUS_OPTIONS = [
+  { value: 'pending', label: 'Pending' },
+  { value: 'processing', label: 'Processing' },
+  { value: 'in progress', label: 'In Progress' },
+  { value: 'partial', label: 'Partial' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'canceled', label: 'Canceled' },
+  { value: 'refunds', label: 'Refunds' },
+  { value: 'refunded', label: 'Refunded' },
+  { value: 'submission_failed', label: 'Placement Failed' },
+];
+
+const normalizeOrderStatus = (status) => {
+  const normalized = String(status || 'pending').trim().toLowerCase();
+  if (!normalized) return 'pending';
+  if (normalized === 'cancelled') return 'canceled';
+  return normalized;
+};
+
+const getStatusOptionsForOrder = (status) => {
+  const normalized = normalizeOrderStatus(status);
+  if (ORDER_STATUS_OPTIONS.some((opt) => opt.value === normalized)) {
+    return ORDER_STATUS_OPTIONS;
+  }
+  return [...ORDER_STATUS_OPTIONS, { value: normalized, label: normalized }];
+};
 
 const ORDER_STATUS_BADGE = {
   completed: 'bg-emerald-100 text-emerald-800 border-emerald-200',
@@ -1297,20 +1325,19 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                         <td className="px-4 py-3.5 text-right whitespace-nowrap">
                           <div className="flex flex-col items-end gap-2">
                             <Select
-                              value={String(order.status || 'pending').toLowerCase()}
+                              value={normalizeOrderStatus(order.status)}
                               onValueChange={(val) => handleStatusChange(order, val)}
                               disabled={isUpdating}
                             >
                               <SelectTrigger className="w-[140px] h-8 text-xs">
-                                <SelectValue />
+                                <SelectValue placeholder="Select status" />
                               </SelectTrigger>
                               <SelectContent>
-                                <SelectItem value="pending">Pending</SelectItem>
-                                <SelectItem value="processing">Processing</SelectItem>
-                                <SelectItem value="in progress">In Progress</SelectItem>
-                                <SelectItem value="completed">Completed</SelectItem>
-                                <SelectItem value="partial">Partial</SelectItem>
-                                <SelectItem value="canceled">Canceled</SelectItem>
+                                {getStatusOptionsForOrder(order.status).map((opt) => (
+                                  <SelectItem key={opt.value} value={opt.value}>
+                                    {opt.label}
+                                  </SelectItem>
+                                ))}
                               </SelectContent>
                             </Select>
 
@@ -1506,57 +1533,85 @@ const AdminMandatoryVideoOrders = memo(({ onRefresh, refreshing = false }) => {
                       </div>
                     )}
 
-                    <div className="flex flex-wrap items-center gap-2 pt-1">
-                      {!processedMeta.isExcluded && (
-                        <Button
-                          size="sm"
-                          variant={processedMeta.isProcessed ? 'outline' : 'default'}
-                          disabled={isUpdating}
-                          onClick={() =>
-                            handleToggleAdminProcessed(order.id, !processedMeta.isProcessed)
-                          }
-                          className={
-                            processedMeta.isProcessed
-                              ? 'text-gray-700 border-gray-300'
-                              : 'bg-emerald-600 hover:bg-emerald-700 text-white'
-                          }
+                    <div className="pt-2 border-t border-gray-200 space-y-2.5">
+                      <div className="space-y-1">
+                        <label
+                          htmlFor={`mobile-video-order-status-${order.id}`}
+                          className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500"
                         >
-                          {processedMeta.isProcessed ? (
-                            <>
-                              <Undo2 className="w-3.5 h-3.5 mr-1" />
-                              Undo Processed
-                            </>
-                          ) : (
-                            <>
-                              <ClipboardCheck className="w-3.5 h-3.5 mr-1" />
-                              Mark Processed
-                            </>
-                          )}
-                        </Button>
-                      )}
-                      {!isFinalizedStatus(order.status) && (
-                        <Button
-                          size="sm"
-                          variant="outline"
-                          disabled={isUpdating}
-                          onClick={() => handleStatusChange(order, 'completed')}
-                          className="text-emerald-700 border-emerald-200"
-                        >
-                          Complete Now
-                        </Button>
-                      )}
-                      {order.refund_status !== 'succeeded' &&
-                        String(order.status || '').toLowerCase() !== 'refunded' && (
+                          {isUpdating ? 'Updating Status...' : 'Change Status'}
+                        </label>
+                        <div className="relative">
+                          <select
+                            id={`mobile-video-order-status-${order.id}`}
+                            aria-label="Change order status"
+                            value={normalizeOrderStatus(order.status)}
+                            disabled={isUpdating}
+                            onChange={(e) => handleStatusChange(order, e.target.value)}
+                            className="w-full min-h-[44px] appearance-none rounded-md border border-gray-300 bg-white px-3 pr-9 py-2 text-sm font-medium text-gray-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:opacity-60 disabled:cursor-not-allowed"
+                          >
+                            {getStatusOptionsForOrder(order.status).map((opt) => (
+                              <option key={opt.value} value={opt.value}>
+                                {opt.label}
+                              </option>
+                            ))}
+                          </select>
+                          <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
+                        </div>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        {!processedMeta.isExcluded && (
+                          <Button
+                            size="sm"
+                            variant={processedMeta.isProcessed ? 'outline' : 'default'}
+                            disabled={isUpdating}
+                            onClick={() =>
+                              handleToggleAdminProcessed(order.id, !processedMeta.isProcessed)
+                            }
+                            className={
+                              processedMeta.isProcessed
+                                ? 'text-gray-700 border-gray-300'
+                                : 'bg-emerald-600 hover:bg-emerald-700 text-white'
+                            }
+                          >
+                            {processedMeta.isProcessed ? (
+                              <>
+                                <Undo2 className="w-3.5 h-3.5 mr-1" />
+                                Undo Processed
+                              </>
+                            ) : (
+                              <>
+                                <ClipboardCheck className="w-3.5 h-3.5 mr-1" />
+                                Mark Processed
+                              </>
+                            )}
+                          </Button>
+                        )}
+                        {!isFinalizedStatus(order.status) && (
                           <Button
                             size="sm"
                             variant="outline"
                             disabled={isUpdating}
-                            onClick={() => handleManualRefundOrder(order)}
-                            className="text-rose-700 border-rose-200"
+                            onClick={() => handleStatusChange(order, 'completed')}
+                            className="text-emerald-700 border-emerald-200"
                           >
-                            Refund
+                            Complete Now
                           </Button>
                         )}
+                        {order.refund_status !== 'succeeded' &&
+                          String(order.status || '').toLowerCase() !== 'refunded' && (
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={isUpdating}
+                              onClick={() => handleManualRefundOrder(order)}
+                              className="text-rose-700 border-rose-200"
+                            >
+                              Refund
+                            </Button>
+                          )}
+                      </div>
                     </div>
                   </div>
                 );
