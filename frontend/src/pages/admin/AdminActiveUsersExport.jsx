@@ -157,7 +157,13 @@ const AdminActiveUsersExport = () => {
         }),
       });
 
-      const data = await res.json();
+      const rawText = await res.text();
+      let data;
+      try {
+        data = JSON.parse(rawText);
+      } catch {
+        throw new Error(`Server returned ${res.status} (non-JSON response). Please try again or narrow the date range.`);
+      }
       if (!res.ok || !data.success) {
         throw new Error(data.error || 'Failed to load active users summary');
       }
@@ -240,7 +246,13 @@ const AdminActiveUsersExport = () => {
           }),
         });
 
-        const data = await res.json();
+        const rawText = await res.text();
+        let data;
+        try {
+          data = JSON.parse(rawText);
+        } catch {
+          throw new Error(`Server returned ${res.status} (non-JSON response). Please try again or narrow the date range.`);
+        }
         if (!res.ok || !data.success) {
           throw new Error(data.error || 'Failed to export active users');
         }

@@ -28,6 +28,10 @@
       "memory": 512,
       "maxDuration": 60
     },
+    "api/admin/export-active-users.js": {
+      "memory": 512,
+      "maxDuration": 60
+    },
     "api/auth/*.js": {
       "memory": 128,
       "maxDuration": 10
