@@ -8,6 +8,7 @@ import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useDebounce } from '@/hooks/useDebounce';
 import { supabase } from '@/lib/supabase';
 import { saveOrderStatusHistory } from '@/lib/orderStatusHistory';
+import { processManualRefund } from '@/lib/refunds';
 import { toast } from 'sonner';
 import { 
   Send, 
@@ -215,6 +216,41 @@ export default function AdminTelegramCommentTasks() {
   const handleMarkCompleted = useCallback((orderId) => {
     return handleOrderStatusUpdate(orderId, 'completed');
   }, [handleOrderStatusUpdate]);
+
+  // Manual refund for canceled / failed orders
+  const handleRefundOrder = useCallback(async (order) => {
+    if (!order?.id || updatingOrderId === order.id) return;
+    if (!window.confirm('Are you sure you want to refund this order?')) return;
+
+    setUpdatingOrderId(order.id);
+    try {
+      const { data: freshOrder, error: fetchError } = await supabase
+        .from('orders')
+        .select('id, user_id, status, refund_status, total_cost')
+        .eq('id', order.id)
+        .single();
+
+      if (fetchError || !freshOrder) {
+        throw new Error(fetchError?.message || 'Failed to load order details for refund');
+      }
+
+      const result = await processManualRefund(freshOrder);
+      if (!result?.success) {
+        throw new Error(result?.error || 'Failed to process refund');
+      }
+
+      setOrders(prev => prev.map(o => (
+        o.id === order.id
+          ? { ...o, status: 'refunded', refund_status: 'succeeded' }
+          : o
+      )));
+      toast.success(result.message || 'Order refunded successfully');
+    } catch (err) {
+      toast.error(err.message || 'Failed to refund order');
+    } finally {
+      setUpdatingOrderId(null);
+    }
+  }, [updatingOrderId]);
 
   // Toggle worker active state
   const handleToggleWorker = async (workerId, currentStatus) => {
@@ -515,10 +551,22 @@ export default function AdminTelegramCommentTasks() {
               Complete
             </Button>
           )}
+          {(normalizedStatus === 'canceled' || normalizedStatus === 'submission_failed') &&
+            order.refund_status !== 'succeeded' && (
+              <Button
+                size="sm"
+                variant="outline"
+                disabled={isUpdating || order.refund_status === 'pending'}
+                className="h-7 text-[11px] font-medium text-red-600 hover:text-red-700 hover:bg-red-50 border-red-300"
+                onClick={() => handleRefundOrder(order)}
+              >
+                {order.refund_status === 'pending' ? 'Refunding...' : 'Refund'}
+              </Button>
+            )}
         </div>
       </div>
     );
-  }, [handleOrderStatusUpdate, handleMarkCompleted, handleCopyLink, copiedLink, tasksByOrder, updatingOrderId]);
+  }, [handleOrderStatusUpdate, handleMarkCompleted, handleRefundOrder, handleCopyLink, copiedLink, tasksByOrder, updatingOrderId]);
 
   // ── Mobile Card for Orders ────────────────────────────────────────────────
   const renderMobileCard = useCallback((order) => {
@@ -664,10 +712,22 @@ export default function AdminTelegramCommentTasks() {
               Mark Completed
             </Button>
           )}
+          {(normalizedStatus === 'canceled' || normalizedStatus === 'submission_failed') &&
+            order.refund_status !== 'succeeded' && (
+              <Button
+                onClick={() => handleRefundOrder(order)}
+                disabled={isUpdating || order.refund_status === 'pending'}
+                variant="outline"
+                size="sm"
+                className="w-full min-h-[44px] text-red-600 hover:text-red-700 border-red-300 hover:bg-red-50 font-medium"
+              >
+                {order.refund_status === 'pending' ? 'Refund Pending...' : 'Refund'}
+              </Button>
+            )}
         </div>
       </div>
     );
-  }, [handleOrderStatusUpdate, handleMarkCompleted, handleCopyLink, copiedLink, tasksByOrder, updatingOrderId]);
+  }, [handleOrderStatusUpdate, handleMarkCompleted, handleRefundOrder, handleCopyLink, copiedLink, tasksByOrder, updatingOrderId]);
 
   // ── Desktop Table for Workers ─────────────────────────────────────────────
   const renderWorkersTableHeader = useCallback(() => (

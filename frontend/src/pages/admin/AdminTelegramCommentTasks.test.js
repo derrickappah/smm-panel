@@ -7,9 +7,13 @@ const mockUpdateSingle = jest.fn();
 const mockUpdateSelect = jest.fn();
 const mockUpdateEq = jest.fn();
 const mockOrdersUpdate = jest.fn();
+const mockOrderFetchSingle = jest.fn();
+const mockOrderFetchEq = jest.fn();
+const mockOrdersSelect = jest.fn();
 const mockRpc = jest.fn();
 const mockFrom = jest.fn();
 const mockSaveOrderStatusHistory = jest.fn();
+const mockProcessManualRefund = jest.fn();
 
 const sampleOrders = [
   {
@@ -92,6 +96,10 @@ jest.mock('@/lib/orderStatusHistory', () => ({
   saveOrderStatusHistory: (...args) => mockSaveOrderStatusHistory(...args),
 }));
 
+jest.mock('@/lib/refunds', () => ({
+  processManualRefund: (...args) => mockProcessManualRefund(...args),
+}));
+
 beforeAll(() => {
   global.IS_REACT_ACT_ENVIRONMENT = true;
 });
@@ -102,7 +110,10 @@ beforeEach(() => {
   mockUpdateSelect.mockReturnValue({ single: mockUpdateSingle });
   mockUpdateEq.mockReturnValue({ select: mockUpdateSelect });
   mockOrdersUpdate.mockReturnValue({ eq: mockUpdateEq });
+  mockOrderFetchEq.mockReturnValue({ single: mockOrderFetchSingle });
+  mockOrdersSelect.mockReturnValue({ eq: mockOrderFetchEq });
   mockSaveOrderStatusHistory.mockResolvedValue({ success: true });
+  mockProcessManualRefund.mockResolvedValue({ success: true, message: 'Refund processed' });
   mockRpc.mockResolvedValue({ data: sampleOrders, error: null });
   mockFrom.mockImplementation((table) => {
     if (table === 'telegram_workers') {
@@ -124,6 +135,7 @@ beforeEach(() => {
     if (table === 'orders') {
       return {
         update: mockOrdersUpdate,
+        select: mockOrdersSelect,
       };
     }
     return {};
@@ -247,6 +259,47 @@ describe('AdminTelegramCommentTasks mobile status dropdown', () => {
       expect(mockUpdateEq).toHaveBeenCalledWith('id', sampleOrders[2].id);
       expect(select.value).toBe('completed');
     } finally {
+      cleanup();
+    }
+  });
+
+  test('clicking Refund on a canceled mobile card processes manual refund and sets status to refunded', async () => {
+    const confirmSpy = jest.spyOn(window, 'confirm').mockReturnValue(true);
+    mockOrderFetchSingle.mockResolvedValue({
+      data: {
+        id: sampleOrders[4].id,
+        user_id: sampleOrders[4].user_id,
+        status: 'cancelled',
+        refund_status: null,
+        total_cost: 12.5,
+      },
+      error: null,
+    });
+
+    const { container, cleanup } = await mountComponent();
+    try {
+      const select = container.querySelector(`#mobile-order-status-${sampleOrders[4].id}`);
+      const card = select.closest('.bg-white.p-4');
+      const refundBtn = Array.from(card.querySelectorAll('button')).find((b) =>
+        b.textContent.trim() === 'Refund'
+      );
+      expect(refundBtn).toBeDefined();
+
+      await act(async () => {
+        refundBtn.click();
+      });
+
+      expect(confirmSpy).toHaveBeenCalledTimes(1);
+      expect(mockProcessManualRefund).toHaveBeenCalledWith({
+        id: sampleOrders[4].id,
+        user_id: sampleOrders[4].user_id,
+        status: 'cancelled',
+        refund_status: null,
+        total_cost: 12.5,
+      });
+      expect(select.value).toBe('refunded');
+    } finally {
+      confirmSpy.mockRestore();
       cleanup();
     }
   });
