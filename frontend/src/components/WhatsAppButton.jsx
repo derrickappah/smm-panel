@@ -5,6 +5,7 @@ import { X, MessageCircle, Phone } from 'lucide-react';
 import { trackMetaEvent } from '@/lib/metaPixel';
 import HelpMenuOverlay from './HelpMenuOverlay';
 import PhoneTutorialBottomSheet from './PhoneTutorialBottomSheet';
+import LifetimeRewardWidget from './LifetimeRewardWidget';
 
 const getTelegramUrl = (account) => {
   const trimmed = (account || '').trim();
@@ -37,7 +38,7 @@ const trackFloatingIconClick = (icon) => {
   }
 };
 
-const WhatsAppButton = ({ message, className = "" }) => {
+const WhatsAppButton = ({ message, className = "", user }) => {
   const { whatsappNumber, telegramAccount } = usePaymentMethods();
   const telegramUrl = getTelegramUrl(telegramAccount);
   const buttonRef = useRef(null);
@@ -301,6 +302,9 @@ const WhatsAppButton = ({ message, className = "" }) => {
             in the top right and choose ‘Open in browser’.
           </div>
         )}
+
+        {/* Lifetime Deposit Rewards Floating Button (moves with WhatsApp stack) */}
+        <LifetimeRewardWidget user={user} isDragging={isDragging} hasDragged={hasDragged} />
 
         <button
           onClick={(e) => {

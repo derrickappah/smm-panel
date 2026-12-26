@@ -74,10 +74,10 @@ const InitialRedirect = () => {
   return <Navigate to="/dashboard" replace />;
 };
 
-const ConditionalWhatsAppButton = () => {
+const ConditionalWhatsAppButton = ({ user }) => {
   const location = useLocation();
   if (location.pathname === '/support') return null;
-  return <WhatsAppButton />;
+  return <WhatsAppButton user={user} />;
 };
 
 function App() {
@@ -566,7 +566,7 @@ function App() {
                 </Routes>
               </Suspense>
               <Toaster position="top-right" closeButton richColors />
-              <ConditionalWhatsAppButton />
+              <ConditionalWhatsAppButton user={user} />
             </div>
             {process.env.REACT_APP_VERCEL_ANALYTICS_ENABLED === 'true' && (
               <>

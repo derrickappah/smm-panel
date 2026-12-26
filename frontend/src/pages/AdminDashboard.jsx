@@ -71,6 +71,7 @@ const AdminMonitoringDashboard = lazy(() => import('@/pages/admin/AdminMonitorin
 const AdminTelegramCommentTasks = lazy(() => import('@/pages/admin/AdminTelegramCommentTasks'));
 import AdminRewards from '@/pages/admin/AdminRewards';
 import AdminRewardSettings from '@/pages/admin/AdminRewardSettings';
+const AdminLifetimeRewards = lazy(() => import('@/pages/admin/AdminLifetimeRewards'));
 
 // Loading fallback component styled in the bento system
 const ComponentLoader = () => (
@@ -891,6 +892,13 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                   <TabsContent value="rewards-settings" className="mt-0 w-full max-w-full">
                     <Suspense fallback={<ComponentLoader />}>
                       <AdminRewardSettings />
+                    </Suspense>
+                  </TabsContent>
+
+                  {/* Lifetime Deposit Rewards Section */}
+                  <TabsContent value="lifetime-rewards" className="mt-0 w-full max-w-full">
+                    <Suspense fallback={<ComponentLoader />}>
+                      <AdminLifetimeRewards />
                     </Suspense>
                   </TabsContent>
 
