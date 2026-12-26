@@ -7,6 +7,7 @@ import { Card, CardContent } from '@/components/ui/card';
 import ResponsiveTable from '@/components/admin/ResponsiveTable';
 import { useDebounce } from '@/hooks/useDebounce';
 import { supabase } from '@/lib/supabase';
+import { saveOrderStatusHistory } from '@/lib/orderStatusHistory';
 import { toast } from 'sonner';
 import { 
   Send, 
@@ -22,10 +23,48 @@ import {
   Filter,
   ToggleLeft,
   ToggleRight,
-  Eye
+  Eye,
+  ChevronDown
 } from 'lucide-react';
 
 const ITEMS_PER_PAGE = 25;
+
+const ORDER_STATUS_OPTIONS = [
+  { value: 'pending', label: 'Pending' },
+  { value: 'processing', label: 'Processing' },
+  { value: 'in progress', label: 'In Progress' },
+  { value: 'partial', label: 'Partial' },
+  { value: 'completed', label: 'Completed' },
+  { value: 'canceled', label: 'Canceled' },
+  { value: 'refunds', label: 'Refunds' },
+  { value: 'refunded', label: 'Refunded' },
+  { value: 'submission_failed', label: 'Placement Failed' },
+];
+
+const normalizeOrderStatus = (status) => {
+  const normalized = String(status || 'pending').trim().toLowerCase();
+  if (!normalized) return 'pending';
+  if (normalized === 'cancelled') return 'canceled';
+  return normalized;
+};
+
+const getStatusBadgeClass = (status) => {
+  const normalized = normalizeOrderStatus(status);
+  if (normalized === 'completed') return 'bg-green-100 text-green-700';
+  if (normalized === 'processing' || normalized === 'in progress') return 'bg-blue-100 text-blue-700';
+  if (normalized === 'partial') return 'bg-orange-100 text-orange-700';
+  if (normalized === 'canceled' || normalized === 'submission_failed') return 'bg-red-100 text-red-700';
+  if (normalized === 'refunded' || normalized === 'refunds') return 'bg-purple-100 text-purple-700';
+  return 'bg-yellow-100 text-yellow-700';
+};
+
+const getStatusOptionsForOrder = (status) => {
+  const normalized = normalizeOrderStatus(status);
+  if (ORDER_STATUS_OPTIONS.some((opt) => opt.value === normalized)) {
+    return ORDER_STATUS_OPTIONS;
+  }
+  return [...ORDER_STATUS_OPTIONS, { value: normalized, label: normalized }];
+};
 
 export default function AdminTelegramCommentTasks() {
   const [activeTab, setActiveTab] = useState('orders'); // 'orders' | 'workers'
@@ -43,6 +82,12 @@ export default function AdminTelegramCommentTasks() {
   const [page, setPage] = useState(1);
   const [copiedLink, setCopiedLink] = useState(null);
   const [selectedCommentsOrder, setSelectedCommentsOrder] = useState(null);
+  const [updatingOrderId, setUpdatingOrderId] = useState(null);
+  const ordersRef = useRef([]);
+
+  useEffect(() => {
+    ordersRef.current = orders;
+  }, [orders]);
 
   const debouncedSearch = useDebounce(searchTerm, 150);
 
@@ -118,47 +163,58 @@ export default function AdminTelegramCommentTasks() {
 
   // Update order status directly
   const handleOrderStatusUpdate = useCallback(async (orderId, newStatus) => {
+    const targetStatus = normalizeOrderStatus(newStatus);
+    const prevOrder = ordersRef.current.find(o => o.id === orderId);
+    const previousStatus = prevOrder?.status || null;
+
+    if (updatingOrderId === orderId || normalizeOrderStatus(previousStatus) === targetStatus) {
+      return;
+    }
+
+    setUpdatingOrderId(orderId);
     try {
+      const now = new Date().toISOString();
       const updateData = {
-        status: newStatus,
-        updated_at: new Date().toISOString()
+        status: targetStatus,
+        updated_at: now
       };
-      if (newStatus === 'completed') {
-        updateData.completed_at = new Date().toISOString();
+      if (targetStatus === 'completed') {
+        updateData.completed_at = now;
       }
 
-      const { error } = await supabase
+      const { data, error } = await supabase
         .from('orders')
         .update(updateData)
-        .eq('id', orderId);
+        .eq('id', orderId)
+        .select('id, status, completed_at')
+        .single();
 
       if (error) throw error;
-      toast.success(`Order status updated to ${newStatus}`);
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: newStatus } : o));
+
+      const savedStatus = data?.status || targetStatus;
+      setOrders(prev => prev.map(o => (
+        o.id === orderId
+          ? {
+              ...o,
+              status: savedStatus,
+              ...(data?.completed_at ? { completed_at: data.completed_at } : {})
+            }
+          : o
+      )));
+
+      saveOrderStatusHistory(orderId, targetStatus, 'manual', null, previousStatus).catch(() => {});
+      toast.success(`Order status updated to ${targetStatus}`);
     } catch (err) {
-      toast.error('Failed to update status: ' + err.message);
+      toast.error('Failed to update status: ' + (err.message || 'Unknown error'));
+    } finally {
+      setUpdatingOrderId(null);
     }
-  }, []);
+  }, [updatingOrderId]);
 
   // Quick mark complete
-  const handleMarkCompleted = useCallback(async (orderId) => {
-    try {
-      const { error } = await supabase
-        .from('orders')
-        .update({
-          status: 'completed',
-          completed_at: new Date().toISOString(),
-          updated_at: new Date().toISOString()
-        })
-        .eq('id', orderId);
-
-      if (error) throw error;
-      toast.success('Order marked as completed');
-      setOrders(prev => prev.map(o => o.id === orderId ? { ...o, status: 'completed' } : o));
-    } catch (err) {
-      toast.error('Failed to mark order completed: ' + err.message);
-    }
-  }, []);
+  const handleMarkCompleted = useCallback((orderId) => {
+    return handleOrderStatusUpdate(orderId, 'completed');
+  }, [handleOrderStatusUpdate]);
 
   // Toggle worker active state
   const handleToggleWorker = async (workerId, currentStatus) => {
@@ -190,7 +246,7 @@ export default function AdminTelegramCommentTasks() {
   const filteredOrders = useMemo(() => {
     return orders.filter(order => {
       // Status filter
-      if (statusFilter !== 'all' && (order.status || '').toLowerCase() !== statusFilter.toLowerCase()) {
+      if (statusFilter !== 'all' && normalizeOrderStatus(order.status) !== normalizeOrderStatus(statusFilter)) {
         return false;
       }
 
@@ -270,16 +326,16 @@ export default function AdminTelegramCommentTasks() {
 
   // ── Desktop Table Header for Orders ───────────────────────────────────────
   const renderTableHeader = useCallback(() => (
-    <div className="grid grid-cols-12 gap-4 p-4 font-semibold text-sm min-w-[1400px]">
-      <div className="col-span-1.5 min-w-[120px]">Status</div>
-      <div className="col-span-1 min-w-[100px]">Order No</div>
-      <div className="col-span-1.5 min-w-[130px]">Progress</div>
-      <div className="col-span-1 min-w-[80px]">Quantity</div>
-      <div className="col-span-1.5 min-w-[130px]">Time</div>
-      <div className="col-span-1.5 min-w-[160px]">User</div>
-      <div className="col-span-1.5 min-w-[150px]">Service</div>
-      <div className="col-span-1.5 min-w-[180px]">Link</div>
-      <div className="col-span-1 min-w-[120px]">Actions</div>
+    <div className="grid grid-cols-[120px_110px_140px_80px_115px_170px_170px_minmax(180px,1fr)_145px] gap-4 p-4 font-semibold text-sm min-w-[1260px]">
+      <div>Status</div>
+      <div>Order No</div>
+      <div>Progress</div>
+      <div>Quantity</div>
+      <div>Time</div>
+      <div>User</div>
+      <div>Service</div>
+      <div>Link</div>
+      <div>Actions</div>
     </div>
   ), []);
 
@@ -288,23 +344,21 @@ export default function AdminTelegramCommentTasks() {
     const orderTasks = tasksByOrder[order.id] || [];
     const commentsDone = order.comments_done ?? orderTasks.reduce((acc, t) => acc + (t.comments_done || 0), 0);
     const progressPct = Math.min(100, Math.round((commentsDone / (order.quantity || 1)) * 100));
+    const normalizedStatus = normalizeOrderStatus(order.status);
+    const statusOptions = getStatusOptionsForOrder(order.status);
+    const isUpdating = updatingOrderId === order.id;
 
     return (
-      <div className="grid grid-cols-12 gap-4 p-4 items-start bg-white hover:bg-gray-50 transition-colors min-h-[90px] border-b border-gray-100 last:border-b-0">
+      <div className="grid grid-cols-[120px_110px_140px_80px_115px_170px_170px_minmax(180px,1fr)_145px] gap-4 p-4 items-start bg-white hover:bg-gray-50 transition-colors min-h-[90px] border-b border-gray-100 last:border-b-0">
         {/* Status */}
-        <div className="col-span-1.5 flex flex-col gap-1">
-          <span className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 w-fit ${
-            order.status === 'completed' ? 'bg-green-100 text-green-700' :
-            order.status === 'processing' || order.status === 'in progress' ? 'bg-blue-100 text-blue-700' :
-            order.status === 'canceled' || order.status === 'cancelled' ? 'bg-red-100 text-red-700' :
-            'bg-yellow-100 text-yellow-700'
-          }`}>
+        <div className="flex flex-col gap-1">
+          <span className={`px-3 py-1.5 rounded-full text-xs font-medium flex items-center gap-1.5 w-fit ${getStatusBadgeClass(order.status)}`}>
             {order.status || 'pending'}
           </span>
         </div>
 
         {/* Order No */}
-        <div className="col-span-1 flex flex-col gap-1">
+        <div className="flex flex-col gap-1">
           <span className="font-mono text-xs font-bold text-gray-900" title={order.id}>
             #{order.id.substring(0, 8)}
           </span>
@@ -321,7 +375,7 @@ export default function AdminTelegramCommentTasks() {
         </div>
 
         {/* Progress */}
-        <div className="col-span-1.5 flex flex-col gap-1 w-full max-w-[130px]">
+        <div className="flex flex-col gap-1 w-full max-w-[140px]">
           <div className="flex justify-between items-center text-xs">
             <span className="font-bold text-gray-800">{commentsDone} / {order.quantity}</span>
             <span className="text-[10px] text-gray-500 font-semibold">{progressPct}%</span>
@@ -347,12 +401,12 @@ export default function AdminTelegramCommentTasks() {
         </div>
 
         {/* Quantity */}
-        <div className="col-span-1">
+        <div>
           <p className="text-xs font-semibold text-gray-900">{order.quantity} units</p>
         </div>
 
         {/* Time */}
-        <div className="col-span-1.5 flex flex-col">
+        <div className="flex flex-col">
           <span className="text-xs text-gray-900">{new Date(order.created_at).toLocaleDateString()}</span>
           <span className="text-[10px] text-gray-500">
             {new Date(order.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
@@ -360,20 +414,20 @@ export default function AdminTelegramCommentTasks() {
         </div>
 
         {/* User */}
-        <div className="col-span-1.5 flex flex-col">
-          <p className="font-medium text-gray-900 text-xs truncate max-w-[150px]" title={order.user_name || 'Unknown'}>
+        <div className="flex flex-col min-w-0">
+          <p className="font-medium text-gray-900 text-xs truncate" title={order.user_name || 'Unknown'}>
             {order.user_name || 'Customer'}
           </p>
-          <p className="text-[11px] text-gray-500 truncate max-w-[150px]" title={order.user_email || order.user_id}>
+          <p className="text-[11px] text-gray-500 truncate" title={order.user_email || order.user_id}>
             {order.user_email || order.user_id?.slice(0, 8)}
           </p>
           {order.user_phone && (
-            <p className="text-[10px] text-gray-400">📱 {order.user_phone}</p>
+            <p className="text-[10px] text-gray-400 truncate">📱 {order.user_phone}</p>
           )}
         </div>
 
         {/* Service */}
-        <div className="col-span-1.5 flex flex-col gap-1">
+        <div className="flex flex-col gap-1 min-w-0">
           <p className="text-xs font-medium text-gray-900 line-clamp-2" title={order.service_name}>
             {order.service_name}
           </p>
@@ -385,7 +439,7 @@ export default function AdminTelegramCommentTasks() {
         </div>
 
         {/* Link */}
-        <div className="col-span-1.5">
+        <div className="min-w-0">
           <div className="p-2 bg-gray-50 rounded-lg border border-gray-200/80 space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[9px] font-bold uppercase tracking-wider text-gray-500">Target</span>
@@ -432,26 +486,28 @@ export default function AdminTelegramCommentTasks() {
         </div>
 
         {/* Actions */}
-        <div className="col-span-1 flex flex-col gap-1.5">
+        <div className="flex flex-col gap-1.5">
           <Select
-            value={order.status || 'pending'}
+            value={normalizedStatus}
+            disabled={isUpdating}
             onValueChange={(val) => handleOrderStatusUpdate(order.id, val)}
           >
             <SelectTrigger className="h-8 text-xs">
-              <SelectValue />
+              <SelectValue placeholder="Select status" />
             </SelectTrigger>
             <SelectContent>
-              <SelectItem value="processing">Processing</SelectItem>
-              <SelectItem value="in progress">In Progress</SelectItem>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="completed">Completed</SelectItem>
-              <SelectItem value="canceled">Canceled</SelectItem>
+              {statusOptions.map((opt) => (
+                <SelectItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </SelectItem>
+              ))}
             </SelectContent>
           </Select>
-          {order.status !== 'completed' && (
+          {normalizedStatus !== 'completed' && (
             <Button
               size="sm"
               variant="outline"
+              disabled={isUpdating}
               className="h-7 text-[11px] font-medium text-emerald-600 hover:text-emerald-700 hover:bg-emerald-50 border-emerald-300"
               onClick={() => handleMarkCompleted(order.id)}
             >
@@ -462,24 +518,22 @@ export default function AdminTelegramCommentTasks() {
         </div>
       </div>
     );
-  }, [handleOrderStatusUpdate, handleMarkCompleted, handleCopyLink, copiedLink, tasksByOrder]);
+  }, [handleOrderStatusUpdate, handleMarkCompleted, handleCopyLink, copiedLink, tasksByOrder, updatingOrderId]);
 
   // ── Mobile Card for Orders ────────────────────────────────────────────────
   const renderMobileCard = useCallback((order) => {
     const orderTasks = tasksByOrder[order.id] || [];
     const commentsDone = order.comments_done ?? orderTasks.reduce((acc, t) => acc + (t.comments_done || 0), 0);
     const progressPct = Math.min(100, Math.round((commentsDone / (order.quantity || 1)) * 100));
+    const normalizedStatus = normalizeOrderStatus(order.status);
+    const statusOptions = getStatusOptionsForOrder(order.status);
+    const isUpdating = updatingOrderId === order.id;
 
     return (
       <div className="bg-white p-4 rounded-xl border border-gray-200 shadow-sm space-y-3">
         {/* Top Header */}
         <div className="flex items-center justify-between">
-          <span className={`px-3 py-1 rounded-full text-xs font-medium ${
-            order.status === 'completed' ? 'bg-green-100 text-green-700' :
-            order.status === 'processing' || order.status === 'in progress' ? 'bg-blue-100 text-blue-700' :
-            order.status === 'canceled' || order.status === 'cancelled' ? 'bg-red-100 text-red-700' :
-            'bg-yellow-100 text-yellow-700'
-          }`}>
+          <span className={`px-3 py-1 rounded-full text-xs font-medium ${getStatusBadgeClass(order.status)}`}>
             {order.status || 'pending'}
           </span>
           <span className="font-mono text-xs font-bold text-gray-900">
@@ -567,30 +621,41 @@ export default function AdminTelegramCommentTasks() {
         {order.comments && (
           <div className="p-2 bg-indigo-50/60 rounded-lg border border-indigo-100 text-xs text-indigo-950">
             <p className="font-semibold text-[11px] text-indigo-700 mb-0.5">Custom Comments / Instructions:</p>
-            <p className="whitespace-pre-line font-mono text-[11px]">{order.comments}</p>
+            <p className="whitespace-pre-line font-mono text-[11px] break-words">{order.comments}</p>
           </div>
         )}
 
         {/* Actions */}
-        <div className="pt-2 border-t border-gray-200 space-y-2">
-          <Select
-            value={order.status || 'pending'}
-            onValueChange={(val) => handleOrderStatusUpdate(order.id, val)}
-          >
-            <SelectTrigger className="w-full min-h-[44px]">
-              <SelectValue />
-            </SelectTrigger>
-            <SelectContent>
-              <SelectItem value="processing">Processing</SelectItem>
-              <SelectItem value="in progress">In Progress</SelectItem>
-              <SelectItem value="pending">Pending</SelectItem>
-              <SelectItem value="completed">Completed</SelectItem>
-              <SelectItem value="canceled">Canceled</SelectItem>
-            </SelectContent>
-          </Select>
-          {order.status !== 'completed' && (
+        <div className="pt-3 border-t border-gray-200 space-y-2.5">
+          <div className="space-y-1">
+            <label
+              htmlFor={`mobile-order-status-${order.id}`}
+              className="block text-[11px] font-semibold uppercase tracking-wider text-gray-500"
+            >
+              {isUpdating ? 'Updating Status...' : 'Change Status'}
+            </label>
+            <div className="relative">
+              <select
+                id={`mobile-order-status-${order.id}`}
+                aria-label="Change order status"
+                value={normalizedStatus}
+                disabled={isUpdating}
+                onChange={(e) => handleOrderStatusUpdate(order.id, e.target.value)}
+                className="w-full min-h-[44px] appearance-none rounded-md border border-gray-300 bg-white px-3 pr-9 py-2 text-sm font-medium text-gray-900 shadow-sm focus:border-indigo-500 focus:outline-none focus:ring-2 focus:ring-indigo-500/20 disabled:opacity-60 disabled:cursor-not-allowed"
+              >
+                {statusOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
+              </select>
+              <ChevronDown className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 h-4 w-4 text-gray-500" />
+            </div>
+          </div>
+          {normalizedStatus !== 'completed' && (
             <Button
               onClick={() => handleMarkCompleted(order.id)}
+              disabled={isUpdating}
               variant="outline"
               size="sm"
               className="w-full min-h-[44px] text-emerald-600 hover:text-emerald-700 border-emerald-300 hover:bg-emerald-50 font-medium"
@@ -602,7 +667,7 @@ export default function AdminTelegramCommentTasks() {
         </div>
       </div>
     );
-  }, [handleOrderStatusUpdate, handleMarkCompleted, handleCopyLink, copiedLink, tasksByOrder]);
+  }, [handleOrderStatusUpdate, handleMarkCompleted, handleCopyLink, copiedLink, tasksByOrder, updatingOrderId]);
 
   // ── Desktop Table for Workers ─────────────────────────────────────────────
   const renderWorkersTableHeader = useCallback(() => (
@@ -861,11 +926,11 @@ export default function AdminTelegramCommentTasks() {
               </SelectTrigger>
               <SelectContent>
                 <SelectItem value="all">All Status</SelectItem>
-                <SelectItem value="processing">Processing</SelectItem>
-                <SelectItem value="in progress">In Progress</SelectItem>
-                <SelectItem value="pending">Pending</SelectItem>
-                <SelectItem value="completed">Completed</SelectItem>
-                <SelectItem value="canceled">Canceled</SelectItem>
+                {ORDER_STATUS_OPTIONS.map((opt) => (
+                  <SelectItem key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </SelectItem>
+                ))}
               </SelectContent>
             </Select>
           </div>
@@ -887,12 +952,12 @@ export default function AdminTelegramCommentTasks() {
               renderCard={renderMobileCard}
               useVirtualScroll={false}
               emptyMessage="No orders found"
-              minTableWidth="1400px"
+              minTableWidth="1260px"
               itemHeight={90}
             />
 
             {/* Pagination Controls */}
-            <div className="flex items-center justify-between mt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
               <div className="text-sm text-gray-600">
                 Showing {(page - 1) * ITEMS_PER_PAGE + 1} to {Math.min(page * ITEMS_PER_PAGE, filteredOrders.length)} of {filteredOrders.length} orders
               </div>
@@ -962,7 +1027,7 @@ export default function AdminTelegramCommentTasks() {
             />
 
             {/* Pagination Controls for Workers */}
-            <div className="flex items-center justify-between mt-4">
+            <div className="flex flex-wrap items-center justify-between gap-2 mt-4">
               <div className="text-sm text-gray-600">
                 Showing {(page - 1) * ITEMS_PER_PAGE + 1} to {Math.min(page * ITEMS_PER_PAGE, filteredWorkers.length)} of {filteredWorkers.length} workers
               </div>
