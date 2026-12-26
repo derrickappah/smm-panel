@@ -218,7 +218,13 @@ const AdminLifetimeRewards = () => {
       queryClient.invalidateQueries({ queryKey: ['admin-lifetime-reward-tiers'] });
       queryClient.invalidateQueries({ queryKey: ['lifetime-rewards-progress'] });
     },
-    onError: (err) => toast.error(err.message || 'Failed to delete tier'),
+    onError: (err) => {
+      if (err?.code === '23503') {
+        toast.error('Cannot delete a tier that users have already claimed. Toggle it off instead.');
+      } else {
+        toast.error(err.message || 'Failed to delete tier');
+      }
+    },
   });
 
   const totalClaims = claims.length;
