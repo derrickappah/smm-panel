@@ -216,23 +216,22 @@ export default async function handler(req, res) {
       : DEFAULT_COLUMNS
     ).filter((c) => Object.prototype.hasOwnProperty.call(COLUMN_LABELS, c));
 
-    const safePageSize = Math.min(Math.max(Number(pageSize) || 5000, 100), 10000);
+    const safePageSize = Math.min(Math.max(Number(pageSize) || 5000, 100), 5000);
 
-    const { data: rows, error } = await supabase.rpc('admin_active_users_export_page', {
+    const { data: batch, error } = await supabase.rpc('admin_active_users_export_batch', {
       ...rpcBaseParams,
       p_cursor_id: cursorId || null,
       p_limit: safePageSize,
     });
 
     if (error) {
-      console.error('admin_active_users_export_page error:', error);
+      console.error('admin_active_users_export_batch error:', error);
       return res.status(500).json({ error: error.message || 'Failed to fetch active users page' });
     }
 
-    const safeRows = Array.isArray(rows) ? rows : [];
-    const lastRow = safeRows.length > 0 ? safeRows[safeRows.length - 1] : null;
-    const nextCursorId = lastRow ? lastRow.user_id : null;
-    const hasMore = safeRows.length === safePageSize;
+    const safeRows = Array.isArray(batch?.rows) ? batch.rows : [];
+    const nextCursorId = batch?.next_cursor_id || null;
+    const hasMore = Boolean(batch?.has_more);
 
     if (exportFormat === 'json') {
       return res.status(200).json({
