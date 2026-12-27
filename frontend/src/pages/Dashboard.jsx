@@ -3503,12 +3503,6 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
         />
       )}
 
-      {/* Claim Reward Modal */}
-      <ClaimRewardModal
-        isOpen={showRewardModal}
-        onClose={() => setShowRewardModal(false)}
-      />
-
     </div>
   );
 };

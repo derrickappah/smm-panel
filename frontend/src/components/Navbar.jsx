@@ -21,7 +21,6 @@ const Navbar = ({ user, onLogout }) => {
     { path: '/orders', label: 'Orders', icon: History },
     { path: '/transactions', label: 'Transactions', icon: Receipt },
     { path: '/api-docs', label: 'API', icon: Code },
-    { path: '/reward', label: 'Claim Reward', icon: Gift },
     { path: '/support', label: 'Support', icon: HelpCircle },
     { path: '/support?topic=drop', label: 'Drop Issues Support', icon: Headphones },
     { path: '/faq', label: 'FAQ and Update', icon: MessageCircleQuestion },

@@ -496,13 +496,7 @@ function App() {
                   />
                   <Route
                     path="/reward"
-                    element={
-                      user ? (
-                        <RewardPage user={user} onLogout={logout} />
-                      ) : (
-                        <Navigate to="/auth" replace />
-                      )
-                    }
+                    element={<Navigate to="/dashboard" replace />}
                   />
                   <Route
                     path="/referrals"
