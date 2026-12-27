@@ -219,7 +219,7 @@ const LifetimeRewardModal = ({ isOpen, onClose, progress }) => {
                 Deposit {formatGhs(currentTier.target_amount)}
               </span>
               <span className="text-2xl font-extrabold text-purple-600 mt-1">
-                + {formatGhs(currentTier.reward_amount)}
+                Get {formatGhs(currentTier.reward_amount)} FREE
               </span>
             </div>
           </div>
