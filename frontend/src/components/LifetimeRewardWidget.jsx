@@ -6,6 +6,32 @@ import LifetimeRewardModal from './LifetimeRewardModal';
 
 const HIDDEN_PATHS = ['/support', '/auth', '/login', '/register', '/reset-password'];
 
+const trackGiftIconClick = (user, unclaimedCount) => {
+  try {
+    if (typeof window === 'undefined') return;
+    fetch('/api/auth/log-event', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      keepalive: true,
+      body: JSON.stringify({
+        action_type: 'lifetime_reward_icon_click',
+        description: 'Clicked floating lifetime reward gift icon',
+        severity: 'info',
+        user_id: user?.id || null,
+        metadata: {
+          icon: 'lifetime_reward_gift',
+          user_id: user?.id || null,
+          email: user?.email || null,
+          unclaimed_count: unclaimedCount,
+          path: window.location.pathname,
+        },
+      }),
+    }).catch(() => {});
+  } catch {
+    // Non-blocking telemetry
+  }
+};
+
 const LifetimeRewardWidget = ({ user, isDragging = false, hasDragged = false }) => {
   const location = useLocation();
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -31,6 +57,7 @@ const LifetimeRewardWidget = ({ user, isDragging = false, hasDragged = false }) 
         type="button"
         onClick={() => {
           if (!hasDragged) {
+            trackGiftIconClick(user, unclaimedCount);
             setIsModalOpen(true);
           }
         }}
