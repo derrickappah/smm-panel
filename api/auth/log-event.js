@@ -57,7 +57,8 @@ export default async function handler(req, res) {
       'password_reset_requested',
       'otp_failed',
       'suspicious_activity_client',
-      'support_icon_click'
+      'support_icon_click',
+      'lifetime_reward_icon_click'
     ];
 
     if (!allowedActions.includes(action_type)) {

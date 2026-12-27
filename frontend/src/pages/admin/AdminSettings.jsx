@@ -213,59 +213,20 @@ const AdminSettings = memo(({ section = 'all' }) => {
   const fetchIconClickStats = useCallback(async () => {
     setLoadingIconClickStats(true);
     try {
-      const { data, error } = await supabase
-        .from('activity_logs')
-        .select('action_type, metadata, created_at')
-        .in('action_type', ['support_icon_click', 'lifetime_reward_icon_click'])
-        .order('created_at', { ascending: false })
-        .limit(5000);
-
+      const { data, error } = await supabase.rpc('get_floating_icon_click_stats');
       if (error) throw error;
 
-      const now = new Date();
-      const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
-      const sevenDaysAgo = now.getTime() - 7 * 24 * 60 * 60 * 1000;
-
-      let whatsappTotal = 0;
-      let whatsappToday = 0;
-      let whatsapp7d = 0;
-      let telegramTotal = 0;
-      let telegramToday = 0;
-      let telegram7d = 0;
-      let giftTotal = 0;
-      let giftToday = 0;
-      let gift7d = 0;
-
-      (data || []).forEach((row) => {
-        const icon = (row.entity_id || row.metadata?.icon || '').toLowerCase();
-        const ts = row.created_at ? new Date(row.created_at).getTime() : 0;
-
-        if (row.action_type === 'lifetime_reward_icon_click' || icon === 'lifetime_reward_gift') {
-          giftTotal += 1;
-          if (ts >= startOfToday) giftToday += 1;
-          if (ts >= sevenDaysAgo) gift7d += 1;
-        } else if (icon === 'whatsapp') {
-          whatsappTotal += 1;
-          if (ts >= startOfToday) whatsappToday += 1;
-          if (ts >= sevenDaysAgo) whatsapp7d += 1;
-        } else if (icon === 'telegram') {
-          telegramTotal += 1;
-          if (ts >= startOfToday) telegramToday += 1;
-          if (ts >= sevenDaysAgo) telegram7d += 1;
-        }
-      });
-
       setIconClickStats({
-        total: whatsappTotal + telegramTotal + giftTotal,
-        whatsappTotal,
-        whatsappToday,
-        whatsapp7d,
-        telegramTotal,
-        telegramToday,
-        telegram7d,
-        giftTotal,
-        giftToday,
-        gift7d,
+        total: Number(data?.total) || 0,
+        whatsappTotal: Number(data?.whatsappTotal) || 0,
+        whatsappToday: Number(data?.whatsappToday) || 0,
+        whatsapp7d: Number(data?.whatsapp7d) || 0,
+        telegramTotal: Number(data?.telegramTotal) || 0,
+        telegramToday: Number(data?.telegramToday) || 0,
+        telegram7d: Number(data?.telegram7d) || 0,
+        giftTotal: Number(data?.giftTotal) || 0,
+        giftToday: Number(data?.giftToday) || 0,
+        gift7d: Number(data?.gift7d) || 0,
       });
     } catch (err) {
       console.warn('Failed to load floating icon click stats:', err);
