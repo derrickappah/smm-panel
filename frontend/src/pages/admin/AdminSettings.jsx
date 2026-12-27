@@ -204,6 +204,9 @@ const AdminSettings = memo(({ section = 'all' }) => {
     telegramTotal: 0,
     telegramToday: 0,
     telegram7d: 0,
+    giftTotal: 0,
+    giftToday: 0,
+    gift7d: 0,
   });
   const [loadingIconClickStats, setLoadingIconClickStats] = useState(false);
 
@@ -212,8 +215,8 @@ const AdminSettings = memo(({ section = 'all' }) => {
     try {
       const { data, error } = await supabase
         .from('activity_logs')
-        .select('metadata, created_at')
-        .eq('action_type', 'support_icon_click')
+        .select('action_type, metadata, created_at')
+        .in('action_type', ['support_icon_click', 'lifetime_reward_icon_click'])
         .order('created_at', { ascending: false })
         .limit(5000);
 
@@ -229,12 +232,19 @@ const AdminSettings = memo(({ section = 'all' }) => {
       let telegramTotal = 0;
       let telegramToday = 0;
       let telegram7d = 0;
+      let giftTotal = 0;
+      let giftToday = 0;
+      let gift7d = 0;
 
       (data || []).forEach((row) => {
         const icon = (row.entity_id || row.metadata?.icon || '').toLowerCase();
         const ts = row.created_at ? new Date(row.created_at).getTime() : 0;
 
-        if (icon === 'whatsapp') {
+        if (row.action_type === 'lifetime_reward_icon_click' || icon === 'lifetime_reward_gift') {
+          giftTotal += 1;
+          if (ts >= startOfToday) giftToday += 1;
+          if (ts >= sevenDaysAgo) gift7d += 1;
+        } else if (icon === 'whatsapp') {
           whatsappTotal += 1;
           if (ts >= startOfToday) whatsappToday += 1;
           if (ts >= sevenDaysAgo) whatsapp7d += 1;
@@ -246,13 +256,16 @@ const AdminSettings = memo(({ section = 'all' }) => {
       });
 
       setIconClickStats({
-        total: whatsappTotal + telegramTotal,
+        total: whatsappTotal + telegramTotal + giftTotal,
         whatsappTotal,
         whatsappToday,
         whatsapp7d,
         telegramTotal,
         telegramToday,
         telegram7d,
+        giftTotal,
+        giftToday,
+        gift7d,
       });
     } catch (err) {
       console.warn('Failed to load floating icon click stats:', err);
@@ -1915,7 +1928,7 @@ const AdminSettings = memo(({ section = 'all' }) => {
               </div>
               <div>
                 <CardTitle>Floating Support Icon Clicks</CardTitle>
-                <CardDescription>Click stats for the floating WhatsApp and Telegram support icons.</CardDescription>
+                <CardDescription>Click stats for the floating WhatsApp, Telegram, and Lifetime Reward Gift icons.</CardDescription>
               </div>
             </div>
             <Button
@@ -1932,12 +1945,12 @@ const AdminSettings = memo(({ section = 'all' }) => {
           </div>
         </CardHeader>
         <CardContent className="pt-6 space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-xl border bg-gray-50/70 p-4">
               <p className="text-xs font-medium text-muted-foreground uppercase tracking-wider">Total Icon Clicks</p>
               <p className="text-3xl font-bold text-gray-900 mt-1">{iconClickStats.total.toLocaleString()}</p>
               <p className="text-xs text-muted-foreground mt-1">
-                Today: {(iconClickStats.whatsappToday + iconClickStats.telegramToday).toLocaleString()} · Last 7d: {(iconClickStats.whatsapp7d + iconClickStats.telegram7d).toLocaleString()}
+                Today: {(iconClickStats.whatsappToday + iconClickStats.telegramToday + (iconClickStats.giftToday || 0)).toLocaleString()} · Last 7d: {(iconClickStats.whatsapp7d + iconClickStats.telegram7d + (iconClickStats.gift7d || 0)).toLocaleString()}
               </p>
             </div>
 
@@ -1966,15 +1979,29 @@ const AdminSettings = memo(({ section = 'all' }) => {
                 Today: {iconClickStats.telegramToday.toLocaleString()} · Last 7d: {iconClickStats.telegram7d.toLocaleString()}
               </p>
             </div>
+
+            <div className="rounded-xl border border-purple-200 bg-purple-50/50 p-4">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-semibold text-purple-700 uppercase tracking-wider">Reward Gift Icon</p>
+                <Badge variant="secondary" className="bg-purple-100 text-purple-800">
+                  {iconClickStats.total > 0 ? Math.round(((iconClickStats.giftTotal || 0) / iconClickStats.total) * 100) : 0}%
+                </Badge>
+              </div>
+              <p className="text-3xl font-bold text-purple-700 mt-1">{(iconClickStats.giftTotal || 0).toLocaleString()}</p>
+              <p className="text-xs text-purple-700/80 mt-1">
+                Today: {(iconClickStats.giftToday || 0).toLocaleString()} · Last 7d: {(iconClickStats.gift7d || 0).toLocaleString()}
+              </p>
+            </div>
           </div>
 
           {iconClickStats.total > 0 && (
             <div className="space-y-1.5">
-              <div className="flex justify-between text-xs text-muted-foreground">
+              <div className="flex flex-wrap justify-between gap-2 text-xs text-muted-foreground">
                 <span>WhatsApp ({Math.round((iconClickStats.whatsappTotal / iconClickStats.total) * 100)}%)</span>
                 <span>Telegram ({Math.round((iconClickStats.telegramTotal / iconClickStats.total) * 100)}%)</span>
+                <span>Reward Gift ({Math.round(((iconClickStats.giftTotal || 0) / iconClickStats.total) * 100)}%)</span>
               </div>
-              <div className="w-full h-2.5 rounded-full bg-sky-200 overflow-hidden flex">
+              <div className="w-full h-2.5 rounded-full bg-gray-200 overflow-hidden flex">
                 <div
                   className="bg-green-500 h-full transition-all duration-300"
                   style={{ width: `${(iconClickStats.whatsappTotal / iconClickStats.total) * 100}%` }}
@@ -1982,6 +2009,10 @@ const AdminSettings = memo(({ section = 'all' }) => {
                 <div
                   className="bg-[#229ED9] h-full transition-all duration-300"
                   style={{ width: `${(iconClickStats.telegramTotal / iconClickStats.total) * 100}%` }}
+                />
+                <div
+                  className="bg-purple-600 h-full transition-all duration-300"
+                  style={{ width: `${((iconClickStats.giftTotal || 0) / iconClickStats.total) * 100}%` }}
                 />
               </div>
             </div>
