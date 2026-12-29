@@ -98,7 +98,7 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
         ? await query.eq('id', candidate).maybeSingle()
         : await query
             .or(
-              `smmgen_order_id.eq.${candidate},smmcost_order_id.eq.${candidate},jbsmmpanel_order_id.eq.${candidate},worldofsmm_order_id.eq.${candidate},g1618_order_id.eq.${candidate},tiksta_order_id.eq.${candidate},smmraja_order_id.eq.${candidate},smmtake_order_id.eq.${candidate},quickmedia_order_id.eq.${candidate},dynamic_order_id.eq.${candidate},api_order_id.eq.${candidate}`
+              `smmgen_order_id.eq.${candidate},smmcost_order_id.eq.${candidate},jbsmmpanel_order_id.eq.${candidate},worldofsmm_order_id.eq.${candidate},g1618_order_id.eq.${candidate},oldsmm_order_id.eq.${candidate},apiowner_order_id.eq.${candidate},tiksta_order_id.eq.${candidate},smmraja_order_id.eq.${candidate},smmtake_order_id.eq.${candidate},quickmedia_order_id.eq.${candidate},dynamic_order_id.eq.${candidate},api_order_id.eq.${candidate}`
             )
             .limit(1)
             .maybeSingle();
