@@ -12,6 +12,14 @@ import {
   parseServiceProfile,
   evaluateDropComplaint,
 } from '../utils/serviceKnowledge.js';
+import {
+  isPrePurchaseServiceQuestion,
+  isBalanceQuestion,
+  detectWhatsAppStepRedirect,
+  detectRepetitiveWaitingFollowUp,
+  isIncompleteDeliveryReport,
+  isNewIssueAfterClosure,
+} from '../utils/supportContextHelpers.js';
 
 describe('1. Provider Routing (Never Guesses)', () => {
   it('routes SMMGen order strictly to smmgen', () => {
@@ -194,5 +202,38 @@ describe('4. ERROR 15 — Complete Service Knowledge & Nuanced Conditions', () =
     assert.equal(res.action, 'decline_recommend_permanent');
     assert.equal(res.profile.link_type_required, 'profile');
     assert.match(res.reply, /no-refill service/i);
+  });
+});
+
+describe('5. Section 12 — WhatsApp Steps, Repetition Control, Incomplete Delivery & Re-Opening', () => {
+  it('redirects deposit/buy/missing-deposit questions to the right homepage WhatsApp step', () => {
+    assert.equal(detectWhatsAppStepRedirect('how do i deposit money?')?.step, 1);
+    assert.equal(detectWhatsAppStepRedirect('how to buy followers')?.step, 2);
+    const step4 = detectWhatsAppStepRedirect('i paid via momo but my deposit has not reflected');
+    assert.equal(step4?.step, 4);
+    assert.equal(step4?.queueDeposit, true);
+  });
+
+  it('handles repetitive waiting replies ("hmm", "okay", "really?") with one calm line', () => {
+    const history = [
+      { sender_role: 'user', content: 'my order is slow' },
+      { sender_role: 'admin', content: 'Your order is still processing, kindly allow 1 to 6 hours.' },
+    ];
+    assert.match(detectRepetitiveWaitingFollowUp(history, 'hmm') || '', /Please allow the stated time/i);
+    assert.match(detectRepetitiveWaitingFollowUp(history, 'okay') || '', /Please allow the stated time/i);
+    assert.equal(detectRepetitiveWaitingFollowUp(history, '12328624'), null);
+  });
+
+  it('detects incomplete delivery on completed orders, pre-purchase questions, and balance queries', () => {
+    assert.equal(isIncompleteDeliveryReport('it says completed but i only got 50 out of 200'), true);
+    assert.equal(isPrePurchaseServiceQuestion('does tiktok permanent likes work?'), true);
+    assert.equal(isBalanceQuestion('what is my wallet balance?'), true);
+  });
+
+  it('re-opens resolved chat on genuinely new issue, ignores closing "thanks"', () => {
+    assert.equal(isNewIssueAfterClosure('thanks'), false);
+    assert.equal(isNewIssueAfterClosure('ok thank you'), false);
+    assert.equal(isNewIssueAfterClosure('12328624'), true);
+    assert.equal(isNewIssueAfterClosure('I have another order that dropped'), true);
   });
 });

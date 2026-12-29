@@ -29,6 +29,16 @@ import {
   evaluateDropEligibility,
 } from '../utils/orderProviderRouter.js';
 import { parseServiceProfile } from '../utils/serviceKnowledge.js';
+import {
+  isPrePurchaseServiceQuestion,
+  isBalanceQuestion,
+  searchRelevantServices,
+  fetchUserBalance,
+  detectWhatsAppStepRedirect,
+  detectRepetitiveWaitingFollowUp,
+  isIncompleteDeliveryReport,
+  isNewIssueAfterClosure,
+} from '../utils/supportContextHelpers.js';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
@@ -86,7 +96,91 @@ async function resolveAiSenderId(supabase) {
 }
 
 const ORDER_SELECT_FIELDS =
-  'id, user_id, service_id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at, dynamic_provider, dynamic_order_id, oldsmm_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmgen_order_id, api_order_id';
+  'id, user_id, service_id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at, last_status_check, dynamic_provider, dynamic_order_id, oldsmm_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmgen_order_id, api_order_id';
+
+/**
+ * Live provider status check with strict 3-second timeout.
+ * Only runs when the order is active (pending/processing/in progress) and last_status_check > 5 min old.
+ */
+async function checkLiveProviderStatusIfStale(supabase, order) {
+  const st = String(order.status || '').toLowerCase();
+  if (!['pending', 'processing', 'in progress', 'in_progress'].includes(st)) return order;
+
+  const lastCheckMs = order.last_status_check ? new Date(order.last_status_check).getTime() : 0;
+  if (Date.now() - lastCheckMs < 5 * 60 * 1000) return order;
+
+  const { provider_slug, provider_order_id } = resolveOrderProvider(order);
+  if (!provider_slug || !provider_order_id) return order;
+
+  try {
+    const { checkProviderOrderStatus } = await import('../utils/providers.js');
+    if (typeof checkProviderOrderStatus !== 'function') return order;
+
+    const liveRes = await Promise.race([
+      checkProviderOrderStatus(provider_slug, provider_order_id),
+      new Promise((_, reject) => setTimeout(() => reject(new Error('Provider status timeout')), 3000)),
+    ]);
+
+    const liveStatus = String(liveRes?.status || '').toLowerCase();
+    if (!liveStatus) return order;
+
+    const now = new Date().toISOString();
+    if (liveStatus === 'completed') {
+      await supabase
+        .from('orders')
+        .update({ status: 'completed', completed_at: now, last_status_check: now, updated_at: now })
+        .eq('id', order.id);
+      return { ...order, status: 'completed', completed_at: now, last_status_check: now };
+    }
+    if (['canceled', 'cancelled', 'refunded'].includes(liveStatus)) {
+      await supabase
+        .from('orders')
+        .update({ status: 'canceled', last_status_check: now, updated_at: now })
+        .eq('id', order.id);
+      return { ...order, status: 'canceled', last_status_check: now };
+    }
+    if (liveStatus === 'partial') {
+      return { ...order, status: 'partial', remains: liveRes.remains ?? order.remains };
+    }
+  } catch {
+    // Provider slow or unavailable -> safely fall back to DB status
+  }
+  return order;
+}
+
+/**
+ * Load an image attachment from Supabase support-attachments bucket as base64 for Claude Vision.
+ * Capped at 4MB to keep latency and memory low.
+ */
+async function loadImageAttachmentForVision(supabase, attachmentUrl) {
+  if (!attachmentUrl || typeof attachmentUrl !== 'string') return null;
+  try {
+    const match = attachmentUrl.match(/support-attachments\/(.+?)(?:\?|$)/);
+    let fetchUrl = attachmentUrl;
+    if (match?.[1]) {
+      const { data } = await supabase.storage
+        .from('support-attachments')
+        .createSignedUrl(decodeURIComponent(match[1]), 60);
+      if (data?.signedUrl) fetchUrl = data.signedUrl;
+    }
+    const resp = await fetch(fetchUrl);
+    if (!resp.ok) return null;
+    const contentType = resp.headers.get('content-type') || 'image/jpeg';
+    if (!contentType.startsWith('image/')) return null;
+    const buf = Buffer.from(await resp.arrayBuffer());
+    if (buf.length > 4 * 1024 * 1024) return null;
+    return {
+      type: 'image',
+      source: {
+        type: 'base64',
+        media_type: contentType.split(';')[0],
+        data: buf.toString('base64'),
+      },
+    };
+  } catch {
+    return null;
+  }
+}
 
 async function fetchUserContext(supabase, userId, latestUserText = '') {
   const context = {
@@ -117,7 +211,8 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
             .maybeSingle();
 
       if (matchedOrder && !context.mentionedOrders.some((o) => o.id === matchedOrder.id)) {
-        context.mentionedOrders.push({ ...matchedOrder, order_id_queried: candidate });
+        const refreshed = await checkLiveProviderStatusIfStale(supabase, matchedOrder);
+        context.mentionedOrders.push({ ...refreshed, order_id_queried: candidate });
       }
     }
     if (context.mentionedOrders.length > 0) {
@@ -229,6 +324,14 @@ async function processComplaintQueue(supabase, { userId, conversationId, userTex
         results.refillQueuedIds = results.refillQueuedIds || [];
         results.refillQueuedIds.push(displayId);
       }
+    }
+
+    // Completed order where user reports incomplete quantity -> queue for investigation
+    if (
+      String(order.status || '').toLowerCase() === 'completed' &&
+      (isIncompleteDeliveryReport(userText) || Number(order.remains) > 0)
+    ) {
+      complaintType = 'needs_review';
     }
 
     // If provider couldn't be resolved from the order record, always route to needs_review
@@ -460,10 +563,10 @@ export default async function handler(req, res) {
       });
     }
 
-    // Fetch recent messages in this live chat
+    // Fetch recent messages in this live chat (include attachments for Vision)
     const { data: recentMessages, error: msgErr } = await supabase
       .from('messages')
-      .select('id, sender_role, content, is_ai_generated, is_drop_issue, created_at')
+      .select('id, sender_role, content, attachment_url, attachment_type, is_ai_generated, is_drop_issue, created_at')
       .eq('conversation_id', conversationId)
       .order('created_at', { ascending: false })
       .limit(6);
@@ -479,6 +582,19 @@ export default async function handler(req, res) {
     // Prevent double-replying if the latest message is already from admin/AI
     if (lastMessage.sender_role !== 'user') {
       return res.status(200).json({ skipped: true, reason: 'Latest message is not from user' });
+    }
+
+    // If conversation was resolved and user sends a genuinely new issue, re-open it;
+    // if it's just "thanks" / "ok", skip unnecessary AI reply.
+    const latestText = (lastMessage.content || '').trim();
+    if (conversation.status === 'resolved') {
+      if (!isNewIssueAfterClosure(latestText) && lastMessage.attachment_type !== 'image') {
+        return res.status(200).json({ skipped: true, reason: 'Conversation already resolved' });
+      }
+      await supabase
+        .from('conversations')
+        .update({ status: 'open', updated_at: new Date().toISOString() })
+        .eq('id', conversationId);
     }
 
     // Prevent parallel duplicate replies for the same conversation
@@ -508,18 +624,47 @@ export default async function handler(req, res) {
         }
       }
 
+      // Attach image block to the last user message if the user uploaded a screenshot/receipt
+      if (lastMessage.attachment_type === 'image' && lastMessage.attachment_url) {
+        const visionBlock = await loadImageAttachmentForVision(supabase, lastMessage.attachment_url);
+        if (visionBlock) {
+          const lastTurn = messagesForClaude[messagesForClaude.length - 1];
+          const textPart = lastTurn?.role === 'user' ? lastTurn.content : 'Customer sent a screenshot/receipt.';
+          const contentBlocks = [
+            visionBlock,
+            { type: 'text', text: `${textPart}\n[Read any visible Order ID, transaction reference, or quantity from the image.]` },
+          ];
+          if (lastTurn && lastTurn.role === 'user') {
+            lastTurn.content = contentBlocks;
+          } else {
+            messagesForClaude.push({ role: 'user', content: contentBlocks });
+          }
+        }
+      }
+
       if (messagesForClaude.length === 0) {
         return res.status(200).json({ skipped: true, reason: 'No text content to reply to' });
       }
 
+      // 1. Smart repetition control ("hmm", "okay", repeated waiting complaint) -> $0 fast reply
+      const repeatReply = detectRepetitiveWaitingFollowUp(orderedMessages.slice(0, -1), latestText);
+      // 2. Homepage WhatsApp 4-step redirection (Steps 1, 2, 4) -> $0 fast reply
+      const waRedirect = !repeatReply ? detectWhatsAppStepRedirect(latestText) : null;
+
       // Gather read-only account context & process deterministic complaint queue
-      const userContext = await fetchUserContext(supabase, conversation.user_id, lastMessage.content || '');
+      const userContext = await fetchUserContext(supabase, conversation.user_id, latestText);
       const queueResult = await processComplaintQueue(supabase, {
         userId: conversation.user_id,
         conversationId,
-        userText: lastMessage.content || '',
+        userText: latestText,
         userContext,
       });
+
+      // On-demand pre-purchase service search & wallet balance lookup (only when asked)
+      const [matchingServices, walletBalance] = await Promise.all([
+        isPrePurchaseServiceQuestion(latestText) ? searchRelevantServices(supabase, latestText) : Promise.resolve(null),
+        isBalanceQuestion(latestText) ? fetchUserBalance(supabase, conversation.user_id) : Promise.resolve(null),
+      ]);
 
       // Strip internal provider fields before passing context to Claude (never mention provider names to users)
       const sanitizeOrderForAi = (o) => ({
@@ -552,6 +697,8 @@ export default async function handler(req, res) {
           isDropIssue: Boolean(lastMessage.is_drop_issue),
           isCurrentlyEscalated: Boolean(conversation.escalated_to_human)
         },
+        ...(walletBalance !== null ? { walletBalanceGHS: walletBalance } : {}),
+        ...(matchingServices ? { matchingServices } : {}),
         mentionedOrders: userContext.mentionedOrders.map(sanitizeOrderForAi),
         recentOrders: userContext.recentOrders.map(sanitizeOrderForAi),
         recentTransactions: userContext.recentTransactions,
@@ -563,9 +710,13 @@ export default async function handler(req, res) {
         justQueued: queueResult.queuedIds,
       };
 
-      // Fast deterministic replies for queued orders or non-guaranteed drop instructions
+      // Fast deterministic replies for repetition, WhatsApp steps, queued orders, or drop instructions
       let aiResult;
-      if (queueResult.refillQueuedIds && queueResult.refillQueuedIds.length > 0) {
+      if (repeatReply) {
+        aiResult = { reply: repeatReply, escalate: false, resolve: false, escalation_reason: null };
+      } else if (waRedirect) {
+        aiResult = { reply: waRedirect.reply, escalate: false, resolve: false, escalation_reason: null };
+      } else if (queueResult.refillQueuedIds && queueResult.refillQueuedIds.length > 0) {
         const list = queueResult.refillQueuedIds.map((id) => `#${id}`).join(', ');
         aiResult = {
           reply: queueResult.refillQueuedIds.length === 1
