@@ -379,6 +379,17 @@ export default async function handler(req, res) {
         .update(convUpdate)
         .eq('id', conversationId);
 
+      // Tag the conversation as 'escalated' in conversation_tags
+      if (shouldEscalate) {
+        await supabase
+          .from('conversation_tags')
+          .upsert(
+            { conversation_id: conversationId, tag: 'escalated' },
+            { onConflict: 'conversation_id,tag', ignoreDuplicates: true }
+          )
+          .then(() => {}, () => {});
+      }
+
       // Optional Telegram notification to admin chat on escalation
       if (shouldEscalate && process.env.TELEGRAM_ADMIN_CHAT_ID) {
         const alertText = [
