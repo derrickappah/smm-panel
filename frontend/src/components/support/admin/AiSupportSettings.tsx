@@ -258,7 +258,7 @@ export const AiSupportSettings: React.FC = () => {
             {/* Model & Max Tokens */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div className="space-y-1.5">
-                <Label className="text-sm font-semibold">Anthropic Model</Label>
+                <Label className="text-sm font-semibold">AI Model</Label>
                 <Select
                   value={settings.model}
                   onValueChange={(val) => setSettings((prev) => ({ ...prev, model: val }))}
@@ -267,9 +267,11 @@ export const AiSupportSettings: React.FC = () => {
                     <SelectValue />
                   </SelectTrigger>
                   <SelectContent>
-                    <SelectItem value="claude-opus-5-5">Claude Opus 5.5</SelectItem>
+                    <SelectItem value="gemini-2.5-flash">Gemini 2.5 Flash (Recommended)</SelectItem>
+                    <SelectItem value="gemini-2.5-flash-lite">Gemini 2.5 Flash-Lite (Cheapest)</SelectItem>
+                    <SelectItem value="claude-haiku-4-5-20251001">Claude Haiku 4.5</SelectItem>
                     <SelectItem value="claude-sonnet-4-5-20250929">Claude Sonnet 4.5</SelectItem>
-                    <SelectItem value="claude-haiku-4-5-20251001">Claude Haiku 4.5 (Fastest)</SelectItem>
+                    <SelectItem value="claude-opus-5-5">Claude Opus 5.5</SelectItem>
                   </SelectContent>
                 </Select>
               </div>

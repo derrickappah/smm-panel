@@ -43,7 +43,8 @@ import {
 } from '../utils/supportContextHelpers.js';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
-const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
+const GEMINI_API_BASE = 'https://generativelanguage.googleapis.com/v1beta/models';
+const DEFAULT_MODEL = process.env.AI_SUPPORT_MODEL || process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
 const MAX_USER_MSG_CHARS = 1500;
 const inFlightConversations = new Set();
 
@@ -397,6 +398,108 @@ async function processComplaintQueue(supabase, { userId, conversationId, userTex
   }
 
   return results;
+}
+
+function parseAiJsonResponse(rawText) {
+  const cleaned = String(rawText || '').replace(/^```(?:json)?\s*/i, '').replace(/\s*```$/i, '').trim();
+  try {
+    const parsed = JSON.parse(cleaned);
+    return {
+      reply: typeof parsed.reply === 'string' && parsed.reply.trim()
+        ? parsed.reply.trim()
+        : 'Thanks for reaching out! A Live Support Agent will take over shortly.',
+      escalate: Boolean(parsed.escalate),
+      resolve: Boolean(parsed.resolve),
+      escalation_reason: parsed.escalation_reason || null
+    };
+  } catch {
+    const replyMatch = cleaned.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    const extractedReply = replyMatch
+      ? replyMatch[1].replace(/\\"/g, '"').replace(/\\n/g, '\n')
+      : null;
+
+    if (extractedReply) {
+      const escalateMatch = cleaned.match(/"escalate"\s*:\s*(true|false)/i);
+      return {
+        reply: extractedReply.trim(),
+        escalate: escalateMatch ? escalateMatch[1].toLowerCase() === 'true' : false,
+        resolve: false,
+        escalation_reason: null
+      };
+    }
+
+    return {
+      reply: 'Thanks for reaching out! A Live Support Agent will assist you shortly.',
+      escalate: true,
+      resolve: false,
+      escalation_reason: 'AI response could not be parsed as structured JSON'
+    };
+  }
+}
+
+async function callGemini(messagesForModel, contextSummary, settings) {
+  const apiKey = process.env.GEMINI_API_KEY;
+  if (!apiKey) {
+    throw new Error('GEMINI_API_KEY is not configured');
+  }
+
+  const model = settings?.model || 'gemini-2.5-flash';
+  const maxTokens = Number(settings?.max_tokens) || 300;
+  const extraInstructions = settings?.custom_instructions?.trim()
+    ? `\n\nADDITIONAL STORE POLICIES & INSTRUCTIONS:\n${settings.custom_instructions.trim()}`
+    : '';
+
+  const systemText = `${SYSTEM_PROMPT}${extraInstructions}\n\nUSER ACCOUNT & CHAT CONTEXT (READ-ONLY):\n${JSON.stringify(contextSummary)}`;
+
+  const contents = messagesForModel.map((m) => {
+    const role = m.role === 'assistant' ? 'model' : 'user';
+    if (Array.isArray(m.content)) {
+      const parts = m.content.map((block) => {
+        if (block.type === 'image' && block.source?.data) {
+          return {
+            inlineData: {
+              mimeType: block.source.media_type || 'image/jpeg',
+              data: block.source.data,
+            },
+          };
+        }
+        return { text: block.text || '' };
+      });
+      return { role, parts };
+    }
+    return { role, parts: [{ text: String(m.content || '') }] };
+  });
+
+  const url = `${GEMINI_API_BASE}/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
+  const response = await fetch(url, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      systemInstruction: { parts: [{ text: systemText }] },
+      contents,
+      generationConfig: {
+        maxOutputTokens: maxTokens,
+        responseMimeType: 'application/json',
+      },
+    }),
+  });
+
+  if (!response.ok) {
+    const errText = await response.text();
+    throw new Error(`Gemini API error (${response.status}): ${errText}`);
+  }
+
+  const data = await response.json();
+  const rawText = data?.candidates?.[0]?.content?.parts?.find((p) => typeof p.text === 'string')?.text || '';
+  return parseAiJsonResponse(rawText);
+}
+
+async function callAiModel(messagesForModel, contextSummary, settings) {
+  const model = String(settings?.model || DEFAULT_MODEL).toLowerCase();
+  if (model.startsWith('gemini-')) {
+    return callGemini(messagesForModel, contextSummary, settings);
+  }
+  return callAnthropic(messagesForModel, contextSummary, settings);
 }
 
 async function callAnthropic(messagesForClaude, contextSummary, settings) {
@@ -800,7 +903,7 @@ export default async function handler(req, res) {
           escalation_reason: null,
         };
       } else {
-        aiResult = await callAnthropic(messagesForClaude, contextSummary, aiSettings);
+        aiResult = await callAiModel(messagesForClaude, contextSummary, aiSettings);
       }
       const shouldEscalate = Boolean(aiResult.escalate) && (aiSettings?.auto_escalate !== false);
 
