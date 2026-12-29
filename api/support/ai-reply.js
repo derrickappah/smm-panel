@@ -39,6 +39,7 @@ import {
   detectRepetitiveWaitingFollowUp,
   isIncompleteDeliveryReport,
   isNewIssueAfterClosure,
+  isNoReplyAcknowledgment,
 } from '../utils/supportContextHelpers.js';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
@@ -612,9 +613,16 @@ export default async function handler(req, res) {
       return res.status(200).json({ skipped: true, reason: 'Latest message is not from user' });
     }
 
+    // Stay silent on pure acknowledgments ("ok", "sure", "thanks", "i'm waiting", "alright", etc.)
+    // when AI has already replied in this conversation — prevents endless loops & saves tokens
+    const latestText = (lastMessage.content || '').trim();
+    const hasPriorAdminReply = orderedMessages.slice(0, -1).some((m) => m.sender_role === 'admin');
+    if (hasPriorAdminReply && lastMessage.attachment_type !== 'image' && isNoReplyAcknowledgment(latestText)) {
+      return res.status(200).json({ skipped: true, reason: 'Acknowledgment requires no reply' });
+    }
+
     // If conversation was resolved and user sends a genuinely new issue, re-open it;
     // if it's just "thanks" / "ok", skip unnecessary AI reply.
-    const latestText = (lastMessage.content || '').trim();
     if (conversation.status === 'resolved') {
       if (!isNewIssueAfterClosure(latestText) && lastMessage.attachment_type !== 'image') {
         return res.status(200).json({ skipped: true, reason: 'Conversation already resolved' });
