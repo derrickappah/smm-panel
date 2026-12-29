@@ -91,6 +91,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
   const CONVERSATIONS_PAGE_SIZE = 100;
   const [unreadCount, setUnreadCount] = useState(0);
   const [isAdminOnline, setIsAdminOnline] = useState(false);
+  const [isAiTyping, setIsAiTyping] = useState(false);
 
   // Refs for real-time subscriptions
   const conversationsChannelRef = useRef<any>(null);
@@ -815,7 +816,10 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       // Trigger AI auto-reply in the background for non-admin live chat messages
       if (!isAdmin && !targetConv.ai_paused) {
-        triggerAiSupportReply(targetConv.id);
+        setIsAiTyping(true);
+        triggerAiSupportReply(targetConv.id).finally(() => {
+          setIsAiTyping(false);
+        });
       }
     } catch (error: any) {
       console.error('Error sending message:', error);
@@ -2053,6 +2057,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     isLoadingMoreMessages,
     hasMoreMessages,
     isAdminOnline,
+    isAiTyping,
     unreadCount,
     isAdmin,
     // Ticket methods

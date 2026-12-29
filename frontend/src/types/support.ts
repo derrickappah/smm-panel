@@ -189,6 +189,7 @@ export interface SupportContextState {
   isLoadingMoreConversations: boolean;
   hasMoreConversations: boolean;
   isAdminOnline: boolean;
+  isAiTyping?: boolean;
 }
 
 export interface SupportContextMethods {

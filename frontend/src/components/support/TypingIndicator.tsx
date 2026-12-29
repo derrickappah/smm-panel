@@ -3,10 +3,26 @@ import { useSupport } from '@/contexts/support-context';
 import { Loader2 } from 'lucide-react';
 
 export const TypingIndicator: React.FC = () => {
-  const { typingIndicators, currentConversation } = useSupport();
+  const { typingIndicators, currentConversation, isAiTyping, isAdmin } = useSupport();
 
-  if (!currentConversation || typingIndicators.length === 0) {
+  if (!currentConversation) {
     return null;
+  }
+
+  // Show animated typing bubble while AI support is generating a reply (users only)
+  if (!isAdmin && isAiTyping) {
+    return (
+      <div className="flex justify-start mb-3 px-2">
+        <div className="bg-white text-gray-600 rounded-2xl rounded-tl-none border border-gray-100 shadow-sm px-4 py-2.5 flex items-center gap-2 text-sm">
+          <span className="flex items-center gap-1">
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '0ms' }} />
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '150ms' }} />
+            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '300ms' }} />
+          </span>
+          <span className="text-xs text-gray-500">Support is typing...</span>
+        </div>
+      </div>
+    );
   }
 
   const typingUsers = typingIndicators.filter(
@@ -28,4 +44,3 @@ export const TypingIndicator: React.FC = () => {
     </div>
   );
 };
-
