@@ -816,8 +816,13 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       // Trigger AI auto-reply in the background for non-admin live chat messages
       if (!isAdmin && !targetConv.ai_paused) {
-        setIsAiTyping(true);
+        let finished = false;
+        const typingDelay = setTimeout(() => {
+          if (!finished) setIsAiTyping(true);
+        }, 900);
         triggerAiSupportReply(targetConv.id).finally(() => {
+          finished = true;
+          clearTimeout(typingDelay);
           setIsAiTyping(false);
         });
       }

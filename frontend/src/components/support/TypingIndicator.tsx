@@ -9,17 +9,16 @@ export const TypingIndicator: React.FC = () => {
     return null;
   }
 
-  // Show animated typing bubble while AI support is generating a reply (users only)
+  // Show human-like typing bubble while support is replying (users only)
   if (!isAdmin && isAiTyping) {
     return (
       <div className="flex justify-start mb-3 px-2">
-        <div className="bg-white text-gray-600 rounded-2xl rounded-tl-none border border-gray-100 shadow-sm px-4 py-2.5 flex items-center gap-2 text-sm">
+        <div className="bg-white text-gray-500 rounded-2xl rounded-tl-none border border-gray-100 shadow-sm px-3.5 py-2.5 flex items-center gap-2">
           <span className="flex items-center gap-1">
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '0ms' }} />
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '150ms' }} />
-            <span className="w-1.5 h-1.5 rounded-full bg-indigo-500 animate-bounce" style={{ animationDelay: '300ms' }} />
+            <span className="w-2 h-2 rounded-full bg-gray-400 animate-pulse" style={{ animationDelay: '0ms' }} />
+            <span className="w-2 h-2 rounded-full bg-gray-400 animate-pulse" style={{ animationDelay: '200ms' }} />
+            <span className="w-2 h-2 rounded-full bg-gray-400 animate-pulse" style={{ animationDelay: '400ms' }} />
           </span>
-          <span className="text-xs text-gray-500">Support is typing...</span>
         </div>
       </div>
     );
