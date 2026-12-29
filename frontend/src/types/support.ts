@@ -151,7 +151,7 @@ export interface AdminPerformance {
   messages_sent: number;
 }
 
-export type ConversationFilterStatus = ConversationStatus | 'unread' | 'unreplied' | 'all';
+export type ConversationFilterStatus = ConversationStatus | 'unread' | 'unreplied' | 'escalated' | 'all';
 
 export interface ConversationFilters {
   status?: ConversationFilterStatus;

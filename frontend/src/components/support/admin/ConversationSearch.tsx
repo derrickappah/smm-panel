@@ -46,6 +46,7 @@ export const ConversationSearch: React.FC<ConversationSearchProps> = ({
             </SelectTrigger>
             <SelectContent>
               <SelectItem value="all">All Status</SelectItem>
+              <SelectItem value="escalated">AI Escalated</SelectItem>
               <SelectItem value="unread">Unread</SelectItem>
               <SelectItem value="unreplied">Unreplied</SelectItem>
               <SelectItem value="open">Open</SelectItem>

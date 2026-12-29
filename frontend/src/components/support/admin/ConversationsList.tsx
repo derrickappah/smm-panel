@@ -30,7 +30,11 @@ export const ConversationsList: React.FC<ConversationsListProps> = ({
     return conversations.filter((conv) => {
       // Status filter
       if (filters.status) {
-        if (filters.status === 'unread') {
+        if (filters.status === 'escalated') {
+          if (!conv.escalated_to_human) {
+            return false;
+          }
+        } else if (filters.status === 'unread') {
           if ((conv.unread_count || 0) <= 0) {
             return false;
           }
