@@ -1,6 +1,6 @@
 // Service Worker for offline support and caching
-const CACHE_NAME = 'boostup-gh-v6';
-const RUNTIME_CACHE = 'boostup-gh-runtime-v6';
+const CACHE_NAME = 'boostup-gh-v7';
+const RUNTIME_CACHE = 'boostup-gh-runtime-v7';
 
 // Assets to cache on install (never precache '/' HTML because CRA hashed CSS/JS filenames change every deploy)
 const PRECACHE_ASSETS = [
