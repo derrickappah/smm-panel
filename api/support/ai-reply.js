@@ -91,7 +91,7 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
       const isUuid = candidate.includes('-');
       const query = supabase
         .from('orders')
-        .select('id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at')
+        .select('id, service_id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at')
         .eq('user_id', userId);
 
       const { data: matchedOrder } = isUuid
@@ -108,12 +108,38 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
 
     const { data: recentOrders, error: ordersErr } = await supabase
       .from('orders')
-      .select('id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at')
+      .select('id, service_id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(3);
     if (ordersErr) console.warn('[AI Support] Orders fetch error:', ordersErr.message);
     if (recentOrders) context.recentOrders = recentOrders;
+
+    // Attach service descriptions for any orders in context (truncated to keep tokens lean)
+    const allOrders = [
+      ...(context.mentionedOrder ? [context.mentionedOrder] : []),
+      ...context.recentOrders
+    ];
+    const serviceIds = Array.from(new Set(allOrders.map((o) => o.service_id).filter(Boolean)));
+    if (serviceIds.length > 0) {
+      const { data: servicesData } = await supabase
+        .from('services')
+        .select('id, description')
+        .in('id', serviceIds);
+      if (servicesData && servicesData.length > 0) {
+        const descMap = new Map(
+          servicesData.map((s) => [
+            s.id,
+            typeof s.description === 'string' ? s.description.slice(0, 350) : null
+          ])
+        );
+        for (const o of allOrders) {
+          if (o.service_id && descMap.has(o.service_id)) {
+            o.service_description = descMap.get(o.service_id);
+          }
+        }
+      }
+    }
 
     const { data: recentTx, error: txErr } = await supabase
       .from('transactions')
