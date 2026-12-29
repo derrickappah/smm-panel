@@ -22,6 +22,12 @@ import { getServiceRoleClient } from '../utils/auth.js';
 import { handlePreflight } from '../utils/corsHeaders.js';
 import { rateLimit } from '../utils/rateLimit.js';
 import { sendTelegramMessage } from '../utils/telegramBot.js';
+import {
+  resolveOrderProvider,
+  extractOrderIds,
+  classifyComplaintIntent,
+  evaluateDropEligibility,
+} from '../utils/orderProviderRouter.js';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
@@ -78,22 +84,26 @@ async function resolveAiSenderId(supabase) {
   return adminProfile?.id || null;
 }
 
+const ORDER_SELECT_FIELDS =
+  'id, user_id, service_id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at, dynamic_provider, dynamic_order_id, oldsmm_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmgen_order_id, api_order_id';
+
 async function fetchUserContext(supabase, userId, latestUserText = '') {
   const context = {
+    mentionedOrders: [],
     mentionedOrder: null,
     recentOrders: [],
-    recentTransactions: []
+    recentTransactions: [],
+    openFollowups: [],
   };
 
   try {
-    // If user mentioned an Order ID (5-12 digits or UUID), look it up directly
-    const idMatch = latestUserText.match(/\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4,12})\b/i);
-    if (idMatch) {
-      const candidate = idMatch[1];
+    // Extract ALL Order IDs mentioned in the latest message and look up each one for this user
+    const candidateIds = extractOrderIds(latestUserText).slice(0, 10);
+    for (const candidate of candidateIds) {
       const isUuid = candidate.includes('-');
       const query = supabase
         .from('orders')
-        .select('id, service_id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at')
+        .select(ORDER_SELECT_FIELDS)
         .eq('user_id', userId);
 
       const { data: matchedOrder } = isUuid
@@ -105,45 +115,53 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
             .limit(1)
             .maybeSingle();
 
-      if (matchedOrder) {
-        context.mentionedOrder = { ...matchedOrder, order_id_queried: candidate };
+      if (matchedOrder && !context.mentionedOrders.some((o) => o.id === matchedOrder.id)) {
+        context.mentionedOrders.push({ ...matchedOrder, order_id_queried: candidate });
       }
+    }
+    if (context.mentionedOrders.length > 0) {
+      context.mentionedOrder = context.mentionedOrders[0];
     }
 
     const { data: recentOrders, error: ordersErr } = await supabase
       .from('orders')
-      .select('id, service_id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at')
+      .select(ORDER_SELECT_FIELDS)
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(3);
     if (ordersErr) console.warn('[AI Support] Orders fetch error:', ordersErr.message);
     if (recentOrders) context.recentOrders = recentOrders;
 
-    // Attach service descriptions for any orders in context (truncated to keep tokens lean)
-    const allOrders = [
-      ...(context.mentionedOrder ? [context.mentionedOrder] : []),
-      ...context.recentOrders
-    ];
+    // Attach service metadata (name, description, ai_refill_override)
+    const allOrders = [...context.mentionedOrders, ...context.recentOrders];
     const serviceIds = Array.from(new Set(allOrders.map((o) => o.service_id).filter(Boolean)));
     if (serviceIds.length > 0) {
       const { data: servicesData } = await supabase
         .from('services')
-        .select('id, description')
+        .select('id, name, description, ai_refill_override')
         .in('id', serviceIds);
       if (servicesData && servicesData.length > 0) {
-        const descMap = new Map(
-          servicesData.map((s) => [
-            s.id,
-            typeof s.description === 'string' ? s.description.slice(0, 350) : null
-          ])
-        );
+        const svcMap = new Map(servicesData.map((s) => [s.id, s]));
         for (const o of allOrders) {
-          if (o.service_id && descMap.has(o.service_id)) {
-            o.service_description = descMap.get(o.service_id);
+          const svc = o.service_id ? svcMap.get(o.service_id) : null;
+          if (svc) {
+            o._service = svc;
+            o.service_name = svc.name || o.service_name;
+            o.service_description = typeof svc.description === 'string' ? svc.description.slice(0, 350) : null;
           }
         }
       }
     }
+
+    // Load user's open follow-ups so AI can report current status accurately
+    const { data: openFollowups } = await supabase
+      .from('support_followups')
+      .select('id, order_id, provider_order_id, complaint_type, status, created_at')
+      .eq('user_id', userId)
+      .in('status', ['Pending', 'Sent'])
+      .order('created_at', { ascending: false })
+      .limit(10);
+    if (openFollowups) context.openFollowups = openFollowups;
 
     const { data: recentTx, error: txErr } = await supabase
       .from('transactions')
@@ -158,6 +176,95 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
   }
 
   return context;
+}
+
+/**
+ * Deterministically queue validated complaints into support_followups.
+ * Never guesses providers, never duplicates open requests, never exposes provider names.
+ */
+async function processComplaintQueue(supabase, { userId, conversationId, userText, userContext }) {
+  const results = { queuedIds: [], alreadyOpen: [], dropResponses: [] };
+  const orders = userContext.mentionedOrders || [];
+
+  // Deposit complaint with no order ID
+  const baseIntent = classifyComplaintIntent(userText);
+  if (orders.length === 0 && baseIntent === 'deposit') {
+    const { error } = await supabase.from('support_followups').insert({
+      user_id: userId,
+      conversation_id: conversationId,
+      order_id: null,
+      provider_slug: null,
+      provider_order_id: null,
+      complaint_type: 'deposit',
+      user_message: userText.slice(0, 500),
+      status: 'Pending',
+      last_notified_status: 'Pending',
+    });
+    if (!error) results.queuedIds.push('deposit');
+    return results;
+  }
+
+  for (const order of orders) {
+    const intent = classifyComplaintIntent(userText, order.status);
+    if (intent === 'ask_what_wrong') continue;
+
+    const { provider_slug, provider_order_id } = resolveOrderProvider(order);
+    const displayId = provider_order_id || order.order_id_queried || order.id;
+
+    let complaintType = intent === 'refill_drop' ? 'refill' : intent;
+
+    // Drop eligibility check (strictly from service name / admin override)
+    if (intent === 'refill_drop') {
+      const dropEval = evaluateDropEligibility(order, order._service || null);
+      if (dropEval.action === 'send_instructions') {
+        results.dropResponses.push(dropEval.instructions);
+        continue;
+      }
+      if (dropEval.action === 'decline_recommend_permanent') {
+        results.dropResponses.push('This service has no refill guarantee. Kindly buy permanent followers next time.');
+        continue;
+      }
+      if (dropEval.action === 'needs_review') {
+        complaintType = 'needs_review';
+      } else {
+        complaintType = 'refill';
+      }
+    }
+
+    // If provider couldn't be resolved from the order record, always route to needs_review
+    if (!provider_slug || !provider_order_id) {
+      complaintType = 'needs_review';
+    }
+
+    // Check for existing open request for this order + type
+    const existing = (userContext.openFollowups || []).find(
+      (f) => f.order_id === order.id && f.complaint_type === complaintType
+    );
+    if (existing) {
+      results.alreadyOpen.push({ displayId, status: existing.status, type: existing.complaint_type });
+      continue;
+    }
+
+    const { error: insertErr } = await supabase.from('support_followups').insert({
+      user_id: userId,
+      conversation_id: conversationId,
+      order_id: order.id,
+      provider_slug,
+      provider_order_id,
+      service_id: order.service_id || null,
+      service_name: order.service_name || null,
+      complaint_type: complaintType,
+      user_message: userText.slice(0, 500),
+      status: 'Pending',
+      last_notified_status: 'Pending',
+    });
+
+    if (!insertErr) {
+      results.queuedIds.push(displayId);
+    }
+  }
+
+  return results;
 }
 
 async function callAnthropic(messagesForClaude, contextSummary, settings) {
@@ -405,8 +512,28 @@ export default async function handler(req, res) {
         return res.status(200).json({ skipped: true, reason: 'No text content to reply to' });
       }
 
-      // Gather read-only account context
+      // Gather read-only account context & process deterministic complaint queue
       const userContext = await fetchUserContext(supabase, conversation.user_id, lastMessage.content || '');
+      const queueResult = await processComplaintQueue(supabase, {
+        userId: conversation.user_id,
+        conversationId,
+        userText: lastMessage.content || '',
+        userContext,
+      });
+
+      // Strip internal provider fields before passing context to Claude (never mention provider names to users)
+      const sanitizeOrderForAi = (o) => ({
+        id: o.order_id_queried || o.id,
+        service_name: o.service_name,
+        service_description: o.service_description,
+        status: o.status,
+        quantity: o.quantity,
+        remains: o.remains,
+        total_cost: o.total_cost,
+        created_at: o.created_at,
+        completed_at: o.completed_at,
+      });
+
       const contextSummary = {
         conversation: {
           id: conversation.id,
@@ -414,11 +541,39 @@ export default async function handler(req, res) {
           isDropIssue: Boolean(lastMessage.is_drop_issue),
           isCurrentlyEscalated: Boolean(conversation.escalated_to_human)
         },
-        ...userContext
+        mentionedOrders: userContext.mentionedOrders.map(sanitizeOrderForAi),
+        recentOrders: userContext.recentOrders.map(sanitizeOrderForAi),
+        recentTransactions: userContext.recentTransactions,
+        openFollowups: userContext.openFollowups.map((f) => ({
+          order_id: f.provider_order_id || f.order_id,
+          type: f.complaint_type,
+          status: f.status,
+        })),
+        justQueued: queueResult.queuedIds,
       };
 
-      // Generate reply via Anthropic
-      const aiResult = await callAnthropic(messagesForClaude, contextSummary, aiSettings);
+      // Fast deterministic replies for queued orders or non-guaranteed drop instructions
+      let aiResult;
+      if (queueResult.queuedIds.length > 0 && queueResult.queuedIds[0] !== 'deposit') {
+        const list = queueResult.queuedIds.join(', ');
+        aiResult = {
+          reply: queueResult.queuedIds.length === 1
+            ? `Your request for order ${list} has been received.`
+            : `Your requests for orders ${list} have been received.`,
+          escalate: false,
+          resolve: false,
+          escalation_reason: null,
+        };
+      } else if (queueResult.dropResponses.length > 0) {
+        aiResult = {
+          reply: queueResult.dropResponses[0],
+          escalate: false,
+          resolve: false,
+          escalation_reason: null,
+        };
+      } else {
+        aiResult = await callAnthropic(messagesForClaude, contextSummary, aiSettings);
+      }
       const shouldEscalate = Boolean(aiResult.escalate) && (aiSettings?.auto_escalate !== false);
 
       // Re-check latest message right before inserting to prevent race-condition duplicates

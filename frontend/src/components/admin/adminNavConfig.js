@@ -34,6 +34,7 @@ import {
   Send,
   Code,
   Bot,
+  ClipboardList,
 } from 'lucide-react';
 
 export const ADMIN_SECTION_MAP = {
@@ -73,6 +74,7 @@ export const ADMIN_SECTION_MAP = {
   'user-transactions': 'user-transactions-search',
   transactions: 'transactions',
   support: 'support',
+  'support-followup': 'support-followup',
   'ai-support-settings': 'ai-support-settings',
   balance: 'balance',
   referrals: 'referrals',
@@ -134,6 +136,7 @@ export const ADMIN_SECTION_TITLES = {
   'user-transactions-search': 'User Timeline',
   transactions: 'Transactions',
   support: 'Support Inbox',
+  'support-followup': 'Support Follow-Up',
   'ai-support-settings': 'AI Support Settings',
   balance: 'Balance Check',
   faq: 'FAQ Management',
@@ -181,6 +184,7 @@ export const CORE_OPERATIONS_GROUP = {
     { id: 'deposits', label: 'Deposits', icon: DollarSign, countKey: 'pending_deposits', keywords: 'payments momo paystack hubtel' },
     { id: 'transactions', label: 'Transactions', icon: Receipt, keywords: 'ledger wallet history credits' },
     { id: 'support', label: 'Support', icon: MessageSquare, countKey: 'open_tickets', keywords: 'tickets chat inbox help' },
+    { id: 'support-followup', label: 'Support Follow-Up', icon: ClipboardList, keywords: 'followup queue refill speed up cancel providers' },
     { id: 'users', label: 'Users', icon: Users, keywords: 'customers accounts profiles' },
     { id: 'services', label: 'Services', icon: Package, keywords: 'catalog pricing likes followers' },
     { id: 'analytics', label: 'Analytics', icon: BarChart3, keywords: 'segments cohorts live presence' },
