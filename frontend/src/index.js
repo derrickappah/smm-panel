@@ -7,6 +7,8 @@ import { supabase } from "@/lib/supabase";
 import "@/lib/sanitizeToast";
 import ErrorBoundary from "@/components/ErrorBoundary";
 
+window.__BUILD_TS = "2026-12-29T18:36Z";
+
 // GLOBAL FETCH INTERCEPTOR
 // Automatically inject Authorization: Bearer token for all internal API requests
 const originalFetch = window.fetch;
