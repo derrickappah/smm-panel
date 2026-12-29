@@ -304,7 +304,7 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
  * Never guesses providers, never duplicates open requests, never exposes provider names.
  */
 async function processComplaintQueue(supabase, { userId, conversationId, userText, priorUserText = '', userContext }) {
-  const results = { queuedIds: [], alreadyOpen: [], dropResponses: [] };
+  const results = { queuedIds: [], queuedItems: [], alreadyOpen: [], dropResponses: [] };
   const orders = userContext.mentionedOrders || [];
   const effectiveText = isBareOrderIdMessage(userText) && priorUserText
     ? `${priorUserText} ${userText}`
@@ -391,6 +391,7 @@ async function processComplaintQueue(supabase, { userId, conversationId, userTex
 
     if (!insertErr) {
       results.queuedIds.push(displayId);
+      results.queuedItems.push({ displayId, complaintType });
     }
   }
 
@@ -763,16 +764,26 @@ export default async function handler(req, res) {
           resolve: false,
           escalation_reason: null,
         };
-      } else if (queueResult.queuedIds.length > 0 && queueResult.queuedIds[0] !== 'deposit') {
-        const list = queueResult.queuedIds.join(', ');
-        aiResult = {
-          reply: queueResult.queuedIds.length === 1
-            ? `Your request for order ${list} has been received.`
-            : `Your requests for orders ${list} have been received.`,
-          escalate: false,
-          resolve: false,
-          escalation_reason: null,
-        };
+      } else if (queueResult.queuedItems && queueResult.queuedItems.length > 0) {
+        const typeLabel = (t) =>
+          t === 'speed_up' ? 'speed up' : t === 'refill' ? 'refill' : t === 'cancel' ? 'cancellation' : 'review';
+        if (queueResult.queuedItems.length === 1) {
+          const { displayId, complaintType } = queueResult.queuedItems[0];
+          aiResult = {
+            reply: `Order ${displayId} has been sent for ${typeLabel(complaintType)}. You'll hear from us soon.`,
+            escalate: false,
+            resolve: false,
+            escalation_reason: null,
+          };
+        } else {
+          const list = queueResult.queuedItems.map((i) => i.displayId).join(', ');
+          aiResult = {
+            reply: `Orders ${list} have been sent for ${typeLabel(queueResult.queuedItems[0].complaintType)}. You'll hear from us soon.`,
+            escalate: false,
+            resolve: false,
+            escalation_reason: null,
+          };
+        }
       } else if (queueResult.dropResponses.length > 0) {
         aiResult = {
           reply: queueResult.dropResponses[0],

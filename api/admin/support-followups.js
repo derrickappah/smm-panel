@@ -162,19 +162,12 @@ export default async function handler(req, res) {
         .eq('status', 'Pending');
 
       const now = new Date().toISOString();
-      for (const item of items || []) {
-        const displayId = item.provider_order_id || item.order_id || 'your request';
-        const msg = item.order_id
-          ? `Order ${displayId} has been sent for ${getActionLabel(item.complaint_type)}. You'll hear from us soon.`
-          : `Your ${getActionLabel(item.complaint_type)} request is being processed. You'll hear from us soon.`;
-
-        await supabase
-          .from('support_followups')
-          .update({ status: 'Sent', sent_at: now, updated_at: now, last_notified_status: 'Sent' })
-          .eq('id', item.id);
-
-        await notifyUserInChat(supabase, adminUser.id, item, 'Sent', msg);
-      }
+      // Mark selected items Sent silently (user was already notified when AI queued the request)
+      await supabase
+        .from('support_followups')
+        .update({ status: 'Sent', sent_at: now, updated_at: now, last_notified_status: 'Sent' })
+        .in('id', ids)
+        .eq('status', 'Pending');
 
       return res.status(200).json({ success: true, count: (items || []).length });
     }
