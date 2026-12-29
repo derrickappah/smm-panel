@@ -5,10 +5,6 @@ import { Loader2 } from 'lucide-react';
 export const TypingIndicator: React.FC = () => {
   const { typingIndicators, currentConversation, isAiTyping, isAdmin } = useSupport();
 
-  if (!currentConversation) {
-    return null;
-  }
-
   // Show human-like typing bubble while support is replying (users only)
   if (!isAdmin && isAiTyping) {
     return (
@@ -22,6 +18,10 @@ export const TypingIndicator: React.FC = () => {
         </div>
       </div>
     );
+  }
+
+  if (!currentConversation) {
+    return null;
   }
 
   const typingUsers = typingIndicators.filter(

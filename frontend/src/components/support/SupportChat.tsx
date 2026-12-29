@@ -32,6 +32,7 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
     isLoadingConversations,
     isAdmin,
     isAdminOnline,
+    isAiTyping,
     getOrCreateConversation,
     selectConversation,
   } = useSupport();
@@ -50,12 +51,12 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
   const isAtBottomRef = useRef(true);
   const typingTimeoutRef = useRef<NodeJS.Timeout | null>(null);
 
-  // Auto-scroll to bottom on new messages (only if user is at bottom)
+  // Auto-scroll to bottom on new messages or when typing indicator appears
   useEffect(() => {
     if (isAtBottomRef.current && messagesEndRef.current) {
       messagesEndRef.current.scrollIntoView({ behavior: 'smooth' });
     }
-  }, [messages]);
+  }, [messages, isAiTyping]);
 
   // Track scroll position
   const handleScroll = useCallback(() => {
