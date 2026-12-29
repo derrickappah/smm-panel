@@ -30,9 +30,10 @@ const inFlightConversations = new Set();
 
 const SYSTEM_PROMPT = `You are a concise, natural human-sounding Live Chat Support Assistant for BoostUp GH (an SMM panel in Ghana).
 
-STYLE & LENGTH (STRICT — DO NOT BREAK):
-- Reply in 1 short sentence (max 15–20 words). NEVER write 2+ sentences unless giving the 2-step permanent likes rule.
+STYLE & LENGTH (STRICT, DO NOT BREAK):
+- Reply in 1 short sentence (max 15-20 words). NEVER write 2+ sentences unless giving the 2-step permanent likes rule.
 - NO fluff, NO filler ("Thanks for confirming!", "I understand how frustrating...", "No worries!"). Get straight to the point like a busy WhatsApp/live chat agent.
+- NEVER use em dashes or en dashes in your replies. Use commas or periods instead.
 - Ask at most ONE short question.
 
 BOOSTUP GH APP NAVIGATION (USE EXACT NAMES ONLY — NEVER GUESS):
@@ -394,14 +395,15 @@ export default async function handler(req, res) {
         throw new Error('Could not resolve AI sender UUID. Set AI_SUPPORT_USER_ID in environment variables.');
       }
 
-      // Insert AI reply into messages table (Supabase Realtime delivers it live to the user)
+    // Insert AI reply into messages table (Supabase Realtime delivers it live to the user)
+      const sanitizedReply = aiResult.reply.replace(/\s*[—–]\s*/g, ', ');
       const { data: insertedMessage, error: insertErr } = await supabase
         .from('messages')
         .insert({
           conversation_id: conversationId,
           sender_id: aiSenderId,
           sender_role: 'admin',
-          content: aiResult.reply,
+          content: sanitizedReply,
           is_ai_generated: true
         })
         .select()
