@@ -103,7 +103,9 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
             .limit(1)
             .maybeSingle();
 
-      if (matchedOrder) context.mentionedOrder = matchedOrder;
+      if (matchedOrder) {
+        context.mentionedOrder = { ...matchedOrder, order_id_queried: candidate };
+      }
     }
 
     const { data: recentOrders, error: ordersErr } = await supabase
