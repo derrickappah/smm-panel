@@ -25,6 +25,7 @@ import { sendTelegramMessage } from '../utils/telegramBot.js';
 import {
   resolveOrderProvider,
   extractOrderIds,
+  isBareOrderIdMessage,
   classifyComplaintIntent,
   evaluateDropEligibility,
 } from '../utils/orderProviderRouter.js';
@@ -279,12 +280,15 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
  * Deterministically queue validated complaints into support_followups.
  * Never guesses providers, never duplicates open requests, never exposes provider names.
  */
-async function processComplaintQueue(supabase, { userId, conversationId, userText, userContext }) {
+async function processComplaintQueue(supabase, { userId, conversationId, userText, priorUserText = '', userContext }) {
   const results = { queuedIds: [], alreadyOpen: [], dropResponses: [] };
   const orders = userContext.mentionedOrders || [];
+  const effectiveText = isBareOrderIdMessage(userText) && priorUserText
+    ? `${priorUserText} ${userText}`
+    : userText;
 
   // Deposit complaint with no order ID
-  const baseIntent = classifyComplaintIntent(userText);
+  const baseIntent = classifyComplaintIntent(effectiveText);
   if (orders.length === 0 && baseIntent === 'deposit') {
     const { error } = await supabase.from('support_followups').insert({
       user_id: userId,
@@ -302,7 +306,7 @@ async function processComplaintQueue(supabase, { userId, conversationId, userTex
   }
 
   for (const order of orders) {
-    const intent = classifyComplaintIntent(userText, order.status);
+    const intent = classifyComplaintIntent(effectiveText, order.status);
     if (intent === 'ask_what_wrong') continue;
 
     const { provider_slug, provider_order_id } = resolveOrderProvider(order);
@@ -312,7 +316,7 @@ async function processComplaintQueue(supabase, { userId, conversationId, userTex
 
     // Drop eligibility check (strictly from live service profile, refill period, and special conditions)
     if (intent === 'refill_drop') {
-      const dropEval = evaluateDropEligibility(order, order._service || null, userText);
+      const dropEval = evaluateDropEligibility(order, order._service || null, effectiveText);
       if (dropEval.action === 'hide_more_days' || dropEval.action === 'refill_expired' || dropEval.action === 'send_instructions' || dropEval.action === 'decline_recommend_permanent') {
         results.dropResponses.push(dropEval.reply || dropEval.instructions);
         continue;
@@ -652,11 +656,15 @@ export default async function handler(req, res) {
       const waRedirect = !repeatReply ? detectWhatsAppStepRedirect(latestText) : null;
 
       // Gather read-only account context & process deterministic complaint queue
+      const priorUserMsg = [...orderedMessages.slice(0, -1)]
+        .reverse()
+        .find((m) => m.sender_role === 'user');
       const userContext = await fetchUserContext(supabase, conversation.user_id, latestText);
       const queueResult = await processComplaintQueue(supabase, {
         userId: conversation.user_id,
         conversationId,
         userText: latestText,
+        priorUserText: priorUserMsg?.content || '',
         userContext,
       });
 
