@@ -679,10 +679,16 @@ export default async function handler(req, res) {
       const waRedirect = !repeatReply ? detectWhatsAppStepRedirect(latestText) : null;
 
       // Gather read-only account context & process deterministic complaint queue
-      const priorUserMsg = [...orderedMessages.slice(0, -1)]
-        .reverse()
-        .find((m) => m.sender_role === 'user');
-      const userContext = await fetchUserContext(supabase, conversation.user_id, latestText);
+      const priorUserMessages = orderedMessages
+        .slice(0, -1)
+        .filter((m) => m.sender_role === 'user')
+        .slice(-2);
+      const priorUserMsg = priorUserMessages[priorUserMessages.length - 1] || null;
+      // Keep recently mentioned Order IDs in context for follow-up questions ("was it a permanent service?")
+      const orderLookupText = extractOrderIds(latestText).length > 0
+        ? latestText
+        : priorUserMessages.map((m) => m.content || '').join(' ');
+      const userContext = await fetchUserContext(supabase, conversation.user_id, orderLookupText);
       const queueResult = await processComplaintQueue(supabase, {
         userId: conversation.user_id,
         conversationId,
