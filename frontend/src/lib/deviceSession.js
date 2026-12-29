@@ -24,12 +24,12 @@ export async function initDeviceSession(explicitToken = null) {
       }
     }
 
-    // Optimization: Skip redundant API calls if this authenticated session already synced device within 30m
+    // Optimization: Skip redundant API calls if this device already synced within 2 hours (survives tab reopen & JWT refresh)
     if (explicitToken && typeof window !== 'undefined') {
-      const tokenHash = explicitToken.slice(-16);
-      const lastSynced = sessionStorage.getItem('device_session_synced_' + tokenHash);
-      if (lastSynced && (Date.now() - Number(lastSynced)) < 30 * 60 * 1000) {
-        return { success: true, isBanned: false };
+      const lastSynced = localStorage.getItem('device_session_synced_at');
+      const hasSignal = localStorage.getItem(CLIENT_DEVICE_SIGNAL_KEY);
+      if (hasSignal && lastSynced && (Date.now() - Number(lastSynced)) < 2 * 60 * 60 * 1000) {
+        return { success: true, isBanned: false, clientSignal: hasSignal };
       }
     }
 
@@ -59,8 +59,7 @@ export async function initDeviceSession(explicitToken = null) {
     }
 
     if (explicitToken && typeof window !== 'undefined') {
-      const tokenHash = explicitToken.slice(-16);
-      sessionStorage.setItem('device_session_synced_' + tokenHash, String(Date.now()));
+      localStorage.setItem('device_session_synced_at', String(Date.now()));
     }
 
     if (data.clientSignal) {

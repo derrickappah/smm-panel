@@ -116,7 +116,7 @@
       ]
     },
     {
-      "source": "/api/(.*)",
+      "source": "/api/(?!fx-rate$|config$)(.*)",
       "headers": [
         {
           "key": "Cache-Control",

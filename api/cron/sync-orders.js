@@ -157,7 +157,7 @@ export default async function handler(req, res) {
     const runStartIso = new Date(startTime).toISOString();
     const BATCH_LIMIT = 500;
     const MAX_ITERATIONS = 6;
-    const TIME_BUDGET_MS = 40000; // Leave 20s headroom within Vercel's 60s maxDuration
+    const TIME_BUDGET_MS = 15000; // Cap per-run duration to limit Vercel GB-hours (cron runs every 15m)
     const supabase = getServiceRoleClient();
 
     try {
@@ -548,11 +548,13 @@ export default async function handler(req, res) {
             }).catch(() => {});
         }
 
-        // Refresh daily active users rollup (yesterday + today) for fast admin exports
-        try {
-            await supabase.rpc('refresh_user_daily_activity');
-        } catch (rollupErr) {
-            console.warn('[CronSync] Active users rollup refresh notice:', rollupErr.message);
+        // Refresh daily active users rollup once per hour (first 15-min window) instead of every 15m
+        if (new Date().getUTCMinutes() < 15) {
+            try {
+                await supabase.rpc('refresh_user_daily_activity');
+            } catch (rollupErr) {
+                console.warn('[CronSync] Active users rollup refresh notice:', rollupErr.message);
+            }
         }
 
         // Periodic automated data retention cleanup (runs ~5% of cron executions = roughly once every 100m)
