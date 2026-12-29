@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
-import { ChevronDown, ChevronUp, ArrowLeft, Bot, BotOff } from 'lucide-react';
+import { ChevronDown, ChevronUp, ArrowLeft, Bot, BotOff, Trash2 } from 'lucide-react';
 import { supabase } from '@/lib/supabase';
+import { useSupport } from '@/contexts/support-context';
 import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
@@ -32,9 +33,52 @@ export const ConversationHeader: React.FC<ConversationHeaderProps> = ({
   disabled = false,
   onBackToList,
 }) => {
+  const { loadMessages, loadAllConversations } = useSupport();
   const [isCollapsed, setIsCollapsed] = useState(true); // Collapsed by default
   const [aiPaused, setAiPaused] = useState(Boolean(conversation.ai_paused));
   const [isTogglingAi, setIsTogglingAi] = useState(false);
+  const [isClearing, setIsClearing] = useState(false);
+
+  const handleClearConversation = async () => {
+    if (!window.confirm('Clear all messages in this conversation? This cannot be undone.')) {
+      return;
+    }
+    setIsClearing(true);
+    try {
+      const { error: msgErr } = await supabase
+        .from('messages')
+        .delete()
+        .eq('conversation_id', conversation.id);
+      if (msgErr) throw msgErr;
+
+      await supabase
+        .from('conversation_tags')
+        .delete()
+        .eq('conversation_id', conversation.id)
+        .eq('tag', 'escalated');
+
+      await supabase
+        .from('conversations')
+        .update({
+          ai_paused: false,
+          escalated_to_human: false,
+          escalation_reason: null,
+          status: 'open',
+          priority: 'medium',
+        })
+        .eq('id', conversation.id);
+
+      setAiPaused(false);
+      await loadMessages(conversation.id);
+      loadAllConversations();
+      toast.success('Conversation cleared');
+    } catch (err) {
+      console.error('Failed to clear conversation:', err);
+      toast.error('Failed to clear conversation');
+    } finally {
+      setIsClearing(false);
+    }
+  };
 
   useEffect(() => {
     setAiPaused(Boolean(conversation.ai_paused));
@@ -120,6 +164,17 @@ export const ConversationHeader: React.FC<ConversationHeaderProps> = ({
           >
             {aiPaused ? <BotOff className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
             <span className="hidden sm:inline">{aiPaused ? 'Resume AI' : 'Pause AI'}</span>
+          </Button>
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleClearConversation}
+            disabled={disabled || isClearing}
+            className="h-9 gap-1.5 border-red-200 text-red-600 hover:bg-red-50 hover:text-red-700"
+            title="Clear all messages in this conversation"
+          >
+            <Trash2 className="h-4 w-4" />
+            <span className="hidden sm:inline">{isClearing ? 'Clearing...' : 'Clear'}</span>
           </Button>
           {conversation.status !== 'resolved' && (
             <Button
