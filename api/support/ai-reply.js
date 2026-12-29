@@ -136,7 +136,7 @@ async function callAnthropic(messagesForClaude, contextSummary, settings) {
   }
 
   const model = settings?.model || DEFAULT_MODEL;
-  const maxTokens = Number(settings?.max_tokens) || 450;
+  const maxTokens = Math.max(Number(settings?.max_tokens) || 1024, 1024);
   const extraInstructions = settings?.custom_instructions?.trim()
     ? `\n\nADDITIONAL STORE POLICIES & INSTRUCTIONS:\n${settings.custom_instructions.trim()}`
     : '';
@@ -178,8 +178,23 @@ async function callAnthropic(messagesForClaude, contextSummary, settings) {
       escalation_reason: parsed.escalation_reason || null
     };
   } catch {
+    // If JSON was truncated, try extracting the "reply" field cleanly so raw JSON is never shown to users
+    const replyMatch = cleaned.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/);
+    const extractedReply = replyMatch
+      ? replyMatch[1].replace(/\\"/g, '"').replace(/\\n/g, '\n')
+      : null;
+
+    if (extractedReply) {
+      const escalateMatch = cleaned.match(/"escalate"\s*:\s*(true|false)/i);
+      return {
+        reply: extractedReply.trim(),
+        escalate: escalateMatch ? escalateMatch[1].toLowerCase() === 'true' : false,
+        escalation_reason: null
+      };
+    }
+
     return {
-      reply: rawText || 'Thanks for reaching out! A human support agent will join this chat shortly.',
+      reply: 'Thanks for reaching out! A human support agent will assist you shortly.',
       escalate: true,
       escalation_reason: 'AI response could not be parsed as structured JSON'
     };
