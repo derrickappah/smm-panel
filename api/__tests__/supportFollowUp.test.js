@@ -7,6 +7,11 @@ import {
   classifyComplaintIntent,
   evaluateDropEligibility,
 } from '../utils/orderProviderRouter.js';
+import {
+  normalizeStyledText,
+  parseServiceProfile,
+  evaluateDropComplaint,
+} from '../utils/serviceKnowledge.js';
 
 describe('1. Provider Routing (Never Guesses)', () => {
   it('routes SMMGen order strictly to smmgen', () => {
@@ -105,5 +110,89 @@ describe('3. Multi-ID Extraction & Broken English Intents', () => {
     assert.equal(isBareOrderIdMessage('12328624'), true);
     assert.equal(classifyComplaintIntent('12328624', 'in progress'), 'speed_up');
     assert.equal(classifyComplaintIntent('12328624', 'completed'), 'ask_what_wrong');
+  });
+});
+
+describe('4. ERROR 15 — Complete Service Knowledge & Nuanced Conditions', () => {
+  it('normalizes Unicode Small Caps & Bold service names (permanent / zero drop)', () => {
+    const profile = parseServiceProfile({
+      id: 'svc-1',
+      name: '9k - 12k TikTok Views 🚀 ᴘᴇʀᴍᴀɴᴇɴᴛ ꜰᴏʀᴇᴠᴇʀ • ᴢᴇʀᴏ ᴅʀᴏᴘ ❤️',
+      description: 'no drop',
+    });
+    assert.equal(profile.drop_tier, 'permanent');
+    assert.equal(profile.is_refillable, true);
+    assert.equal(profile.refill_period_days, 'lifetime');
+
+    const boldProfile = parseServiceProfile({
+      id: 'svc-2',
+      name: 'Tiktok Followers 𝐏𝐄𝐑𝐌𝐀𝐍𝐄𝐍𝐓 𝐍𝐎 𝐃𝐑𝐎𝐏',
+      description: '',
+    });
+    assert.equal(boldProfile.drop_tier, 'permanent');
+    assert.equal(boldProfile.is_refillable, true);
+  });
+
+  it('enforces 60-day and 30-day refill periods accurately', () => {
+    const svc60 = {
+      id: 'svc-60',
+      name: 'Tiktok Followers - Low Drop - any drops will be replaced for 60 days',
+      description: 'If you lose any followers within 60 days, send your Order ID.',
+    };
+    const now = new Date('2026-12-29T18:00:00Z').getTime();
+
+    // 10 days ago -> eligible
+    const within = evaluateDropComplaint(
+      { id: 'o1', order_id_queried: '3329944', completed_at: '2026-12-19T18:00:00Z' },
+      svc60,
+      'my followers dropped',
+      now
+    );
+    assert.equal(within.action, 'queue_refill');
+    assert.match(within.reply, /#3329944 has been submitted for refill/i);
+
+    // 75 days ago -> expired
+    const expired = evaluateDropComplaint(
+      { id: 'o2', order_id_queried: '3329944', completed_at: '2026-10-15T18:00:00Z' },
+      svc60,
+      'my followers dropped',
+      now
+    );
+    assert.equal(expired.action, 'refill_expired');
+    assert.match(expired.reply, /60-day refill period/i);
+  });
+
+  it('understands 3-day video hide nuance and instructs hiding 2 more days', () => {
+    const likesSvc = {
+      id: 'svc-likes',
+      name: 'TikTok Likes + Views',
+      description: 'After your likes are completed: Hide the video to "Only Me" • Keep it hidden for 3 or 5 days.',
+    };
+    const res = evaluateDropComplaint(
+      { id: 'o3', order_id_queried: '551122' },
+      likesSvc,
+      'I hid my video for three days, but my likes are still dropping'
+    );
+    assert.equal(res.action, 'hide_more_days');
+    assert.equal(
+      res.reply,
+      'Please hide the video again for another 2 days. If the likes continue dropping, kindly contact us.'
+    );
+  });
+
+  it('follows database when customer claims permanent but service is no-refill', () => {
+    const noRefillSvc = {
+      id: 'svc-nr',
+      name: 'Tiktok Followers Fast',
+      description: 'not guaranteed - it can drop - use page link not video link',
+    };
+    const res = evaluateDropComplaint(
+      { id: 'o4', order_id_queried: '3329944' },
+      noRefillSvc,
+      'I bought permanent followers and they dropped!'
+    );
+    assert.equal(res.action, 'decline_recommend_permanent');
+    assert.equal(res.profile.link_type_required, 'profile');
+    assert.match(res.reply, /no-refill service/i);
   });
 });

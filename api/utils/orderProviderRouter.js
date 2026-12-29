@@ -7,6 +7,8 @@
  * 3. If no provider can be resolved, return null so the item routes to Needs Review.
  */
 
+import { evaluateDropComplaint } from './serviceKnowledge.js';
+
 export const BUILT_IN_PROVIDERS = [
   { slug: 'oldsmm', label: 'OldSMM', column: 'oldsmm_order_id' },
   { slug: 'smmcost', label: 'SMMCost', column: 'smmcost_order_id' },
@@ -141,37 +143,6 @@ export function classifyComplaintIntent(text, orderStatus = null) {
  * - { action: 'decline_recommend_permanent' }
  * - { action: 'needs_review', reason: string }
  */
-export function evaluateDropEligibility(order, service = null) {
-  const serviceName = String(service?.name || order?.service_name || '').trim();
-  const description = String(service?.description || '').trim();
-  const override = service?.ai_refill_override;
-
-  // 1. Admin explicit override takes highest priority
-  if (override === true) {
-    return { action: 'queue_refill' };
-  }
-
-  const hasGuarantee = /\b(permanent|no[\s-]?drop|non[\s-]?drop)\b/i.test(serviceName);
-
-  // 2. Service name has guarantee (and admin did not force-disable it)
-  if (override !== false && hasGuarantee) {
-    return { action: 'queue_refill' };
-  }
-
-  // 3. No guarantee (or admin forced No) -> check whether Likes or Followers
-  const isLikes = /\blike/i.test(serviceName);
-  const isFollowers = /\bfollow/i.test(serviceName);
-
-  if (isLikes) {
-    if (description.length >= 15) {
-      return { action: 'send_instructions', instructions: description };
-    }
-    return { action: 'needs_review', reason: 'Likes service without refill guarantee is missing description instructions' };
-  }
-
-  if (isFollowers) {
-    return { action: 'decline_recommend_permanent' };
-  }
-
-  return { action: 'needs_review', reason: 'Unclear service type or guarantee for drop report' };
+export function evaluateDropEligibility(order, service = null, userText = '') {
+  return evaluateDropComplaint(order, service, userText);
 }

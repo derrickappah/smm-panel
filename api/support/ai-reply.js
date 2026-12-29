@@ -28,6 +28,7 @@ import {
   classifyComplaintIntent,
   evaluateDropEligibility,
 } from '../utils/orderProviderRouter.js';
+import { parseServiceProfile } from '../utils/serviceKnowledge.js';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
@@ -138,7 +139,7 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
     if (serviceIds.length > 0) {
       const { data: servicesData } = await supabase
         .from('services')
-        .select('id, name, description, ai_refill_override')
+        .select('id, platform, service_type, name, url_type, description, refill_enabled, cancel_enabled, ai_refill_override')
         .in('id', serviceIds);
       if (servicesData && servicesData.length > 0) {
         const svcMap = new Map(servicesData.map((s) => [s.id, s]));
@@ -147,7 +148,8 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
           if (svc) {
             o._service = svc;
             o.service_name = svc.name || o.service_name;
-            o.service_description = typeof svc.description === 'string' ? svc.description.slice(0, 350) : null;
+            o.service_description = typeof svc.description === 'string' ? svc.description.slice(0, 700) : null;
+            o.service_profile = parseServiceProfile(svc, o);
           }
         }
       }
@@ -213,21 +215,19 @@ async function processComplaintQueue(supabase, { userId, conversationId, userTex
 
     let complaintType = intent === 'refill_drop' ? 'refill' : intent;
 
-    // Drop eligibility check (strictly from service name / admin override)
+    // Drop eligibility check (strictly from live service profile, refill period, and special conditions)
     if (intent === 'refill_drop') {
-      const dropEval = evaluateDropEligibility(order, order._service || null);
-      if (dropEval.action === 'send_instructions') {
-        results.dropResponses.push(dropEval.instructions);
-        continue;
-      }
-      if (dropEval.action === 'decline_recommend_permanent') {
-        results.dropResponses.push('This service has no refill guarantee. Kindly buy permanent followers next time.');
+      const dropEval = evaluateDropEligibility(order, order._service || null, userText);
+      if (dropEval.action === 'hide_more_days' || dropEval.action === 'refill_expired' || dropEval.action === 'send_instructions' || dropEval.action === 'decline_recommend_permanent') {
+        results.dropResponses.push(dropEval.reply || dropEval.instructions);
         continue;
       }
       if (dropEval.action === 'needs_review') {
         complaintType = 'needs_review';
       } else {
         complaintType = 'refill';
+        results.refillQueuedIds = results.refillQueuedIds || [];
+        results.refillQueuedIds.push(displayId);
       }
     }
 
@@ -524,7 +524,18 @@ export default async function handler(req, res) {
       // Strip internal provider fields before passing context to Claude (never mention provider names to users)
       const sanitizeOrderForAi = (o) => ({
         id: o.order_id_queried || o.id,
+        service_id: o.service_id,
         service_name: o.service_name,
+        service_profile: o.service_profile
+          ? {
+              drop_tier: o.service_profile.drop_tier,
+              has_guarantee: o.service_profile.has_guarantee,
+              is_refillable: o.service_profile.is_refillable,
+              refill_period_days: o.service_profile.refill_period_days,
+              requires_video_hide: o.service_profile.requires_video_hide,
+              link_type_required: o.service_profile.link_type_required,
+            }
+          : null,
         service_description: o.service_description,
         status: o.status,
         quantity: o.quantity,
@@ -554,7 +565,17 @@ export default async function handler(req, res) {
 
       // Fast deterministic replies for queued orders or non-guaranteed drop instructions
       let aiResult;
-      if (queueResult.queuedIds.length > 0 && queueResult.queuedIds[0] !== 'deposit') {
+      if (queueResult.refillQueuedIds && queueResult.refillQueuedIds.length > 0) {
+        const list = queueResult.refillQueuedIds.map((id) => `#${id}`).join(', ');
+        aiResult = {
+          reply: queueResult.refillQueuedIds.length === 1
+            ? `Sorry about the drop. Your order ${list} has been submitted for refill.`
+            : `Sorry about the drop. Your orders ${list} have been submitted for refill.`,
+          escalate: false,
+          resolve: false,
+          escalation_reason: null,
+        };
+      } else if (queueResult.queuedIds.length > 0 && queueResult.queuedIds[0] !== 'deposit') {
         const list = queueResult.queuedIds.join(', ');
         aiResult = {
           reply: queueResult.queuedIds.length === 1
