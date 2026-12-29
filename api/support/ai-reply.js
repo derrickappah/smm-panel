@@ -73,20 +73,22 @@ async function fetchUserContext(supabase, userId) {
   };
 
   try {
-    const { data: recentOrders } = await supabase
+    const { data: recentOrders, error: ordersErr } = await supabase
       .from('orders')
-      .select('id, status, quantity, remains, start_count, charge, link, created_at')
+      .select('id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(5);
+    if (ordersErr) console.warn('[AI Support] Orders fetch error:', ordersErr.message);
     if (recentOrders) context.recentOrders = recentOrders;
 
-    const { data: recentTx } = await supabase
+    const { data: recentTx, error: txErr } = await supabase
       .from('transactions')
-      .select('id, type, amount, status, payment_method, reference, created_at')
+      .select('id, type, amount, status, deposit_method, payment_method, client_reference, manual_reference, description, created_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
       .limit(5);
+    if (txErr) console.warn('[AI Support] Transactions fetch error:', txErr.message);
     if (recentTx) context.recentTransactions = recentTx;
   } catch (err) {
     console.warn('[AI Support] Context fetch warning:', err.message);
