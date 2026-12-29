@@ -24,7 +24,7 @@ import { rateLimit } from '../utils/rateLimit.js';
 import { sendTelegramMessage } from '../utils/telegramBot.js';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
-const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || 'claude-opus-5-5';
+const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
 const MAX_USER_MSG_CHARS = 1500;
 const inFlightConversations = new Set();
 
@@ -111,7 +111,7 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
       .select('id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
-      .limit(5);
+      .limit(3);
     if (ordersErr) console.warn('[AI Support] Orders fetch error:', ordersErr.message);
     if (recentOrders) context.recentOrders = recentOrders;
 
@@ -120,7 +120,7 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
       .select('id, type, amount, status, deposit_method, payment_method, client_reference, manual_reference, description, created_at')
       .eq('user_id', userId)
       .order('created_at', { ascending: false })
-      .limit(5);
+      .limit(3);
     if (txErr) console.warn('[AI Support] Transactions fetch error:', txErr.message);
     if (recentTx) context.recentTransactions = recentTx;
   } catch (err) {
@@ -137,7 +137,10 @@ async function callAnthropic(messagesForClaude, contextSummary, settings) {
   }
 
   const model = settings?.model || DEFAULT_MODEL;
-  const maxTokens = Math.max(Number(settings?.max_tokens) || 1024, 1024);
+  const isOpus = model.toLowerCase().includes('opus');
+  const maxTokens = isOpus
+    ? Math.max(Number(settings?.max_tokens) || 1024, 1024)
+    : Number(settings?.max_tokens) || 300;
   const extraInstructions = settings?.custom_instructions?.trim()
     ? `\n\nADDITIONAL STORE POLICIES & INSTRUCTIONS:\n${settings.custom_instructions.trim()}`
     : '';
@@ -152,7 +155,17 @@ async function callAnthropic(messagesForClaude, contextSummary, settings) {
     body: JSON.stringify({
       model,
       max_tokens: maxTokens,
-      system: `${SYSTEM_PROMPT}${extraInstructions}\n\nUSER ACCOUNT & CHAT CONTEXT (READ-ONLY):\n${JSON.stringify(contextSummary, null, 2)}`,
+      system: [
+        {
+          type: 'text',
+          text: `${SYSTEM_PROMPT}${extraInstructions}`,
+          cache_control: { type: 'ephemeral' }
+        },
+        {
+          type: 'text',
+          text: `USER ACCOUNT & CHAT CONTEXT (READ-ONLY):\n${JSON.stringify(contextSummary)}`
+        }
+      ],
       messages: messagesForClaude
     })
   });
@@ -315,7 +328,7 @@ export default async function handler(req, res) {
       .select('id, sender_role, content, is_ai_generated, is_drop_issue, created_at')
       .eq('conversation_id', conversationId)
       .order('created_at', { ascending: false })
-      .limit(12);
+      .limit(6);
 
     if (msgErr) throw msgErr;
     if (!recentMessages || recentMessages.length === 0) {
