@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { Check, CheckCheck, File, FileText, Image, Download, ExternalLink, AlertCircle } from 'lucide-react';
+import { Check, CheckCheck, File, FileText, Image, Download, ExternalLink, AlertCircle, Bot } from 'lucide-react';
 import { MessageActions } from './MessageActions';
 import { useSupport } from '@/contexts/support-context';
 import { useUserRole } from '@/hooks/useUserRole';
@@ -14,7 +14,9 @@ interface MessageBubbleProps {
 export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
   const { isAdmin, editMessage, deleteMessage } = useSupport();
   const { data: userRole } = useUserRole();
-  const isOwnMessage = message.sender_id === userRole?.userId;
+  const isOwnMessage = isAdmin
+    ? message.sender_role === 'admin'
+    : message.sender_id === userRole?.userId;
   // Admins can edit/delete any message, users can only edit their own user messages
   const canEdit = isAdmin || (isOwnMessage && message.sender_role === 'user');
   const [imageUrl, setImageUrl] = useState<string | null>(null);
@@ -169,6 +171,22 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
             : 'bg-white text-gray-800 rounded-tl-none border border-gray-100 shadow-sm'
         }`}
       >
+        {/* AI Assistant Tag (Admin only) */}
+        {isAdmin && message.is_ai_generated && (
+          <div className="flex items-center gap-1 mb-1.5">
+            <span
+              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold tracking-wide ${
+                isOwnMessage
+                  ? 'bg-white/20 text-white'
+                  : 'bg-indigo-50 text-indigo-700 border border-indigo-200'
+              }`}
+            >
+              <Bot className="w-3 h-3" />
+              AI Assistant
+            </span>
+          </div>
+        )}
+
         {/* Drop Issue Red Tag */}
         {message.is_drop_issue && (
           <div className="flex items-center gap-1 mb-1.5">

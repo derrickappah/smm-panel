@@ -173,6 +173,11 @@ export const ConversationsList: React.FC<ConversationsListProps> = ({
                             Drop Issue
                           </Badge>
                         )}
+                        {conversation.escalated_to_human && (
+                          <Badge className="bg-amber-500 hover:bg-amber-600 text-white text-[10px] h-5 px-1.5 font-bold shadow-xs">
+                            AI Escalated
+                          </Badge>
+                        )}
                       </div>
 
                       {conversation.last_message_at && (

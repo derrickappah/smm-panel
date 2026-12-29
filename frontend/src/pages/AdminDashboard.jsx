@@ -42,6 +42,7 @@ const AdminServices = lazy(() => import('@/pages/admin/AdminServices'));
 const AdminComboBuilder = lazy(() => import('@/pages/admin/AdminComboBuilder'));
 const AdminPromotionPackages = lazy(() => import('@/pages/admin/AdminPromotionPackages'));
 const AdminSupport = lazy(() => import('@/pages/admin/AdminSupport'));
+const AiSupportSettings = lazy(() => import('@/components/support/admin/AiSupportSettings'));
 const AdminReferrals = lazy(() => import('@/pages/admin/AdminReferrals'));
 const AdminSettings = lazy(() => import('@/pages/admin/AdminSettings'));
 const AdminBalanceCheck = lazy(() => import('@/pages/admin/AdminBalanceCheck'));
@@ -724,6 +725,13 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                   <TabsContent value="support" className="mt-0 w-full max-w-full">
                     <Suspense fallback={<ComponentLoader />}>
                       <AdminSupport />
+                    </Suspense>
+                  </TabsContent>
+
+                  {/* AI Support Settings Section */}
+                  <TabsContent value="ai-support-settings" className="mt-0 w-full max-w-full">
+                    <Suspense fallback={<ComponentLoader />}>
+                      <AiSupportSettings />
                     </Suspense>
                   </TabsContent>
 

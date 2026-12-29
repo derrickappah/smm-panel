@@ -33,6 +33,7 @@ import {
   PackageSearch,
   Send,
   Code,
+  Bot,
 } from 'lucide-react';
 
 export const ADMIN_SECTION_MAP = {
@@ -72,6 +73,7 @@ export const ADMIN_SECTION_MAP = {
   'user-transactions': 'user-transactions-search',
   transactions: 'transactions',
   support: 'support',
+  'ai-support-settings': 'ai-support-settings',
   balance: 'balance',
   referrals: 'referrals',
   'activity-logs': 'activity-logs',
@@ -132,6 +134,7 @@ export const ADMIN_SECTION_TITLES = {
   'user-transactions-search': 'User Timeline',
   transactions: 'Transactions',
   support: 'Support Inbox',
+  'ai-support-settings': 'AI Support Settings',
   balance: 'Balance Check',
   faq: 'FAQ Management',
   terms: 'Terms & Conditions',
@@ -258,6 +261,7 @@ export const COLLAPSIBLE_NAV_GROUPS = [
     items: [
       { id: 'payment-methods', label: 'Payment Methods', icon: Wallet, keywords: 'paystack hubtel korapay moolre expresspay' },
       { id: 'site-settings', label: 'Site Settings', icon: Settings, keywords: 'whatsapp telegram turnstile sms' },
+      { id: 'ai-support-settings', label: 'AI Support Settings', icon: Bot, keywords: 'ai claude anthropic auto reply support' },
       { id: 'activity-logs', label: 'Activity Logs', icon: FileText, keywords: 'admin audit history' },
       { id: 'audit', label: 'Security & Audit', icon: ShieldCheck, keywords: 'balance scan anomalies' },
       { id: 'env-settings', label: 'System Config (Env)', icon: Sliders, keywords: 'environment keys secrets' },

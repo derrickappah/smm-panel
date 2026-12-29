@@ -33,6 +33,9 @@ export interface Conversation {
   };
   tags?: string[];
   has_drop_issue?: boolean;
+  ai_paused?: boolean;
+  escalated_to_human?: boolean;
+  escalation_reason?: string | null;
 }
 
 export interface Ticket {
@@ -42,6 +45,9 @@ export interface Ticket {
   subcategory?: string | null;
   order_id?: string | null;
   status: TicketStatus;
+  ai_paused?: boolean;
+  escalated_to_human?: boolean;
+  escalation_reason?: string | null;
   created_at: string;
   updated_at: string;
   last_message_at: string;
@@ -66,6 +72,7 @@ export interface Message {
   read_at: string | null;
   created_at: string;
   is_drop_issue?: boolean;
+  is_ai_generated?: boolean;
   // Optional fields populated by joins
   sender?: {
     id: string;

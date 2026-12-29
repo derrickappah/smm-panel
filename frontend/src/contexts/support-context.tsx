@@ -25,6 +25,25 @@ const sanitizePlainText = (input?: string | null): string => {
   return input.replace(/<[^>]*>/g, '').trim();
 };
 
+// Fire-and-forget trigger for Anthropic AI auto-reply on user support messages
+const triggerAiSupportReply = async (conversationId: string) => {
+  try {
+    const { data: { session } } = await supabase.auth.getSession();
+    if (!session?.access_token) return;
+    await fetch('/api/support/ai-reply', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${session.access_token}`,
+      },
+      body: JSON.stringify({ conversationId }),
+    });
+  } catch (err) {
+    // Non-blocking: if AI reply fails, ticket remains Pending for human admins
+    console.warn('AI support reply trigger failed:', err);
+  }
+};
+
 const SupportContext = createContext<SupportContextType | undefined>(undefined);
 
 export const useSupport = () => {
@@ -213,7 +232,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
           if (msg.is_drop_issue) {
             dropIssueMap[msg.conversation_id] = true;
           }
-          if (!msg.read_at && msg.sender_role === 'user') {
+          if (!msg.read_at && msg.sender_role === 'user' && !msg.is_ai_generated) {
             unreadCountMap[msg.conversation_id] = (unreadCountMap[msg.conversation_id] || 0) + 1;
             if (!unreadLatestMap[msg.conversation_id]) {
               unreadLatestMap[msg.conversation_id] = msg.created_at;
@@ -468,7 +487,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     try {
       let query = supabase
         .from('messages')
-        .select('id, conversation_id, ticket_id, sender_id, sender_role, content, attachment_url, attachment_type, read_at, created_at, is_drop_issue')
+        .select('id, conversation_id, ticket_id, sender_id, sender_role, content, attachment_url, attachment_type, read_at, created_at, is_drop_issue, is_ai_generated')
         .order('created_at', { ascending: false })
         .limit(51);
 
@@ -511,7 +530,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       let query = supabase
         .from('messages')
-        .select('id, conversation_id, ticket_id, sender_id, sender_role, content, attachment_url, attachment_type, read_at, created_at, is_drop_issue')
+        .select('id, conversation_id, ticket_id, sender_id, sender_role, content, attachment_url, attachment_type, read_at, created_at, is_drop_issue, is_ai_generated')
         .lt('created_at', oldestMessage.created_at)
         .order('created_at', { ascending: false })
         .limit(51);
@@ -702,6 +721,11 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
 
       // Mark as read immediately
       await markMessagesAsRead(currentTicket.id, true);
+
+      // Trigger AI auto-reply in the background for non-admin user messages
+      if (!isAdmin && !currentTicket.ai_paused) {
+        triggerAiSupportReply(currentTicket.id);
+      }
     } catch (error: any) {
       console.error('Error sending ticket message:', error);
       toast.error('Failed to send message. Please try again.');
@@ -788,6 +812,11 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       // Mark as read immediately
       await markMessagesAsRead(targetConv.id, false);
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats', 'conversations'] });
+
+      // Trigger AI auto-reply in the background for non-admin live chat messages
+      if (!isAdmin && !targetConv.ai_paused) {
+        triggerAiSupportReply(targetConv.id);
+      }
     } catch (error: any) {
       console.error('Error sending message:', error);
       toast.error('Failed to send message');
@@ -1129,7 +1158,9 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
         .from('messages')
         .select('*', { count: 'exact', head: true })
         .is('read_at', null)
-        .neq('sender_id', userRole.userId);
+        .neq('sender_id', userRole.userId)
+        .eq('sender_role', 'user')
+        .eq('is_ai_generated', false);
 
       if (error) throw error;
       return count || 0;
@@ -1339,6 +1370,8 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       setTickets((prev) => [ticket, ...prev]);
 
       toast.success('Ticket created successfully');
+      // Trigger AI auto-reply in the background for the new ticket
+      triggerAiSupportReply(ticket.id);
       return ticket;
     } catch (error: any) {
       console.error('Error creating ticket:', error);
@@ -1367,7 +1400,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
     try {
       const { data, error } = await supabase
         .from('messages')
-        .select('id, conversation_id, ticket_id, sender_id, sender_role, content, attachment_url, attachment_type, read_at, created_at, is_drop_issue')
+        .select('id, conversation_id, ticket_id, sender_id, sender_role, content, attachment_url, attachment_type, read_at, created_at, is_drop_issue, is_ai_generated')
         .eq('ticket_id', ticketId)
         .order('created_at', { ascending: false })
         .limit(51);
@@ -1662,7 +1695,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
                       last_sender_role: newMessage.sender_role,
                       has_drop_issue: newMessage.is_drop_issue ? true : conv.has_drop_issue,
                       // Increment unread count if message is not from current user
-                      unread_count: (isAdmin ? newMessage.sender_role === 'user' : newMessage.sender_id !== userRole.userId)
+                      unread_count: (!newMessage.is_ai_generated && (isAdmin ? newMessage.sender_role === 'user' : newMessage.sender_id !== userRole.userId))
                         ? (conv.unread_count || 0) + 1
                         : conv.unread_count
                     }

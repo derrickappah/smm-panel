@@ -1,5 +1,7 @@
-import React, { useState } from 'react';
-import { ChevronDown, ChevronUp, ArrowLeft } from 'lucide-react';
+import React, { useState, useEffect } from 'react';
+import { ChevronDown, ChevronUp, ArrowLeft, Bot, BotOff } from 'lucide-react';
+import { supabase } from '@/lib/supabase';
+import { toast } from 'sonner';
 import { Button } from '@/components/ui/button';
 import { Badge } from '@/components/ui/badge';
 import { ConnectionStatus } from '../ConnectionStatus';
@@ -31,6 +33,36 @@ export const ConversationHeader: React.FC<ConversationHeaderProps> = ({
   onBackToList,
 }) => {
   const [isCollapsed, setIsCollapsed] = useState(true); // Collapsed by default
+  const [aiPaused, setAiPaused] = useState(Boolean(conversation.ai_paused));
+  const [isTogglingAi, setIsTogglingAi] = useState(false);
+
+  useEffect(() => {
+    setAiPaused(Boolean(conversation.ai_paused));
+  }, [conversation.id, conversation.ai_paused]);
+
+  const handleToggleAi = async () => {
+    const nextPaused = !aiPaused;
+    setIsTogglingAi(true);
+    try {
+      const updatePayload: Record<string, any> = { ai_paused: nextPaused };
+      if (!nextPaused) {
+        updatePayload.escalated_to_human = false;
+        updatePayload.escalation_reason = null;
+      }
+      const { error } = await supabase
+        .from('conversations')
+        .update(updatePayload)
+        .eq('id', conversation.id);
+      if (error) throw error;
+      setAiPaused(nextPaused);
+      toast.success(nextPaused ? 'AI paused for this chat' : 'AI resumed for this chat');
+    } catch (err) {
+      console.error('Failed to toggle AI:', err);
+      toast.error('Failed to update AI status');
+    } finally {
+      setIsTogglingAi(false);
+    }
+  };
 
   return (
     <div className="border-b border-gray-200 bg-white">
@@ -59,6 +91,11 @@ export const ConversationHeader: React.FC<ConversationHeaderProps> = ({
                   Drop Issue
                 </Badge>
               )}
+              {conversation.escalated_to_human && (
+                <Badge className="bg-amber-500 hover:bg-amber-600 text-white text-[11px] h-5 px-2 font-bold shadow-xs shrink-0">
+                  AI Escalated
+                </Badge>
+              )}
             </div>
             <div className="flex items-center gap-2 mt-0.5">
               <span className="text-xs text-gray-500">Member ID: {conversation.user_id.substring(0, 8)}...</span>
@@ -69,6 +106,21 @@ export const ConversationHeader: React.FC<ConversationHeaderProps> = ({
         </div>
         
         <div className="flex items-center gap-2 flex-shrink-0">
+          <Button
+            variant="outline"
+            size="sm"
+            onClick={handleToggleAi}
+            disabled={disabled || isTogglingAi}
+            className={`h-9 gap-1.5 ${
+              aiPaused
+                ? 'border-amber-200 text-amber-700 hover:bg-amber-50'
+                : 'border-indigo-200 text-indigo-700 hover:bg-indigo-50'
+            }`}
+            title={aiPaused ? 'AI is paused — click to resume' : 'AI is active — click to pause'}
+          >
+            {aiPaused ? <BotOff className="h-4 w-4" /> : <Bot className="h-4 w-4" />}
+            <span className="hidden sm:inline">{aiPaused ? 'Resume AI' : 'Pause AI'}</span>
+          </Button>
           {conversation.status !== 'resolved' && (
             <Button
               variant="outline"
@@ -96,6 +148,14 @@ export const ConversationHeader: React.FC<ConversationHeaderProps> = ({
           </Button>
         </div>
       </div>
+
+      {/* Escalation reason banner */}
+      {conversation.escalated_to_human && conversation.escalation_reason && (
+        <div className="px-4 py-2 bg-amber-50 border-t border-amber-200 text-xs text-amber-900 flex items-center gap-2">
+          <span className="font-semibold shrink-0">AI Escalation Reason:</span>
+          <span className="truncate">{conversation.escalation_reason}</span>
+        </div>
+      )}
 
       {/* Collapsible content */}
       {!isCollapsed && (
