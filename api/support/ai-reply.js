@@ -97,7 +97,7 @@ async function resolveAiSenderId(supabase) {
 }
 
 const ORDER_SELECT_FIELDS =
-  'id, user_id, service_id, service_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at, last_status_check, dynamic_provider, dynamic_order_id, oldsmm_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmgen_order_id, api_order_id';
+  'id, user_id, service_id, promotion_package_id, service_name, combo_name, status, quantity, remains, start_count, total_cost, refund_status, link, created_at, completed_at, last_status_check, dynamic_provider, dynamic_order_id, oldsmm_order_id, smmcost_order_id, jbsmmpanel_order_id, worldofsmm_order_id, g1618_order_id, apiowner_order_id, tiksta_order_id, smmraja_order_id, smmtake_order_id, quickmedia_order_id, smmgen_order_id, api_order_id';
 
 /**
  * Live provider status check with strict 3-second timeout.
@@ -229,9 +229,11 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
     if (ordersErr) console.warn('[AI Support] Orders fetch error:', ordersErr.message);
     if (recentOrders) context.recentOrders = recentOrders;
 
-    // Attach service metadata (name, description, ai_refill_override)
+    // Attach service metadata from `services` AND `promotion_packages`
     const allOrders = [...context.mentionedOrders, ...context.recentOrders];
     const serviceIds = Array.from(new Set(allOrders.map((o) => o.service_id).filter(Boolean)));
+    const promoIds = Array.from(new Set(allOrders.map((o) => o.promotion_package_id).filter(Boolean)));
+
     if (serviceIds.length > 0) {
       const { data: servicesData } = await supabase
         .from('services')
@@ -246,6 +248,27 @@ async function fetchUserContext(supabase, userId, latestUserText = '') {
             o.service_name = svc.name || o.service_name;
             o.service_description = typeof svc.description === 'string' ? svc.description.slice(0, 700) : null;
             o.service_profile = parseServiceProfile(svc, o);
+          }
+        }
+      }
+    }
+
+    if (promoIds.length > 0) {
+      const { data: promosData } = await supabase
+        .from('promotion_packages')
+        .select('id, name, description, platform, service_type')
+        .in('id', promoIds);
+      if (promosData && promosData.length > 0) {
+        const promoMap = new Map(promosData.map((p) => [p.id, p]));
+        for (const o of allOrders) {
+          if (!o._service && o.promotion_package_id) {
+            const promo = promoMap.get(o.promotion_package_id);
+            if (promo) {
+              o._service = promo;
+              o.service_name = promo.name || o.service_name || o.combo_name;
+              o.service_description = typeof promo.description === 'string' ? promo.description.slice(0, 700) : null;
+              o.service_profile = parseServiceProfile(promo, o);
+            }
           }
         }
       }
