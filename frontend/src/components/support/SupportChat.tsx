@@ -212,44 +212,13 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
   };
 
   return (
-    <div className="flex flex-col h-full min-h-0 bg-white relative font-[-apple-system,BlinkMacSystemFont,'SF_Pro_Text','Segoe_UI',Roboto,sans-serif]">
-      {/* iMessage Header - Only show if not hidden */}
-      {!hideHeader && (
-        <div className="flex-shrink-0 bg-[#F7F7F7]/95 backdrop-blur-md border-b border-gray-200/80 px-3 py-2 flex items-center justify-between z-30 sticky top-0">
-          <button
-            type="button"
-            onClick={() => navigate(-1)}
-            className="flex items-center text-[#007AFF] hover:opacity-75 transition-opacity p-1 -ml-1"
-            aria-label="Go back"
-          >
-            <ChevronLeft className="w-7 h-7 stroke-[2.2]" />
-          </button>
-
-          <div className="flex flex-col items-center justify-center flex-1 min-w-0">
-            <div
-              className="w-[52px] h-[52px] rounded-full flex items-center justify-center text-white font-semibold text-[18px]"
-              style={{ background: 'linear-gradient(135deg, #9aa4b2, #6b7585)' }}
-            >
-              BS
-            </div>
-            <div className="flex items-center gap-0.5 mt-1">
-              <span className="text-[12px] font-medium text-black truncate">BoostUp Support</span>
-              <span className="text-[#8e8e93] text-[12px]">›</span>
-            </div>
-          </div>
-
-          <div className="w-8 flex justify-end">
-            <MessageSearch />
-          </div>
-        </div>
-      )}
-
+    <div className="flex flex-col h-full min-h-0 bg-white relative overflow-x-hidden font-[-apple-system,BlinkMacSystemFont,'SF_Pro_Text','Segoe_UI',Roboto,sans-serif]">
       {/* Messages area */}
       <div
         ref={messagesContainerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto px-3 sm:px-4 py-3 bg-white scroll-smooth"
-        style={{ scrollbarWidth: 'thin' }}
+        className="flex-1 overflow-y-auto overflow-x-hidden px-4 sm:px-5 py-3 bg-white scroll-smooth"
+        style={{ scrollbarWidth: 'thin', touchAction: 'pan-y' }}
       >
         {hasMoreMessages && (
           <div className="flex justify-center mb-3">
