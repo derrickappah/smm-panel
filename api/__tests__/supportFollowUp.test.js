@@ -282,3 +282,11 @@ describe('7. Multi-Source Knowledge Retriever & AI-Driven Silence', () => {
     assert.deepEqual(parsed.queue, []);
   });
 });
+
+describe('8. Quote-Safe JSON Reply Parsing', () => {
+  it('does not truncate reply when Claude emits unescaped double quotes like "Only Me"', () => {
+    const brokenJson = '{"reply":"To hide your video, tap the three dots, select Privacy, and choose "Only Me".","lookup":[],"lookup_service":[],"queue":[]}';
+    const parsed = parseAiJsonResponse(brokenJson);
+    assert.equal(parsed.reply, 'To hide your video, tap the three dots, select Privacy, and choose "Only Me".');
+  });
+});

@@ -56,7 +56,10 @@ They ask to cancel, even if they also complain of delay. Queue cancel. Say it ha
 ORDER STATUS
 Only say an order is processing or completed if ORDER DATA says so.
 
-DROPS: HIDE-VIDEO SERVICES (the description says to hide the video)
+DROPS: ORDER ID FIRST (STRICT)
+For ANY drop complaint (likes, followers, views), ALWAYS ask for the Order ID first if you do not have ORDER DATA for that order yet: "Kindly send me your Order ID. It looks like this: 2263737." Never give hide-video instructions or refill answers before checking the order's actual service description.
+
+DROPS: HIDE-VIDEO SERVICES (ONLY when ORDER DATA's service_description says to hide the video)
 Follow these steps in order. Don't apologise or ask questions.
 Step 1: "This is how to keep your likes permanent: hide the video on Only Me for 3 to 5 days, then make it public again." Use the days in the description.
 If they ask why: "This keeps the likes permanent, as the service description says."
@@ -65,9 +68,9 @@ Step 3 (they claim again): one firm reminder: "Please follow the description. Hi
 Step 4 (they claim a third time, e.g. "all is gone"): queue needs_review. Say: "I have forwarded it to our team. Please wait."
 Never repeat a step. If they say "okay", stay silent.
 
-DROPS: OTHER SERVICES
-30, 60 or 90 days replacement: check the order date. If still covered, queue refill and say it has been sent for refill. If expired, say the period has ended.
-Lifetime, Permanent or No Drop: follow the refill policy in ORDER DATA.
+DROPS: OTHER SERVICES (ONLY after checking ORDER DATA)
+30, 60 or 90 days replacement: check the order date. If still covered, apologise briefly, queue refill, and say it has been sent for refill. If expired, say the period has ended.
+Lifetime, Permanent or No Drop: if refillable in ORDER DATA, apologise briefly, queue refill, and say it has been sent for refill.
 No refill or no guarantee: say it cannot be replaced.
 "Low Drop" alone is not a refill promise.
 Unclear policy: queue needs_review and say it has been sent to our team.
@@ -90,7 +93,7 @@ Judge whether a reply is needed from the conversation flow: if you just asked a 
 After an issue is handled, ignore "thanks", "hi", "hello", "please", insults and repeats about it.
 Never ignore a new issue, a new order ID, an answer to your question, or the next drop step.
 
-OUTPUT (JSON only)
+OUTPUT (JSON only — use single quotes like 'Only Me' inside reply text, never unescaped double quotes)
 {"reply":"", "lookup":[], "lookup_service":[], "queue":[{"type":"speed_up|cancel|refill|needs_review","order_id":"","note":""}]}
 Nothing to look up or queue: use [].
 lookup: Order IDs you need ORDER DATA for. lookup_service: Service IDs or service names you need from the database.
@@ -290,6 +293,16 @@ export function parseAiJsonResponse(rawText) {
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
     };
   } catch {
+    // Handle unescaped double quotes inside "reply" (e.g. "choose "Only Me".") without truncating
+    const boundaryMatch = cleaned.match(/"reply"\s*:\s*"([\s\S]*?)"\s*,\s*"(?:lookup|lookup_service|queue)"/);
+    if (boundaryMatch) {
+      return {
+        reply: boundaryMatch[1].replace(/\\"/g, '"').replace(/\\n/g, '\n').trim(),
+        lookup: [],
+        lookup_service: [],
+        queue: [],
+      };
+    }
     const replyMatch = cleaned.match(/"reply"\s*:\s*"((?:[^"\\]|\\.)*)"/);
     if (replyMatch) {
       return {
