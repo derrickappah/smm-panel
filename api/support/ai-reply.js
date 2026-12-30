@@ -290,7 +290,7 @@ async function callAnthropic(messagesForClaude, orderDataBlock, settings) {
   if (orderDataBlock) {
     systemBlocks.push({
       type: 'text',
-      text: `ORDER DATA:\n${JSON.stringify(orderDataBlock)}`,
+      text: `ORDER DATA (ALREADY LOOKED UP — DO NOT PUT THESE IDs IN "lookup", ANSWER THE CUSTOMER NOW IN "reply"):\n${JSON.stringify(orderDataBlock)}`,
     });
   }
 
@@ -530,19 +530,21 @@ export default async function handler(req, res) {
       // Pass 1: Call Claude
       let aiResult = await callAnthropic(messagesForClaude, orderDataBlock, aiSettings);
 
-      // Pass 2 (Part 2 #1): If Claude requested additional `lookup` IDs, fetch them and call Claude again
-      if (aiResult.lookup && aiResult.lookup.length > 0) {
+      // Pass 2 (Part 2 #1): If Claude requested `lookup` IDs and returned empty reply, fetch any missing IDs and re-call Claude
+      if (aiResult.lookup && aiResult.lookup.length > 0 && !aiResult.reply) {
         const newIds = aiResult.lookup.filter((id) => !foundOrdersMap.has(String(id)));
+        let extraNotFound = [];
         if (newIds.length > 0) {
           const { foundOrders, notFoundIds } = await fetchOrdersByIds(supabase, conversation.user_id, newIds);
+          extraNotFound = notFoundIds;
           for (const o of foundOrders) {
             foundOrdersMap.set(String(o.order_id_queried), o);
             foundOrdersMap.set(String(o.id), o);
           }
-          const allFound = Array.from(new Map(Array.from(foundOrdersMap.values()).map((o) => [o.id, o])).values());
-          orderDataBlock = formatOrderDataForPrompt(allFound, notFoundIds);
-          aiResult = await callAnthropic(messagesForClaude, orderDataBlock, aiSettings);
         }
+        const allFound = Array.from(new Map(Array.from(foundOrdersMap.values()).map((o) => [o.id, o])).values());
+        orderDataBlock = formatOrderDataForPrompt(allFound, extraNotFound);
+        aiResult = await callAnthropic(messagesForClaude, orderDataBlock, aiSettings);
       }
 
       // Persist any queued complaints (Part 2 #5 & #6)
