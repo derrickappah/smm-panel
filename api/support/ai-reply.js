@@ -299,6 +299,11 @@ export function parseAiJsonResponse(rawText) {
         queue: [],
       };
     }
+    // If Claude replied in plain text (not JSON), use it instead of silently dropping it!
+    if (cleaned && !cleaned.startsWith('{')) {
+      return { reply: cleaned, lookup: [], lookup_service: [], queue: [] };
+    }
+    console.warn('[AI Support] Failed to parse JSON response:', cleaned.slice(0, 200));
     return { reply: '', lookup: [], lookup_service: [], queue: [] };
   }
 }
