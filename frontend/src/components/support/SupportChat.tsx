@@ -226,12 +226,15 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
           </button>
 
           <div className="flex flex-col items-center justify-center flex-1 min-w-0">
-            <div className="w-10 h-10 rounded-full bg-gradient-to-b from-[#A0A4AB] to-[#848890] flex items-center justify-center text-white font-semibold text-sm tracking-tight shadow-xs">
+            <div
+              className="w-[52px] h-[52px] rounded-full flex items-center justify-center text-white font-semibold text-[18px]"
+              style={{ background: 'linear-gradient(135deg, #9aa4b2, #6b7585)' }}
+            >
               BS
             </div>
             <div className="flex items-center gap-0.5 mt-1">
-              <span className="text-[12px] font-medium text-gray-900 truncate">BoostUp Support</span>
-              <ChevronRight className="w-3 h-3 text-gray-400" />
+              <span className="text-[12px] font-medium text-black truncate">BoostUp Support</span>
+              <span className="text-[#8e8e93] text-[12px]">›</span>
             </div>
           </div>
 
@@ -324,7 +327,7 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
       )}
 
       {/* iMessage Input Area */}
-      <div className="bg-white px-3 py-2.5 flex-shrink-0 border-t border-gray-200/80">
+      <div className="bg-[#f9f9f9] px-3 py-2.5 flex-shrink-0 border-t border-[#d1d1d6]">
         {attachmentUrl && (
           <div className="mb-2 mx-2 p-2 bg-gray-50 rounded-xl border border-gray-200 flex items-center gap-2 text-sm text-gray-600">
             <Paperclip className="w-4 h-4 text-[#007AFF]" />

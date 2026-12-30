@@ -4,6 +4,7 @@ import { MessageActions } from './MessageActions';
 import { useSupport } from '@/contexts/support-context';
 import { useUserRole } from '@/hooks/useUserRole';
 import { supabase } from '@/lib/supabase';
+import './imessage.css';
 import type { Message } from '@/types/support';
 import { formatDistanceToNow } from 'date-fns';
 
@@ -168,13 +169,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
       setImageLoading(false);
     }
   }, [message.attachment_url, message.attachment_type]);  return (
-    <div className={`flex flex-col ${isOwnMessage ? 'items-end' : 'items-start'} ${isLastInGroup ? 'mb-3' : 'mb-1'} px-1 group`}>
+    <div className={`flex flex-col ${isOwnMessage ? 'items-end' : 'items-start'} ${isLastInGroup ? 'mb-2.5' : 'mb-0.5'} px-2 group`}>
       <div
-        className={`max-w-[82%] sm:max-w-[72%] rounded-[20px] px-3.5 py-2 relative transition-all ${
-          isOwnMessage
-            ? `bg-[#007AFF] text-white ${isLastInGroup ? 'rounded-br-[5px]' : ''}`
-            : `bg-[#E9E9EB] text-[#000000] ${isLastInGroup ? 'rounded-bl-[5px]' : ''}`
-        }`}
+        className={`imsg-bubble max-w-[78%] sm:max-w-[72%] ${
+          isOwnMessage ? 'imsg-me' : 'imsg-them'
+        } ${isLastInGroup ? 'imsg-tail' : ''}`}
       >
         {/* AI Assistant Tag (Admin only) */}
         {isAdmin && message.is_ai_generated && (
