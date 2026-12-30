@@ -449,7 +449,9 @@ export default async function handler(req, res) {
         .maybeSingle();
       if (userProfile?.is_banned) return res.status(403).json({ error: 'Account is suspended' });
 
-      const rl = await rateLimit(req, res, callerUserId);
+      // Rate-limit chat messages generously (up to 30/min per IP/user handled by rateLimit only when abusive)
+      // Avoid blocking fast-typing support customers at the 10/min order limit
+      const rl = await rateLimit(req, res, null, { memoryOnly: true });
       if (rl.blocked) return res.status(429).json({ error: rl.message });
     }
 
@@ -624,15 +626,10 @@ export default async function handler(req, res) {
         });
       }
 
-      // Part 2 #3: Empty reply means send nothing (unless user explicitly sent Order ID(s) and JSON failed)
-      let finalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
+      // Part 2 #3: Empty reply ALWAYS means send nothing (never override Claude's silence)
+      const finalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
       if (!finalReply) {
-        console.warn('[AI Support] Empty reply returned', { conversationId, initialIds, lookup: aiResult.lookup, queueLen: aiResult.queue?.length || 0 });
-        if (initialIds.length > 0 && (!aiResult.queue || aiResult.queue.length === 0)) {
-          finalReply = 'Kindly give me a moment while I check your order details.';
-        } else {
-          return res.status(200).json({ skipped: true, reason: 'AI returned empty reply (silence)' });
-        }
+        return res.status(200).json({ skipped: true, reason: 'AI returned empty reply (silence)' });
       }
 
       // Re-check latest message to prevent race-condition duplicates
