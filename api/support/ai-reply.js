@@ -21,6 +21,7 @@ import {
 } from '../utils/orderProviderRouter.js';
 import { parseServiceProfile } from '../utils/serviceKnowledge.js';
 import { isNoReplyAcknowledgment } from '../utils/supportContextHelpers.js';
+import { retrieveRelevantKnowledge, fetchServicesByQuery } from '../utils/knowledgeRetriever.js';
 
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
@@ -28,11 +29,12 @@ const MAX_USER_MSG_CHARS = 1500;
 const SESSION_RESET_HOURS = 6;
 const inFlightConversations = new Set();
 
-const SYSTEM_PROMPT = `ROLE
-You are the customer support for our boosting site, Boost. Customers write poor English or Pidgin, so work out what they MEAN, not the exact words. The examples below are not the only ways they will say things.
-
-STYLE
-Short, polite and straight. Solve the issue, then stop. Never name our providers.
+const SYSTEM_PROMPT = `ROLE & OPERATING STANDARD (HIGHEST PRIORITY)
+You are the official AI customer support specialist for BoostUpGH (Boost). Customers write poor English or Ghanaian Pidgin, so work out what they MEAN, not just the exact words.
+- Use ALL provided ORDER DATA and KNOWLEDGE BASE (active service alerts, recent updates, FAQs, KB articles, and exact service descriptions). Cross-check everything; newer dated updates override older ones. Never invent missing info or apply one service's rules to another.
+- Reason independently across the full conversation history: track every Order ID, service, complaint, drop step, and collective reference ("both", "all", "the others"). Never make customers repeat info already provided.
+- Verify before claiming: only state an order is processing/completed or queued if ORDER DATA confirms it. Never name our providers.
+- Internal reasoning is thorough, but customer replies must be short, polite, natural, and direct (1-2 sentences). Solve the issue, then stop.
 
 MANY COMPLAINTS
 Read the whole message and find EVERY issue and EVERY order ID. Answer all of them in one reply.
@@ -89,8 +91,9 @@ After an issue is handled, ignore "thanks", "hi", "hello", "please", insults and
 Never ignore a new issue, a new order ID, an answer to your question, or the next drop step.
 
 OUTPUT (JSON only)
-{"reply":"", "lookup":[], "queue":[{"type":"speed_up|cancel|refill|needs_review","order_id":"","note":""}]}
+{"reply":"", "lookup":[], "lookup_service":[], "queue":[{"type":"speed_up|cancel|refill|needs_review","order_id":"","note":""}]}
 Nothing to look up or queue: use [].
+lookup: Order IDs you need ORDER DATA for. lookup_service: Service IDs or service names you need from the database.
 note: the customer's main complaint. For needs_review, add what you told them, what they say they did and why it needs review.
 Empty reply means send nothing.`;
 
@@ -283,6 +286,7 @@ export function parseAiJsonResponse(rawText) {
     return {
       reply: typeof parsed.reply === 'string' ? parsed.reply.trim() : '',
       lookup: Array.isArray(parsed.lookup) ? parsed.lookup.map((x) => String(x).trim()).filter(Boolean) : [],
+      lookup_service: Array.isArray(parsed.lookup_service) ? parsed.lookup_service.map((x) => String(x).trim()).filter(Boolean) : [],
       queue: Array.isArray(parsed.queue) ? parsed.queue : [],
     };
   } catch {
@@ -291,14 +295,15 @@ export function parseAiJsonResponse(rawText) {
       return {
         reply: replyMatch[1].replace(/\\"/g, '"').replace(/\\n/g, '\n').trim(),
         lookup: [],
+        lookup_service: [],
         queue: [],
       };
     }
-    return { reply: '', lookup: [], queue: [] };
+    return { reply: '', lookup: [], lookup_service: [], queue: [] };
   }
 }
 
-async function callAnthropic(messagesForClaude, orderDataBlock, settings) {
+async function callAnthropic(messagesForClaude, contextPayload, settings) {
   const apiKey = process.env.ANTHROPIC_API_KEY;
   if (!apiKey) throw new Error('ANTHROPIC_API_KEY is not configured');
 
@@ -308,18 +313,22 @@ async function callAnthropic(messagesForClaude, orderDataBlock, settings) {
     ? Math.max(Number(settings?.max_tokens) || 1024, 1024)
     : Math.max(Number(settings?.max_tokens) || 700, 700);
 
+  const extraInstructions = settings?.custom_instructions?.trim()
+    ? `\n\nSTORE UPDATES & ADMIN OVERRIDES:\n${settings.custom_instructions.trim()}`
+    : '';
+
   const systemBlocks = [
     {
       type: 'text',
-      text: SYSTEM_PROMPT,
+      text: `${SYSTEM_PROMPT}${extraInstructions}`,
       cache_control: { type: 'ephemeral' },
     },
   ];
 
-  if (orderDataBlock) {
+  if (contextPayload) {
     systemBlocks.push({
       type: 'text',
-      text: `ORDER DATA (ALREADY LOOKED UP — DO NOT PUT THESE IDs IN "lookup", ANSWER THE CUSTOMER NOW IN "reply"):\n${JSON.stringify(orderDataBlock)}`,
+      text: `LIVE DATABASE CONTEXT (ALREADY LOOKED UP — DO NOT RE-REQUEST THESE IN "lookup" OR "lookup_service", ANSWER DIRECTLY IN "reply"):\n${JSON.stringify(contextPayload)}`,
     });
   }
 
@@ -446,7 +455,7 @@ export default async function handler(req, res) {
 
     const { data: aiSettings } = await supabase
       .from('ai_support_settings')
-      .select('enabled, audience, allowed_emails, model, auto_escalate, max_tokens')
+      .select('enabled, audience, allowed_emails, model, auto_escalate, custom_instructions, max_tokens')
       .eq('id', 1)
       .maybeSingle();
 
@@ -513,11 +522,6 @@ export default async function handler(req, res) {
     const sessionMessages = orderedMessages.filter((m) => new Date(m.created_at).getTime() >= cutoffMs);
     const latestText = (lastMessage.content || '').trim();
 
-    // Code-level token saver (no AI call on bare "hi", "??", "ok", "thanks", or exact repeats)
-    if (lastMessage.attachment_type !== 'image' && shouldSkipInCode(sessionMessages, latestText)) {
-      return res.status(200).json({ skipped: true, reason: 'Filtered in code (no reply needed)' });
-    }
-
     if (inFlightConversations.has(conversationId)) {
       return res.status(200).json({ skipped: true, reason: 'AI reply already in progress' });
     }
@@ -542,46 +546,71 @@ export default async function handler(req, res) {
         return res.status(200).json({ skipped: true, reason: 'No text content' });
       }
 
-      // Pre-fetch any Order IDs in the latest message (or previous 2 user messages for replies like "both" / "yes")
-      const priorUserText = sessionMessages
-        .slice(0, -1)
+      // Pre-fetch ALL Order IDs mentioned across the entire 6-hour session window
+      // so collective references ("both", "all", "the others") always have complete ORDER DATA
+      const allSessionUserText = sessionMessages
         .filter((m) => m.sender_role === 'user')
-        .slice(-2)
         .map((m) => m.content || '')
         .join(' ');
       const initialIds = extractOrderIds(latestText).length > 0
-        ? extractOrderIds(latestText)
-        : extractOrderIds(priorUserText);
+        ? Array.from(new Set([...extractOrderIds(latestText), ...extractOrderIds(allSessionUserText)])).slice(0, 10)
+        : extractOrderIds(allSessionUserText).slice(0, 10);
+
       let foundOrdersMap = new Map();
       let orderDataBlock = null;
 
+      const [ordersLookupRes, knowledgeBlock] = await Promise.all([
+        initialIds.length > 0
+          ? fetchOrdersByIds(supabase, conversation.user_id, initialIds)
+          : Promise.resolve({ foundOrders: [], notFoundIds: [] }),
+        retrieveRelevantKnowledge(supabase, { userText: latestText }),
+      ]);
+
       if (initialIds.length > 0) {
-        const { foundOrders, notFoundIds } = await fetchOrdersByIds(supabase, conversation.user_id, initialIds);
-        for (const o of foundOrders) {
+        for (const o of ordersLookupRes.foundOrders) {
           foundOrdersMap.set(String(o.order_id_queried), o);
           foundOrdersMap.set(String(o.id), o);
         }
-        orderDataBlock = formatOrderDataForPrompt(foundOrders, notFoundIds);
+        orderDataBlock = formatOrderDataForPrompt(ordersLookupRes.foundOrders, ordersLookupRes.notFoundIds);
       }
 
-      // Pass 1: Call Claude
-      let aiResult = await callAnthropic(messagesForClaude, orderDataBlock, aiSettings);
+      let contextPayload = {
+        ...(orderDataBlock ? { ORDER_DATA: orderDataBlock } : {}),
+        KNOWLEDGE_BASE: knowledgeBlock,
+      };
 
-      // Pass 2 (Part 2 #1): If Claude requested `lookup` IDs and returned empty reply, fetch any missing IDs and re-call Claude
-      if (aiResult.lookup && aiResult.lookup.length > 0 && !aiResult.reply) {
-        const newIds = aiResult.lookup.filter((id) => !foundOrdersMap.has(String(id)));
+      // Pass 1: Call Claude
+      let aiResult = await callAnthropic(messagesForClaude, contextPayload, aiSettings);
+
+      // Pass 2: If Claude requested `lookup` (Order IDs) or `lookup_service` (Service IDs/names) with empty reply, fetch and re-call
+      const needsOrderLookup = aiResult.lookup && aiResult.lookup.length > 0;
+      const needsServiceLookup = aiResult.lookup_service && aiResult.lookup_service.length > 0;
+      if ((needsOrderLookup || needsServiceLookup) && !aiResult.reply) {
         let extraNotFound = [];
-        if (newIds.length > 0) {
-          const { foundOrders, notFoundIds } = await fetchOrdersByIds(supabase, conversation.user_id, newIds);
-          extraNotFound = notFoundIds;
-          for (const o of foundOrders) {
-            foundOrdersMap.set(String(o.order_id_queried), o);
-            foundOrdersMap.set(String(o.id), o);
+        if (needsOrderLookup) {
+          const newIds = aiResult.lookup.filter((id) => !foundOrdersMap.has(String(id)));
+          if (newIds.length > 0) {
+            const { foundOrders, notFoundIds } = await fetchOrdersByIds(supabase, conversation.user_id, newIds);
+            extraNotFound = notFoundIds;
+            for (const o of foundOrders) {
+              foundOrdersMap.set(String(o.order_id_queried), o);
+              foundOrdersMap.set(String(o.id), o);
+            }
           }
         }
+        const lookedUpServices = needsServiceLookup
+          ? await fetchServicesByQuery(supabase, aiResult.lookup_service)
+          : [];
+
         const allFound = Array.from(new Map(Array.from(foundOrdersMap.values()).map((o) => [o.id, o])).values());
-        orderDataBlock = formatOrderDataForPrompt(allFound, extraNotFound);
-        aiResult = await callAnthropic(messagesForClaude, orderDataBlock, aiSettings);
+        contextPayload = {
+          ...(allFound.length > 0 || extraNotFound.length > 0
+            ? { ORDER_DATA: formatOrderDataForPrompt(allFound, extraNotFound) }
+            : {}),
+          ...(lookedUpServices.length > 0 ? { SERVICE_LOOKUP_DATA: lookedUpServices } : {}),
+          KNOWLEDGE_BASE: knowledgeBlock,
+        };
+        aiResult = await callAnthropic(messagesForClaude, contextPayload, aiSettings);
       }
 
       // Persist any queued complaints (Part 2 #5 & #6)

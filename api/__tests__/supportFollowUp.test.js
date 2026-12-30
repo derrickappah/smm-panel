@@ -20,7 +20,8 @@ import {
   isIncompleteDeliveryReport,
   isNewIssueAfterClosure,
 } from '../utils/supportContextHelpers.js';
-import { shouldSkipInCode } from '../support/ai-reply.js';
+import { shouldSkipInCode, parseAiJsonResponse } from '../support/ai-reply.js';
+import { extractSearchKeywords } from '../utils/knowledgeRetriever.js';
 
 describe('1. Provider Routing (Never Guesses)', () => {
   it('routes SMMGen order strictly to smmgen', () => {
@@ -265,5 +266,19 @@ describe('6. Context-Aware Silence (Conversation State)', () => {
     assert.equal(shouldSkipInCode(closedHistory, 'ok'), true);
     assert.equal(shouldSkipInCode(closedHistory, 'thanks'), true);
     assert.equal(shouldSkipInCode(closedHistory, '??'), true);
+  });
+});
+
+describe('7. Multi-Source Knowledge Retriever & AI-Driven Silence', () => {
+  it('extracts meaningful keywords and strips stop words / order IDs', () => {
+    const kws = extractSearchKeywords('please my tiktok likes 12328624 are dropping');
+    assert.deepEqual(kws, ['tiktok', 'likes', 'dropping']);
+  });
+
+  it('parses lookup_service and AI-decided empty reply silence cleanly', () => {
+    const parsed = parseAiJsonResponse('{"reply":"","lookup":[],"lookup_service":["tiktok permanent followers"],"queue":[]}');
+    assert.equal(parsed.reply, '');
+    assert.deepEqual(parsed.lookup_service, ['tiktok permanent followers']);
+    assert.deepEqual(parsed.queue, []);
   });
 });
