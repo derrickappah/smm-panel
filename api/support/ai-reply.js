@@ -540,17 +540,25 @@ export default async function handler(req, res) {
 
     try {
       // Build alternating user/assistant history for Claude
+      // Format prior assistant turns as valid JSON so Claude stays in strict JSON mode on every turn
       const messagesForClaude = [];
       for (const msg of sessionMessages) {
         const role = msg.sender_role === 'user' ? 'user' : 'assistant';
         const rawText = (msg.content || '').trim();
         if (!rawText) continue;
-        const text = rawText.length > MAX_USER_MSG_CHARS ? `${rawText.slice(0, MAX_USER_MSG_CHARS)}...` : rawText;
+        const truncated = rawText.length > MAX_USER_MSG_CHARS ? `${rawText.slice(0, MAX_USER_MSG_CHARS)}...` : rawText;
         if (messagesForClaude.length === 0 && role !== 'user') continue;
 
+        const text = role === 'assistant'
+          ? JSON.stringify({ reply: truncated, lookup: [], lookup_service: [], queue: [] })
+          : truncated;
+
         const prev = messagesForClaude[messagesForClaude.length - 1];
-        if (prev && prev.role === role) prev.content += `\n${text}`;
-        else messagesForClaude.push({ role, content: text });
+        if (prev && prev.role === role) {
+          prev.content = role === 'assistant' ? text : `${prev.content}\n${text}`;
+        } else {
+          messagesForClaude.push({ role, content: text });
+        }
       }
 
       if (messagesForClaude.length === 0) {
