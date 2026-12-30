@@ -515,8 +515,16 @@ export default async function handler(req, res) {
         return res.status(200).json({ skipped: true, reason: 'No text content' });
       }
 
-      // Pre-fetch any Order IDs already present in the latest message so we save a round-trip
-      const initialIds = extractOrderIds(latestText);
+      // Pre-fetch any Order IDs in the latest message (or previous 2 user messages for replies like "both" / "yes")
+      const priorUserText = sessionMessages
+        .slice(0, -1)
+        .filter((m) => m.sender_role === 'user')
+        .slice(-2)
+        .map((m) => m.content || '')
+        .join(' ');
+      const initialIds = extractOrderIds(latestText).length > 0
+        ? extractOrderIds(latestText)
+        : extractOrderIds(priorUserText);
       let foundOrdersMap = new Map();
       let orderDataBlock = null;
 
