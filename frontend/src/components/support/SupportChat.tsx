@@ -395,8 +395,6 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
           </div>
         </form>
       </div>
-        </form>
-      </div>
     </div>
   );
 };
