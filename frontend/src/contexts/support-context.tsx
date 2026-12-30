@@ -1704,7 +1704,7 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
                       last_sender_role: newMessage.sender_role,
                       has_drop_issue: newMessage.is_drop_issue ? true : conv.has_drop_issue,
                       // Increment unread count if message is not from current user
-                      unread_count: (!newMessage.is_ai_generated && (isAdmin ? newMessage.sender_role === 'user' : newMessage.sender_id !== userRole.userId))
+                      unread_count: (newMessage.is_ai_generated || (isAdmin && newMessage.sender_role === 'admin')) ? 0 : (!newMessage.is_ai_generated && (isAdmin ? newMessage.sender_role === 'user' : newMessage.sender_id !== userRole.userId))
                         ? (conv.unread_count || 0) + 1
                         : conv.unread_count
                     }

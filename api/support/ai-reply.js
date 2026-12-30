@@ -811,6 +811,14 @@ export default async function handler(req, res) {
 
       if (insertErr) throw insertErr;
 
+      // Mark prior user messages in this conversation as read, matching human admin replies
+      await supabase
+        .from('messages')
+        .update({ read_at: insertedMessage.created_at })
+        .eq('conversation_id', conversationId)
+        .eq('sender_role', 'user')
+        .is('read_at', null);
+
       await supabase
         .from('conversations')
         .update({ last_message_at: insertedMessage.created_at, updated_at: new Date().toISOString() })
