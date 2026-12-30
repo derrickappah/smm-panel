@@ -26,7 +26,7 @@ import { retrieveRelevantKnowledge, fetchServicesByQuery } from '../utils/knowle
 const ANTHROPIC_API_URL = 'https://api.anthropic.com/v1/messages';
 const DEFAULT_MODEL = process.env.ANTHROPIC_MODEL || 'claude-haiku-4-5-20251001';
 const MAX_USER_MSG_CHARS = 1500;
-const SESSION_RESET_HOURS = 6;
+const SESSION_RESET_MINUTES = 30;
 const inFlightConversations = new Set();
 
 const SYSTEM_PROMPT = `ROLE & OPERATING STANDARD (HIGHEST PRIORITY)
@@ -542,8 +542,8 @@ export default async function handler(req, res) {
       return res.status(200).json({ skipped: true, reason: 'Latest message is not from user' });
     }
 
-    // Part 2 #4: Start a fresh chat session after 6 hours of inactivity
-    const cutoffMs = new Date(lastMessage.created_at).getTime() - SESSION_RESET_HOURS * 60 * 60 * 1000;
+    // Start a fresh chat session after 30 minutes of inactivity
+    const cutoffMs = new Date(lastMessage.created_at).getTime() - SESSION_RESET_MINUTES * 60 * 1000;
     const sessionMessages = orderedMessages.filter((m) => new Date(m.created_at).getTime() >= cutoffMs);
     const latestText = (lastMessage.content || '').trim();
 
