@@ -593,7 +593,7 @@ export default async function handler(req, res) {
         .map((m) => m.content || '')
         .join(' ');
       const initialIds = latestIds.length > 0
-        ? Array.from(new Set([...latestIds, ...extractOrderIds(allSessionUserText)])).slice(0, 10)
+        ? latestIds.slice(0, 10)
         : isNewGeneralComplaint
           ? []
           : extractOrderIds(allSessionUserText).slice(0, 10);
