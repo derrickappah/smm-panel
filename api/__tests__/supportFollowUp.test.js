@@ -20,6 +20,7 @@ import {
   isIncompleteDeliveryReport,
   isNewIssueAfterClosure,
 } from '../utils/supportContextHelpers.js';
+import { shouldSkipInCode } from '../support/ai-reply.js';
 
 describe('1. Provider Routing (Never Guesses)', () => {
   it('routes SMMGen order strictly to smmgen', () => {
@@ -235,5 +236,34 @@ describe('5. Section 12 — WhatsApp Steps, Repetition Control, Incomplete Deliv
     assert.equal(isNewIssueAfterClosure('ok thank you'), false);
     assert.equal(isNewIssueAfterClosure('12328624'), true);
     assert.equal(isNewIssueAfterClosure('I have another order that dropped'), true);
+  });
+});
+
+describe('6. Context-Aware Silence (Conversation State)', () => {
+  it('NEVER skips short replies ("ok", "yes please") when AI just asked a question or invited a reply', () => {
+    const invitedHistory = [
+      { sender_role: 'user', content: '164838676' },
+      { sender_role: 'admin', content: 'Your order 164838676 is completed. If the views are no longer showing, tell me and I will help you.' },
+      { sender_role: 'user', content: 'yes please' },
+    ];
+    assert.equal(shouldSkipInCode(invitedHistory, 'yes please'), false);
+
+    const questionHistory = [
+      { sender_role: 'user', content: '49645198, 3775501' },
+      { sender_role: 'admin', content: 'Which order is it, 49645198 or 3775501?' },
+      { sender_role: 'user', content: 'both' },
+    ];
+    assert.equal(shouldSkipInCode(questionHistory, 'both'), false);
+  });
+
+  it('skips pure closing filler ("ok", "thanks", "??") after AI already closed/handled the issue', () => {
+    const closedHistory = [
+      { sender_role: 'user', content: '12337549' },
+      { sender_role: 'admin', content: 'Your order has been sent for speed up. It can take 1 to 6 hours.' },
+      { sender_role: 'user', content: 'ok' },
+    ];
+    assert.equal(shouldSkipInCode(closedHistory, 'ok'), true);
+    assert.equal(shouldSkipInCode(closedHistory, 'thanks'), true);
+    assert.equal(shouldSkipInCode(closedHistory, '??'), true);
   });
 });

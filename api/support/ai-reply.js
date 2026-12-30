@@ -84,6 +84,7 @@ After that, stay silent about it.
 
 SILENCE
 A first greeting gets: "Hello, how can I help you?"
+Judge whether a reply is needed from the conversation flow: if you just asked a question or offered help, a short answer like "yes please", "both", or "ok" requires action; if the issue is already handled and no question is open, return an empty reply.
 After an issue is handled, ignore "thanks", "hi", "hello", "please", insults and repeats about it.
 Never ignore a new issue, a new order ID, an answer to your question, or the next drop step.
 
@@ -145,7 +146,7 @@ export async function fetchOrdersByIds(supabase, userId, candidateIds = []) {
   if (serviceIds.length > 0) {
     const { data: svcs } = await supabase
       .from('services')
-      .select('id, platform, service_type, name, url_type, description, refill_enabled, cancel_enabled, ai_refill_override')
+      .select('id, platform, service_type, name, url_type, description, enabled, refill_enabled, cancel_enabled, ai_refill_override')
       .in('id', serviceIds);
     const svcMap = new Map((svcs || []).map((s) => [s.id, s]));
     for (const o of foundOrders) {
@@ -154,6 +155,7 @@ export async function fetchOrdersByIds(supabase, userId, candidateIds = []) {
         o._service = svc;
         o.service_name = svc.name || o.service_name;
         o.service_description = svc.description || '';
+        o.service_available = svc.enabled !== false;
         o.service_profile = parseServiceProfile(svc, o);
       }
     }
@@ -178,6 +180,22 @@ export async function fetchOrdersByIds(supabase, userId, candidateIds = []) {
     }
   }
 
+  // Attach any open follow-up queue status for these orders
+  const orderIds = foundOrders.map((o) => o.id).filter(Boolean);
+  if (orderIds.length > 0) {
+    const { data: openItems } = await supabase
+      .from('support_followups')
+      .select('order_id, complaint_type, status')
+      .in('order_id', orderIds)
+      .in('status', ['Pending', 'Sent']);
+    const openMap = new Map((openItems || []).map((f) => [f.order_id, f]));
+    for (const o of foundOrders) {
+      if (openMap.has(o.id)) {
+        o.open_followup = openMap.get(o.id);
+      }
+    }
+  }
+
   return { foundOrders, notFoundIds };
 }
 
@@ -194,7 +212,9 @@ function formatOrderDataForPrompt(foundOrders, notFoundIds) {
       completed_at: o.completed_at,
       service_id: o.service_id || o.promotion_package_id || null,
       service_name: o.service_name || null,
+      service_available: o.service_available !== false,
       service_description: o.service_description || null,
+      open_followup: o.open_followup || null,
       refill_policy: o.service_profile
         ? {
             is_refillable: o.service_profile.is_refillable,
@@ -220,8 +240,15 @@ export function shouldSkipInCode(sessionMessages, latestText) {
   if (extractOrderIds(clean).length > 0) return false;
 
   const priorMessages = sessionMessages.slice(0, -1);
-  const hasPriorAdminReply = priorMessages.some((m) => m.sender_role === 'admin');
-  if (!hasPriorAdminReply) return false;
+  const lastAdminMsg = [...priorMessages].reverse().find((m) => m.sender_role === 'admin');
+  if (!lastAdminMsg) return false;
+
+  // NEVER skip if the last AI/admin message asked a question or invited a reply
+  const lastAdminText = String(lastAdminMsg.content || '').trim();
+  const aiInvitedReply =
+    lastAdminText.includes('?') ||
+    /\b(tell\s+me|let\s+me\s+know|send\s+me|which\s+order|is\s+it|would\s+you|please\s+confirm|reply\s+with)\b/i.test(lastAdminText);
+  if (aiInvitedReply) return false;
 
   // Bare punctuation / question marks ("?", "??", "???")
   if (/^[?？!.,\s]+$/.test(clean)) return true;
