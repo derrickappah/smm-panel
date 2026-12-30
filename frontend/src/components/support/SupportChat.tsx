@@ -268,8 +268,8 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
         )}
       </div>
 
-      {/* File Upload Area */}
-      {showFileUpload && (currentTicket || currentConversation) && (
+      {/* File Upload Area (Admins only) */}
+      {isAdmin && showFileUpload && (currentTicket || currentConversation) && (
         <div className="absolute bottom-20 left-4 right-4 z-20 bg-white rounded-lg shadow-xl p-4 border border-gray-200 animate-in slide-in-from-bottom-4">
           <div className="flex justify-between items-center mb-2">
             <span className="text-sm font-medium text-gray-700">Attach File</span>
@@ -305,15 +305,17 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
         )}
         <form onSubmit={handleSendMessage} className="flex gap-2 items-end max-w-4xl mx-auto">
           <div className="flex-1 bg-white rounded-2xl flex items-end p-1 shadow-sm overflow-hidden border border-gray-200">
-            <Button
-              type="button"
-              variant="ghost"
-              onClick={() => setShowFileUpload(!showFileUpload)}
-              className="h-10 w-10 p-0 rounded-full text-gray-500 hover:bg-gray-100 flex-shrink-0"
-              aria-label="Attach file"
-            >
-              <Paperclip className="w-5 h-5 rotate-45" />
-            </Button>
+            {isAdmin && (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => setShowFileUpload(!showFileUpload)}
+                className="h-10 w-10 p-0 rounded-full text-gray-500 hover:bg-gray-100 flex-shrink-0"
+                aria-label="Attach file"
+              >
+                <Paperclip className="w-5 h-5 rotate-45" />
+              </Button>
+            )}
 
             {isAdmin && (
               <QuickRepliesPopover onSelectReply={handleSelectQuickReply} />
