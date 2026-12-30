@@ -579,15 +579,24 @@ export default async function handler(req, res) {
         return res.status(200).json({ skipped: true, reason: 'No text content' });
       }
 
-      // Pre-fetch ALL Order IDs mentioned across the entire 6-hour session window
-      // so collective references ("both", "all", "the others") always have complete ORDER DATA
+      // Pre-fetch Order IDs from the latest message.
+      // Only carry over older Order IDs from earlier in the session if the latest message
+      // is a short follow-up/reference ("both", "yes", "it's dropping", "when will it come") —
+      // NOT a brand-new general complaint ("i bought likes and all are gone", "all my likes dropped today").
+      const latestIds = extractOrderIds(latestText);
+      const isNewGeneralComplaint =
+        latestIds.length === 0 &&
+        /\b(i\s+bought|i\s+ordered|all\s+my\s+(likes|followers|views)|my\s+(likes|followers|views)\s+(are|has|have|is)\s+(drop|not\s+com))/i.test(latestText);
+
       const allSessionUserText = sessionMessages
         .filter((m) => m.sender_role === 'user')
         .map((m) => m.content || '')
         .join(' ');
-      const initialIds = extractOrderIds(latestText).length > 0
-        ? Array.from(new Set([...extractOrderIds(latestText), ...extractOrderIds(allSessionUserText)])).slice(0, 10)
-        : extractOrderIds(allSessionUserText).slice(0, 10);
+      const initialIds = latestIds.length > 0
+        ? Array.from(new Set([...latestIds, ...extractOrderIds(allSessionUserText)])).slice(0, 10)
+        : isNewGeneralComplaint
+          ? []
+          : extractOrderIds(allSessionUserText).slice(0, 10);
 
       let foundOrdersMap = new Map();
       let orderDataBlock = null;
