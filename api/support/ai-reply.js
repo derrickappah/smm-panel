@@ -625,7 +625,7 @@ export default async function handler(req, res) {
       // Never let the LLM confuse a Permanent/Refillable service (requires_video_hide === false) with a hide-video service!
       const recentUserContextText = sessionMessages
         .filter((m) => m.sender_role === 'user')
-        .slice(-2)
+        .slice(-5)
         .map((m) => m.content || '')
         .join(' ');
       const isDropContext = /\b(drop|dropped|dropping|dripping|reduc|decreas|disappear|gone|refill)\b/i.test(recentUserContextText);
