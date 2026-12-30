@@ -371,7 +371,7 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
             <QuickRepliesPopover onSelectReply={handleSelectQuickReply} />
           )}
 
-          <div className="flex-1 bg-white rounded-full flex items-end pl-4 pr-1.5 py-1 border border-[#D1D1D6] focus-within:border-[#007AFF]/60 transition-colors">
+          <div className="flex-1 bg-white rounded-[20px] flex items-end pl-4 pr-1.5 py-1 border border-[#D1D1D6] focus-within:border-[#007AFF]/60 transition-colors overflow-hidden">
             <textarea
               ref={textareaRef}
               rows={1}
