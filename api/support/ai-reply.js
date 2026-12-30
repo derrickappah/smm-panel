@@ -621,8 +621,41 @@ export default async function handler(req, res) {
         KNOWLEDGE_BASE: knowledgeBlock,
       };
 
-      // Pass 1: Call Claude
-      let aiResult = await callAnthropic(messagesForClaude, contextPayload, aiSettings);
+      // Deterministic fast-path for Permanent / Refillable drop complaints:
+      // Never let the LLM confuse a Permanent/Refillable service (requires_video_hide === false) with a hide-video service!
+      const recentUserContextText = sessionMessages
+        .filter((m) => m.sender_role === 'user')
+        .slice(-2)
+        .map((m) => m.content || '')
+        .join(' ');
+      const isDropContext = /\b(drop|dropped|dropping|dripping|reduc|decreas|disappear|gone|refill)\b/i.test(recentUserContextText);
+
+      let aiResult;
+      if (latestIds.length > 0 && isDropContext && ordersLookupRes.foundOrders.length > 0) {
+        const refillableOrders = ordersLookupRes.foundOrders.filter(
+          (o) => o.service_profile?.is_refillable === true && o.service_profile?.requires_video_hide === false
+        );
+        if (refillableOrders.length === ordersLookupRes.foundOrders.length) {
+          const idList = refillableOrders.map((o) => o.order_id_queried || o.id);
+          aiResult = {
+            reply: idList.length === 1
+              ? `Sorry about the drop. Your order ${idList[0]} has been sent for refill.`
+              : `Sorry about the drop. Your orders ${idList.join(', ')} have been sent for refill.`,
+            lookup: [],
+            lookup_service: [],
+            queue: refillableOrders.map((o) => ({
+              type: 'refill',
+              order_id: String(o.order_id_queried || o.id),
+              note: recentUserContextText.slice(0, 300),
+            })),
+          };
+        }
+      }
+
+      // Pass 1: Call Claude (if not already handled by deterministic refill fast-path)
+      if (!aiResult) {
+        aiResult = await callAnthropic(messagesForClaude, contextPayload, aiSettings);
+      }
 
       // Pass 2: If Claude requested `lookup` (Order IDs) or `lookup_service` (Service IDs/names) with empty reply, fetch and re-call
       const needsOrderLookup = aiResult.lookup && aiResult.lookup.length > 0;
