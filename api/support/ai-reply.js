@@ -553,8 +553,21 @@ export default async function handler(req, res) {
     inFlightConversations.add(conversationId);
 
     try {
-      // Build alternating user/assistant history for Claude
+      // Build alternating user/assistant history for Claude with human-readable timestamps
       // Format prior assistant turns as valid JSON so Claude stays in strict JSON mode on every turn
+      const nowMs = Date.now();
+      const formatTimeTag = (iso) => {
+        if (!iso) return '';
+        const ms = new Date(iso).getTime();
+        if (Number.isNaN(ms)) return '';
+        const diffMin = Math.max(0, Math.round((nowMs - ms) / 60000));
+        const rel = diffMin < 1 ? 'just now'
+          : diffMin < 60 ? `${diffMin}m ago`
+          : diffMin < 1440 ? `${Math.round(diffMin / 60)}h ago`
+          : `${Math.round(diffMin / 1440)}d ago`;
+        return `[${new Date(ms).toISOString().slice(0, 16).replace('T', ' ')} UTC | ${rel}] `;
+      };
+
       const messagesForClaude = [];
       for (const msg of sessionMessages) {
         const role = msg.sender_role === 'user' ? 'user' : 'assistant';
@@ -565,7 +578,7 @@ export default async function handler(req, res) {
 
         const text = role === 'assistant'
           ? JSON.stringify({ reply: truncated, lookup: [], lookup_service: [], queue: [] })
-          : truncated;
+          : `${formatTimeTag(msg.created_at)}${truncated}`;
 
         const prev = messagesForClaude[messagesForClaude.length - 1];
         if (prev && prev.role === role) {
