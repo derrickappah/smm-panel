@@ -652,19 +652,31 @@ export default async function handler(req, res) {
           (o) => o.service_profile?.is_refillable === false && o.service_profile?.requires_video_hide === false
         );
         if (refillableOrders.length === ordersLookupRes.foundOrders.length) {
+          const alreadyOpen = refillableOrders.filter((o) => o.open_followup?.complaint_type === 'refill');
           const idList = refillableOrders.map((o) => o.order_id_queried || o.id);
-          aiResult = {
-            reply: idList.length === 1
-              ? `Sorry about the drop. Your order ${idList[0]} has been sent for refill.`
-              : `Sorry about the drop. Your orders ${idList.join(', ')} have been sent for refill.`,
-            lookup: [],
-            lookup_service: [],
-            queue: refillableOrders.map((o) => ({
-              type: 'refill',
-              order_id: String(o.order_id_queried || o.id),
-              note: recentUserContextText.slice(0, 300),
-            })),
-          };
+          if (alreadyOpen.length === refillableOrders.length) {
+            aiResult = {
+              reply: idList.length === 1
+                ? `Order ${idList[0]} is already queued for refill. You'll hear from us soon.`
+                : `Orders ${idList.join(', ')} are already queued for refill. You'll hear from us soon.`,
+              lookup: [],
+              lookup_service: [],
+              queue: [],
+            };
+          } else {
+            aiResult = {
+              reply: idList.length === 1
+                ? `Sorry about the drop. Your order ${idList[0]} has been sent for refill.`
+                : `Sorry about the drop. Your orders ${idList.join(', ')} have been sent for refill.`,
+              lookup: [],
+              lookup_service: [],
+              queue: refillableOrders.map((o) => ({
+                type: 'refill',
+                order_id: String(o.order_id_queried || o.id),
+                note: recentUserContextText.slice(0, 300),
+              })),
+            };
+          }
         } else if (nonRefillOrders.length === ordersLookupRes.foundOrders.length) {
           const idList = nonRefillOrders.map((o) => o.order_id_queried || o.id);
           aiResult = {
