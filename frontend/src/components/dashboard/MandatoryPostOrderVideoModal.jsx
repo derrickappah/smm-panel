@@ -456,8 +456,8 @@ const MandatoryPostOrderVideoModal = ({
 
       {/* Main Video Container */}
       <main className="relative flex-1 min-h-0 flex flex-col items-center justify-center p-3 sm:p-6">
-        <div className="w-full max-w-4xl flex flex-col items-center gap-3">
-          <div className="relative w-full aspect-video max-h-[65dvh] rounded-2xl overflow-hidden bg-black ring-1 ring-white/20 shadow-2xl flex items-center justify-center">
+        <div className="w-full max-w-md flex flex-col items-center gap-3">
+          <div className="relative h-[62dvh] sm:h-[68dvh] max-w-full aspect-[9/16] rounded-2xl overflow-hidden bg-black ring-1 ring-white/20 shadow-2xl flex items-center justify-center">
             {hasError ? (
               <div className="flex flex-col items-center justify-center p-6 text-center text-white max-w-md">
                 <div className="w-12 h-12 rounded-full bg-red-500/20 border border-red-500/30 flex items-center justify-center text-red-400 mb-3">
