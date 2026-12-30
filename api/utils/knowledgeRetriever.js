@@ -41,6 +41,7 @@ export async function retrieveRelevantKnowledge(supabase, { userText = '' } = {}
     recent_updates: [],
     relevant_faqs: [],
     relevant_kb_articles: [],
+    matching_admin_replies: [],
   };
 
   try {
@@ -80,7 +81,7 @@ export async function retrieveRelevantKnowledge(supabase, { userText = '' } = {}
 
     if (keywords.length > 0) {
       const primary = keywords[0];
-      const [faqsRes, kbRes] = await Promise.all([
+      const [faqsRes, kbRes, adminExRes] = await Promise.all([
         supabase
           .from('faqs')
           .select('question, answer, updated_at')
@@ -92,6 +93,14 @@ export async function retrieveRelevantKnowledge(supabase, { userText = '' } = {}
           .select('title, content, updated_at')
           .or(`title.ilike.%${primary}%,content.ilike.%${primary}%`)
           .limit(3)
+          .then((r) => r, () => ({ data: null })),
+        supabase
+          .from('ai_admin_reply_examples')
+          .select('category, user_pattern, admin_reply, frequency')
+          .eq('enabled', true)
+          .overlaps('keywords', keywords)
+          .order('frequency', { ascending: false })
+          .limit(4)
           .then((r) => r, () => ({ data: null })),
       ]);
 
@@ -108,6 +117,14 @@ export async function retrieveRelevantKnowledge(supabase, { userText = '' } = {}
           title: a.title,
           content: String(a.content || '').slice(0, 500),
           updated_at: a.updated_at,
+        }));
+      }
+
+      if (adminExRes?.data?.length) {
+        result.matching_admin_replies = adminExRes.data.map((e) => ({
+          category: e.category,
+          when_user_says: e.user_pattern,
+          exact_admin_reply: e.admin_reply,
         }));
       }
     }
