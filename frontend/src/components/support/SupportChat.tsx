@@ -2,7 +2,7 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { ArrowUp, ChevronUp, ChevronLeft, ChevronRight, Paperclip, X } from 'lucide-react';
+import { ArrowUp, ChevronUp, ChevronLeft, ChevronRight, Paperclip, X, Loader2 } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 import { useSupport } from '@/contexts/support-context';
 import { MessageBubble } from './MessageBubble';
@@ -43,6 +43,9 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
   const isDropIssueRoute = searchParams.get('topic') === 'drop' || searchParams.get('type') === 'drop';
 
   const [messageContent, setMessageContent] = useState('');
+  const [isSending, setIsSending] = useState(false);
+  const isSendingRef = useRef(false);
+  const lastSentRef = useRef<{ text: string; at: number }>({ text: '', at: 0 });
   const [showFileUpload, setShowFileUpload] = useState(false);
   const [attachmentUrl, setAttachmentUrl] = useState<string | null>(null);
   const [attachmentType, setAttachmentType] = useState<AttachmentType | null>(null);
@@ -81,12 +84,21 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
     []
   );
 
-  // Handle send message
+  // Handle send message (with duplicate-send protection & sending indicator)
   const handleSendMessage = useCallback(
     async (e?: React.FormEvent) => {
       e?.preventDefault();
 
-      if (!messageContent.trim() && !attachmentUrl) {
+      if (isSendingRef.current) return;
+
+      const trimmed = messageContent.trim();
+      if (!trimmed && !attachmentUrl) {
+        return;
+      }
+
+      // Block accidental identical double-send within 3 seconds
+      const now = Date.now();
+      if (trimmed && !attachmentUrl && lastSentRef.current.text === trimmed && now - lastSentRef.current.at < 3000) {
         return;
       }
 
@@ -102,33 +114,50 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
         }
       }
 
-      let activeConv = currentConversation;
-      if (!currentTicket && !activeConv) {
-        activeConv = await getOrCreateConversation();
-        if (activeConv) {
-          await selectConversation(activeConv.id, activeConv);
-        }
-      }
+      isSendingRef.current = true;
+      setIsSending(true);
 
-      if (!currentTicket && !activeConv) {
-        toast.error('No ticket or conversation selected');
-        return;
-      }
+      const content = trimmed || (attachmentUrl ? ' ' : '');
+      const savedAttachmentUrl = attachmentUrl;
+      const savedAttachmentType = attachmentType;
 
-      // If there's an attachment but no text, use a minimal placeholder
-      const content = messageContent.trim() || (attachmentUrl ? ' ' : '');
-      await sendMessage(content, attachmentUrl || undefined, attachmentType || undefined, isDropIssueRoute);
-
-      // Clear form
+      // Clear input immediately so user cannot tap Send twice for the same message
       setMessageContent('');
       setAttachmentUrl(null);
       setAttachmentType(null);
       setShowFileUpload(false);
+      if (textareaRef.current) {
+        textareaRef.current.style.height = '32px';
+      }
+      lastSentRef.current = { text: trimmed, at: now };
 
-      // Clear typing indicator (only for conversations)
-      if (activeConv && typingTimeoutRef.current) {
-        clearTimeout(typingTimeoutRef.current);
-        await setTyping(activeConv.id, false);
+      try {
+        let activeConv = currentConversation;
+        if (!currentTicket && !activeConv) {
+          activeConv = await getOrCreateConversation();
+          if (activeConv) {
+            await selectConversation(activeConv.id, activeConv);
+          }
+        }
+
+        if (!currentTicket && !activeConv) {
+          toast.error('No ticket or conversation selected');
+          setMessageContent(trimmed);
+          return;
+        }
+
+        await sendMessage(content, savedAttachmentUrl || undefined, savedAttachmentType || undefined, isDropIssueRoute);
+
+        // Clear typing indicator (only for conversations)
+        if (activeConv && typingTimeoutRef.current) {
+          clearTimeout(typingTimeoutRef.current);
+          await setTyping(activeConv.id, false);
+        }
+      } catch {
+        setMessageContent(trimmed);
+      } finally {
+        isSendingRef.current = false;
+        setIsSending(false);
       }
     },
     [messageContent, attachmentUrl, attachmentType, currentTicket, currentConversation, sendMessage, setTyping, isAdmin, isDropIssueRoute, getOrCreateConversation, selectConversation]
@@ -273,6 +302,14 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
                 </div>
               );
             })}
+            {isSending && (
+              <div className="flex justify-end px-2 mb-2">
+                <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#8E8E93]">
+                  <Loader2 className="w-3 h-3 animate-spin" />
+                  Sending...
+                </span>
+              </div>
+            )}
             {!currentTicket && <TypingIndicator />}
             <div ref={messagesEndRef} />
           </div>
@@ -357,15 +394,21 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
 
             <button
               type="submit"
-              disabled={!messageContent.trim() && !attachmentUrl}
+              disabled={isSending || (!messageContent.trim() && !attachmentUrl)}
               className={`h-8 w-8 rounded-full flex items-center justify-center flex-shrink-0 transition-all mb-0.5 ${
-                messageContent.trim() || attachmentUrl
+                isSending
+                  ? 'bg-[#007AFF]/70 text-white cursor-wait'
+                  : messageContent.trim() || attachmentUrl
                   ? 'bg-[#007AFF] hover:bg-[#0066D6] text-white'
                   : 'bg-[#C7C7CC] text-white cursor-not-allowed'
               }`}
-              aria-label="Send message"
+              aria-label={isSending ? 'Sending message' : 'Send message'}
             >
-              <ArrowUp className="w-4 h-4 stroke-[2.6]" />
+              {isSending ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <ArrowUp className="w-4 h-4 stroke-[2.6]" />
+              )}
             </button>
           </div>
         </form>
