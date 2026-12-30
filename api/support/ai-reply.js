@@ -635,6 +635,9 @@ export default async function handler(req, res) {
         const refillableOrders = ordersLookupRes.foundOrders.filter(
           (o) => o.service_profile?.is_refillable === true && o.service_profile?.requires_video_hide === false
         );
+        const nonRefillOrders = ordersLookupRes.foundOrders.filter(
+          (o) => o.service_profile?.is_refillable === false && o.service_profile?.requires_video_hide === false
+        );
         if (refillableOrders.length === ordersLookupRes.foundOrders.length) {
           const idList = refillableOrders.map((o) => o.order_id_queried || o.id);
           aiResult = {
@@ -648,6 +651,16 @@ export default async function handler(req, res) {
               order_id: String(o.order_id_queried || o.id),
               note: recentUserContextText.slice(0, 300),
             })),
+          };
+        } else if (nonRefillOrders.length === ordersLookupRes.foundOrders.length) {
+          const idList = nonRefillOrders.map((o) => o.order_id_queried || o.id);
+          aiResult = {
+            reply: idList.length === 1
+              ? `Sorry, order ${idList[0]} is a no-refill service, so drops cannot be replaced.`
+              : `Sorry, orders ${idList.join(', ')} are no-refill services, so drops cannot be replaced.`,
+            lookup: [],
+            lookup_service: [],
+            queue: [],
           };
         }
       }
