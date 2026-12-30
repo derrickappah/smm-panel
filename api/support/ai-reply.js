@@ -279,7 +279,7 @@ async function callAnthropic(messagesForClaude, orderDataBlock, settings) {
   const isOpus = model.toLowerCase().includes('opus');
   const maxTokens = isOpus
     ? Math.max(Number(settings?.max_tokens) || 1024, 1024)
-    : Math.max(Number(settings?.max_tokens) || 350, 350);
+    : Math.max(Number(settings?.max_tokens) || 700, 700);
 
   const systemBlocks = [
     {
@@ -560,10 +560,15 @@ export default async function handler(req, res) {
         });
       }
 
-      // Part 2 #3: Empty reply means send nothing
-      const finalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
+      // Part 2 #3: Empty reply means send nothing (unless user explicitly sent Order ID(s) and JSON failed)
+      let finalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
       if (!finalReply) {
-        return res.status(200).json({ skipped: true, reason: 'AI returned empty reply (silence)' });
+        console.warn('[AI Support] Empty reply returned', { conversationId, initialIds, lookup: aiResult.lookup, queueLen: aiResult.queue?.length || 0 });
+        if (initialIds.length > 0 && (!aiResult.queue || aiResult.queue.length === 0)) {
+          finalReply = 'Kindly give me a moment while I check your order details.';
+        } else {
+          return res.status(200).json({ skipped: true, reason: 'AI returned empty reply (silence)' });
+        }
       }
 
       // Re-check latest message to prevent race-condition duplicates
