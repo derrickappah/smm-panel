@@ -159,7 +159,7 @@ export function isIncompleteDeliveryReport(text) {
 export function isNoReplyAcknowledgment(text) {
   const lower = String(text || '').toLowerCase().trim();
   if (!lower) return true;
-  return /^(ok(ay)?|kk+|ohk|alright|aight|sure|noted|got\s+it|yh|yeah|yep|yes(\s+please)?|thanks?|thank\s+you|ok(ay)?\s+thanks?|ok(ay)?\s+thank\s+you|i'?m\s+waiting|waiting|will\s+wait|fine|cool|great|good|nice|bye|welcome)[!.,\s👍🙏😊👌❤️]*$/i.test(lower);
+  return /^(ok(ay)?|kk+|ohk|alright|aight|sure|noted|got\s+it|thanks?|thank\s+you|ok(ay)?\s+thanks?|ok(ay)?\s+thank\s+you|i'?m\s+waiting|waiting|will\s+wait|fine|cool|great|good|nice|bye|welcome)[!.,\s👍🙏😊👌❤️]*$/i.test(lower);
 }
 
 /**
