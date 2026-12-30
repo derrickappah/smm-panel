@@ -41,7 +41,7 @@ const SupportPageContent = ({ user, onLogout }) => {
   }, []);
 
   return (
-    <div className="flex flex-col h-screen bg-[#f0f2f5] overflow-hidden">
+    <div className="fixed inset-0 h-[100dvh] w-full flex flex-col bg-white overflow-hidden">
       <SEO
         title="Support Center - Live Chat | BoostUp GH"
         description="Chat with our 24/7 support team for assistance with your account, orders, and more."
@@ -49,18 +49,14 @@ const SupportPageContent = ({ user, onLogout }) => {
         canonical="/support"
       />
       <Helmet>
-        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0" />
+        <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=0, viewport-fit=cover" />
       </Helmet>
-      <div className="flex-shrink-0">
+      <div className="flex-shrink-0 z-30 bg-white">
         <Navbar user={user} onLogout={onLogout} />
       </div>
 
       <main className="flex-1 w-full min-h-0 overflow-hidden">
-        <Card className="h-full shadow-none border-none overflow-hidden rounded-none bg-transparent">
-          <CardContent className="p-0 h-full">
-            <SupportChat />
-          </CardContent>
-        </Card>
+        <SupportChat />
       </main>
     </div>
   );

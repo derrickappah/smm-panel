@@ -295,8 +295,11 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
         </div>
       )}
 
-      {/* iMessage Input Area */}
-      <div className="bg-[#f9f9f9] px-3 py-2.5 flex-shrink-0 border-t border-[#d1d1d6]">
+      {/* iMessage Input Area (fixed at bottom of flex container) */}
+      <div
+        className="bg-[#f9f9f9] px-3 pt-2.5 flex-shrink-0 border-t border-[#d1d1d6] z-20"
+        style={{ paddingBottom: 'calc(10px + env(safe-area-inset-bottom))' }}
+      >
         {attachmentUrl && (
           <div className="mb-2 mx-2 p-2 bg-gray-50 rounded-xl border border-gray-200 flex items-center gap-2 text-sm text-gray-600">
             <Paperclip className="w-4 h-4 text-[#007AFF]" />
