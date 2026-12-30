@@ -655,10 +655,15 @@ export default async function handler(req, res) {
           const alreadyOpen = refillableOrders.filter((o) => o.open_followup?.complaint_type === 'refill');
           const idList = refillableOrders.map((o) => o.order_id_queried || o.id);
           if (alreadyOpen.length === refillableOrders.length) {
+            const alreadyToldQueued = sessionMessages.some(
+              (m) => m.sender_role === 'admin' && /already queued for refill/i.test(m.content || '')
+            );
             aiResult = {
-              reply: idList.length === 1
-                ? `Order ${idList[0]} is already queued for refill. You'll hear from us soon.`
-                : `Orders ${idList.join(', ')} are already queued for refill. You'll hear from us soon.`,
+              reply: alreadyToldQueued
+                ? ''
+                : idList.length === 1
+                  ? `Order ${idList[0]} is already queued for refill. You'll hear from us soon.`
+                  : `Orders ${idList.join(', ')} are already queued for refill. You'll hear from us soon.`,
               lookup: [],
               lookup_service: [],
               queue: [],
