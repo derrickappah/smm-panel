@@ -684,10 +684,18 @@ export default async function handler(req, res) {
           }
         } else if (nonRefillOrders.length === ordersLookupRes.foundOrders.length) {
           const idList = nonRefillOrders.map((o) => o.order_id_queried || o.id);
+          const alreadyToldNoRefill = sessionMessages.some(
+            (m) =>
+              m.sender_role === 'admin' &&
+              /no-refill service/i.test(m.content || '') &&
+              idList.every((id) => (m.content || '').includes(String(id)))
+          );
           aiResult = {
-            reply: idList.length === 1
-              ? `Sorry, order ${idList[0]} is a no-refill service, so drops cannot be replaced.`
-              : `Sorry, orders ${idList.join(', ')} are no-refill services, so drops cannot be replaced.`,
+            reply: alreadyToldNoRefill
+              ? ''
+              : idList.length === 1
+                ? `Sorry, order ${idList[0]} is a no-refill service, so drops cannot be replaced.`
+                : `Sorry, orders ${idList.join(', ')} are no-refill services, so drops cannot be replaced.`,
             lookup: [],
             lookup_service: [],
             queue: [],
