@@ -414,7 +414,11 @@ async function persistQueueItems(supabase, { userId, conversationId, queueItems,
       .select('id')
       .single();
 
-    if (!error && row) inserted.push(row.id);
+    if (error) {
+      console.error('[AI Support] Queue insert error:', error.message, { finalType, reqOrderId });
+    } else if (row) {
+      inserted.push(row.id);
+    }
   }
 
   return inserted;
@@ -620,19 +624,44 @@ export default async function handler(req, res) {
         aiResult = await callAnthropic(messagesForClaude, contextPayload, aiSettings);
       }
 
+      // Part 2 #3: Empty reply ALWAYS means send nothing (never override Claude's silence)
+      const finalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
+
+      // Safety net: if Claude told the user an order was sent for speed up / refill / cancellation / team review
+      // but omitted it from `queue[]` (e.g., plain-text reply), auto-queue the active order so DB & reply always match!
+      let effectiveQueue = Array.isArray(aiResult.queue) ? [...aiResult.queue] : [];
+      if (effectiveQueue.length === 0 && finalReply && foundOrdersMap.size > 0) {
+        const lowerReply = finalReply.toLowerCase();
+        let inferredType = null;
+        if (/\bsent\s+for\s+speed\s*up\b/.test(lowerReply)) inferredType = 'speed_up';
+        else if (/\bsent\s+for\s+refill\b|\bsubmitted\s+for\s+refill\b/.test(lowerReply)) inferredType = 'refill';
+        else if (/\bsent\s+for\s+cancel/.test(lowerReply)) inferredType = 'cancel';
+        else if (/\bforwarded\s+it\s+to\s+our\s+team\b|\bsent\s+to\s+our\s+team\b/.test(lowerReply)) inferredType = 'needs_review';
+
+        if (inferredType) {
+          const uniqueOrders = Array.from(new Map(Array.from(foundOrdersMap.values()).map((o) => [o.id, o])).values());
+          const targetOrder = uniqueOrders[0];
+          if (targetOrder) {
+            effectiveQueue.push({
+              type: inferredType,
+              order_id: String(targetOrder.order_id_queried || targetOrder.id),
+              note: latestText,
+            });
+          }
+        }
+      }
+
       // Persist any queued complaints (Part 2 #5 & #6)
-      if (aiResult.queue && aiResult.queue.length > 0) {
+      if (effectiveQueue.length > 0) {
         await persistQueueItems(supabase, {
           userId: conversation.user_id,
           conversationId,
-          queueItems: aiResult.queue,
+          queueItems: effectiveQueue,
           foundOrdersMap,
           fallbackText: latestText,
         });
       }
 
-      // Part 2 #3: Empty reply ALWAYS means send nothing (never override Claude's silence)
-      const finalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
       if (!finalReply) {
         return res.status(200).json({ skipped: true, reason: 'AI returned empty reply (silence)' });
       }
