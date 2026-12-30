@@ -5,15 +5,15 @@ import { Loader2 } from 'lucide-react';
 export const TypingIndicator: React.FC = () => {
   const { typingIndicators, currentConversation, isAiTyping, isAdmin } = useSupport();
 
-  // Show human-like typing bubble while support is replying (users only)
+  // Show iMessage-style typing bubble while support is replying (users only)
   if (!isAdmin && isAiTyping) {
     return (
-      <div className="flex justify-start mb-3 px-2">
-        <div className="bg-white text-gray-500 rounded-2xl rounded-tl-none border border-gray-100 shadow-sm px-3.5 py-2.5 flex items-center gap-2">
+      <div className="flex justify-start mb-3 px-1">
+        <div className="bg-[#E9E9EB] text-gray-500 rounded-[20px] rounded-bl-[5px] px-3.5 py-2.5 flex items-center">
           <span className="flex items-center gap-1">
-            <span className="w-2 h-2 rounded-full bg-gray-400 animate-pulse" style={{ animationDelay: '0ms' }} />
-            <span className="w-2 h-2 rounded-full bg-gray-400 animate-pulse" style={{ animationDelay: '200ms' }} />
-            <span className="w-2 h-2 rounded-full bg-gray-400 animate-pulse" style={{ animationDelay: '400ms' }} />
+            <span className="w-2 h-2 rounded-full bg-[#8E8E93] animate-pulse" style={{ animationDelay: '0ms' }} />
+            <span className="w-2 h-2 rounded-full bg-[#8E8E93] animate-pulse" style={{ animationDelay: '200ms' }} />
+            <span className="w-2 h-2 rounded-full bg-[#8E8E93] animate-pulse" style={{ animationDelay: '400ms' }} />
           </span>
         </div>
       </div>

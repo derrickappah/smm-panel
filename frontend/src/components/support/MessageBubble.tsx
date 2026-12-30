@@ -9,9 +9,15 @@ import { formatDistanceToNow } from 'date-fns';
 
 interface MessageBubbleProps {
   message: Message;
+  isLastInGroup?: boolean;
+  isLastOutgoing?: boolean;
 }
 
-export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
+export const MessageBubble: React.FC<MessageBubbleProps> = ({
+  message,
+  isLastInGroup = true,
+  isLastOutgoing = false,
+}) => {
   const { isAdmin, editMessage, deleteMessage } = useSupport();
   const { data: userRole } = useUserRole();
   const isOwnMessage = isAdmin
@@ -162,13 +168,12 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
       setImageLoading(false);
     }
   }, [message.attachment_url, message.attachment_type]);  return (
-    <div
-      className={`flex ${isOwnMessage ? 'justify-end' : 'justify-start'} mb-3 px-2 group`}
-    >
+    <div className={`flex flex-col ${isOwnMessage ? 'items-end' : 'items-start'} ${isLastInGroup ? 'mb-3' : 'mb-1'} px-1 group`}>
       <div
-        className={`max-w-[85%] sm:max-w-[75%] rounded-2xl px-4 py-2 shadow-sm relative transition-all ${isOwnMessage
-            ? 'bg-indigo-600 text-white rounded-tr-none'
-            : 'bg-white text-gray-800 rounded-tl-none border border-gray-100 shadow-sm'
+        className={`max-w-[82%] sm:max-w-[72%] rounded-[20px] px-3.5 py-2 relative transition-all ${
+          isOwnMessage
+            ? `bg-[#007AFF] text-white ${isLastInGroup ? 'rounded-br-[5px]' : ''}`
+            : `bg-[#E9E9EB] text-[#000000] ${isLastInGroup ? 'rounded-bl-[5px]' : ''}`
         }`}
       >
         {/* AI Assistant Tag (Admin only) */}
@@ -261,23 +266,25 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
           <div className="text-[15px] leading-relaxed whitespace-pre-wrap break-words">{message.content}</div>
         )}
 
-        {/* Footer: Timestamp and read receipt */}
-        <div
-          className={`flex items-center justify-end gap-1.5 mt-1.5 opacity-80 ${
-            isOwnMessage ? 'text-indigo-100' : 'text-gray-400'
-          }`}
-        >
-          <span className="text-[10px] font-medium">{formatTime(message.created_at)}</span>
-          {isOwnMessage && (
-            <span className="flex-shrink-0">
-              {message.read_at ? (
-                <CheckCheck className="w-4 h-4 text-white" title="Read" />
-              ) : (
-                <Check className="w-4 h-4 text-indigo-300" title="Sent" />
-              )}
-            </span>
-          )}
-        </div>
+        {/* Footer: Show timestamp for admins only; users see clean iMessage "Delivered" / "Read" below */}
+        {isAdmin && (
+          <div
+            className={`flex items-center justify-end gap-1.5 mt-1 opacity-75 ${
+              isOwnMessage ? 'text-blue-100' : 'text-gray-500'
+            }`}
+          >
+            <span className="text-[10px] font-medium">{formatTime(message.created_at)}</span>
+            {isOwnMessage && (
+              <span className="flex-shrink-0">
+                {message.read_at ? (
+                  <CheckCheck className="w-3.5 h-3.5 text-white" title="Read" />
+                ) : (
+                  <Check className="w-3.5 h-3.5 text-blue-200" title="Sent" />
+                )}
+              </span>
+            )}
+          </div>
+        )}
 
         {/* Message Actions - Subtle on hover */}
         {canEdit && (
@@ -291,6 +298,11 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({ message }) => {
           </div>
         )}
       </div>
+      {!isAdmin && isOwnMessage && isLastOutgoing && (
+        <span className="text-[11px] font-medium text-[#8E8E93] mt-1 mr-1">
+          {message.read_at ? 'Read' : 'Delivered'}
+        </span>
+      )}
     </div>
   );
 };

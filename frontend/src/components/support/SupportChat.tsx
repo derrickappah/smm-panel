@@ -2,7 +2,8 @@ import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
-import { Send, ChevronUp, Paperclip, X } from 'lucide-react';
+import { ArrowUp, ChevronUp, ChevronLeft, ChevronRight, Paperclip, X } from 'lucide-react';
+import { useNavigate } from 'react-router-dom';
 import { useSupport } from '@/contexts/support-context';
 import { MessageBubble } from './MessageBubble';
 import { TypingIndicator } from './TypingIndicator';
@@ -18,6 +19,7 @@ interface SupportChatProps {
 }
 
 export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) => {
+  const navigate = useNavigate();
   const {
     currentTicket,
     currentConversation,
@@ -62,7 +64,8 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
   const handleScroll = useCallback(() => {
     if (!messagesContainerRef.current) return;
 
-    const { scrollTop, scrollHeight, clientHeight } = messagesContainerRef.current;
+    const navigate = useNavigate();
+  const { scrollTop, scrollHeight, clientHeight } = messagesContainerRef.current;
     const isNearBottom = scrollHeight - scrollTop - clientHeight < 100;
     isAtBottomRef.current = isNearBottom;
   }, []);
@@ -194,26 +197,45 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
 
 
 
+  const formatDateDivider = (dateStr: string) => {
+    const d = new Date(dateStr);
+    const now = new Date();
+    const isSameDay = (a: Date, b: Date) =>
+      a.getFullYear() === b.getFullYear() &&
+      a.getMonth() === b.getMonth() &&
+      a.getDate() === b.getDate();
+    if (isSameDay(d, now)) return 'Today';
+    const yesterday = new Date(now);
+    yesterday.setDate(now.getDate() - 1);
+    if (isSameDay(d, yesterday)) return 'Yesterday';
+    return d.toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: d.getFullYear() !== now.getFullYear() ? 'numeric' : undefined });
+  };
+
   return (
-    <div className="flex flex-col h-full min-h-0 bg-slate-50 relative">
-      {/* WhatsApp Header - Only show if not hidden */}
+    <div className="flex flex-col h-full min-h-0 bg-white relative font-[-apple-system,BlinkMacSystemFont,'SF_Pro_Text','Segoe_UI',Roboto,sans-serif]">
+      {/* iMessage Header - Only show if not hidden */}
       {!hideHeader && (
-        <div className="flex-shrink-0 bg-indigo-700 text-white p-2 sm:p-3 flex items-center gap-2 sm:gap-3 shadow-md z-30 sticky top-0">
-          <div className="w-8 h-8 sm:w-10 sm:h-10 rounded-full bg-white/20 flex items-center justify-center overflow-hidden border border-white/10">
-            <img
-              src="/avatar_user_2_1771801048478.png"
-              alt="Support Avatar"
-              className="w-full h-full object-cover"
-            />
-          </div>
-          <div className="flex-1 min-w-0">
-            <h3 className="font-semibold text-sm sm:text-base truncate">BoostUp Support Team</h3>
-            <div className="flex items-center gap-1.5 text-xs text-indigo-100">
-              <span className={`w-2 h-2 rounded-full ${isAdminOnline ? 'bg-green-400 animate-pulse' : 'bg-gray-400'}`}></span>
-              <span>{isAdminOnline ? 'Online' : 'Away'}</span>
+        <div className="flex-shrink-0 bg-[#F7F7F7]/95 backdrop-blur-md border-b border-gray-200/80 px-3 py-2 flex items-center justify-between z-30 sticky top-0">
+          <button
+            type="button"
+            onClick={() => navigate(-1)}
+            className="flex items-center text-[#007AFF] hover:opacity-75 transition-opacity p-1 -ml-1"
+            aria-label="Go back"
+          >
+            <ChevronLeft className="w-7 h-7 stroke-[2.2]" />
+          </button>
+
+          <div className="flex flex-col items-center justify-center flex-1 min-w-0">
+            <div className="w-10 h-10 rounded-full bg-gradient-to-b from-[#A0A4AB] to-[#848890] flex items-center justify-center text-white font-semibold text-sm tracking-tight shadow-xs">
+              BS
+            </div>
+            <div className="flex items-center gap-0.5 mt-1">
+              <span className="text-[12px] font-medium text-gray-900 truncate">BoostUp Support</span>
+              <ChevronRight className="w-3 h-3 text-gray-400" />
             </div>
           </div>
-          <div className="flex-center gap-2">
+
+          <div className="w-8 flex justify-end">
             <MessageSearch />
           </div>
         </div>
@@ -223,23 +245,19 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
       <div
         ref={messagesContainerRef}
         onScroll={handleScroll}
-        className="flex-1 overflow-y-auto p-3 sm:p-4 space-y-4 scroll-smooth"
-        style={{
-          scrollbarWidth: 'thin',
-          backgroundImage: 'radial-gradient(#e2e8f0 0.5px, transparent 0.5px)',
-          backgroundSize: '20px 20px',
-        }}
+        className="flex-1 overflow-y-auto px-3 sm:px-4 py-3 bg-white scroll-smooth"
+        style={{ scrollbarWidth: 'thin' }}
       >
         {hasMoreMessages && (
-          <div className="flex justify-center mb-4">
+          <div className="flex justify-center mb-3">
             <Button
               variant="ghost"
               size="sm"
               onClick={loadMoreMessages}
               disabled={isLoadingMoreMessages}
-              className="text-gray-600 bg-white/50 hover:bg-white/80 rounded-full"
+              className="text-[#8E8E93] hover:text-gray-700 hover:bg-gray-100 rounded-full text-xs"
             >
-              <ChevronUp className="w-4 h-4 mr-2" />
+              <ChevronUp className="w-3.5 h-3.5 mr-1" />
               {isLoadingMoreMessages ? 'Loading...' : 'Load older messages'}
             </Button>
           </div>
@@ -247,24 +265,45 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
 
         {isLoadingMessages && messages.length === 0 ? (
           <div className="flex items-center justify-center h-full">
-            <div className="w-8 h-8 border-2 border-gray-300 border-t-[#075e54] rounded-full animate-spin"></div>
+            <div className="w-7 h-7 border-2 border-gray-200 border-t-[#007AFF] rounded-full animate-spin"></div>
           </div>
         ) : !isLoadingMessages && messages.length === 0 ? (
-          <div className="flex items-center justify-center h-full text-gray-500">
-            <div className="bg-white/80 px-4 py-2 rounded-lg shadow-sm text-sm">
-              No messages yet. Start the conversation!
-            </div>
+          <div className="flex items-center justify-center h-full text-[#8E8E93]">
+            <div className="text-sm">No messages yet. Say hi!</div>
           </div>
         ) : (
-          <>
-            {messages.map((message) => (
-              <div key={message.id} id={`message-${message.id}`}>
-                <MessageBubble message={message} />
-              </div>
-            ))}
+          <div className="max-w-3xl mx-auto">
+            {messages.map((message, idx) => {
+              const prevMsg = idx > 0 ? messages[idx - 1] : null;
+              const nextMsg = idx < messages.length - 1 ? messages[idx + 1] : null;
+              const currDay = new Date(message.created_at).toDateString();
+              const prevDay = prevMsg ? new Date(prevMsg.created_at).toDateString() : null;
+              const showDateDivider = currDay !== prevDay;
+              const isLastInGroup = !nextMsg || nextMsg.sender_role !== message.sender_role || new Date(nextMsg.created_at).toDateString() !== currDay;
+              const isLastOutgoing =
+                idx === messages.length - 1 &&
+                (isAdmin ? message.sender_role === 'admin' : message.sender_role === 'user');
+
+              return (
+                <div key={message.id} id={`message-${message.id}`}>
+                  {showDateDivider && (
+                    <div className="flex justify-center my-3">
+                      <span className="text-[11px] font-medium text-[#8E8E93]">
+                        {formatDateDivider(message.created_at)}
+                      </span>
+                    </div>
+                  )}
+                  <MessageBubble
+                    message={message}
+                    isLastInGroup={isLastInGroup}
+                    isLastOutgoing={isLastOutgoing}
+                  />
+                </div>
+              );
+            })}
             {!currentTicket && <TypingIndicator />}
             <div ref={messagesEndRef} />
-          </>
+          </div>
         )}
       </div>
 
@@ -284,11 +323,11 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
         </div>
       )}
 
-      {/* Input Area */}
-      <div className="bg-[#f0f2f5] p-2 sm:p-3 flex-shrink-0 border-t border-gray-200">
+      {/* iMessage Input Area */}
+      <div className="bg-white px-3 py-2.5 flex-shrink-0 border-t border-gray-200/80">
         {attachmentUrl && (
-          <div className="mb-2 mx-2 p-2 bg-white rounded-lg border border-green-200 flex items-center gap-2 text-sm text-gray-600">
-            <Paperclip className="w-4 h-4 text-[#075e54]" />
+          <div className="mb-2 mx-2 p-2 bg-gray-50 rounded-xl border border-gray-200 flex items-center gap-2 text-sm text-gray-600">
+            <Paperclip className="w-4 h-4 text-[#007AFF]" />
             <span className="flex-1 truncate">File attached</span>
             <Button
               size="sm"
@@ -297,30 +336,30 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
                 setAttachmentUrl(null);
                 setAttachmentType(null);
               }}
-              className="h-8 w-8 p-0"
+              className="h-7 w-7 p-0"
             >
               <X className="w-4 h-4" />
             </Button>
           </div>
         )}
-        <form onSubmit={handleSendMessage} className="flex gap-2 items-end max-w-4xl mx-auto">
-          <div className="flex-1 bg-white rounded-2xl flex items-end p-1 shadow-sm overflow-hidden border border-gray-200">
-            {isAdmin && (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => setShowFileUpload(!showFileUpload)}
-                className="h-10 w-10 p-0 rounded-full text-gray-500 hover:bg-gray-100 flex-shrink-0"
-                aria-label="Attach file"
-              >
-                <Paperclip className="w-5 h-5 rotate-45" />
-              </Button>
-            )}
+        <form onSubmit={handleSendMessage} className="flex gap-2 items-end max-w-3xl mx-auto">
+          {isAdmin && (
+            <Button
+              type="button"
+              variant="ghost"
+              onClick={() => setShowFileUpload(!showFileUpload)}
+              className="h-9 w-9 p-0 rounded-full text-gray-500 hover:bg-gray-100 flex-shrink-0 mb-0.5"
+              aria-label="Attach file"
+            >
+              <Paperclip className="w-5 h-5 rotate-45" />
+            </Button>
+          )}
 
-            {isAdmin && (
-              <QuickRepliesPopover onSelectReply={handleSelectQuickReply} />
-            )}
+          {isAdmin && (
+            <QuickRepliesPopover onSelectReply={handleSelectQuickReply} />
+          )}
 
+          <div className="flex-1 bg-white rounded-full flex items-end pl-4 pr-1.5 py-1 border border-[#D1D1D6] focus-within:border-[#007AFF]/60 transition-colors">
             <textarea
               ref={textareaRef}
               rows={1}
@@ -329,7 +368,7 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
               onChange={(e) => {
                 handleInputChange(e.target.value);
                 e.target.style.height = 'auto';
-                e.target.style.height = e.target.scrollHeight + 'px';
+                e.target.style.height = Math.min(e.target.scrollHeight, 120) + 'px';
               }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey) {
@@ -337,22 +376,25 @@ export const SupportChat: React.FC<SupportChatProps> = ({ hideHeader = false }) 
                   handleSendMessage();
                 }
               }}
-              className="flex-1 bg-transparent border-none focus:ring-0 py-2.5 px-2 text-base max-h-32 resize-none"
-              style={{ minHeight: '40px' }}
+              className="flex-1 bg-transparent border-none focus:outline-none focus:ring-0 py-1.5 text-[15px] text-gray-900 placeholder:text-[#8E8E93] max-h-28 resize-none leading-snug"
+              style={{ minHeight: '32px' }}
             />
-          </div>
 
-          <Button
-            type="submit"
-            disabled={!messageContent.trim() && !attachmentUrl}
-            className={`h-10 w-10 sm:h-12 sm:w-12 p-0 rounded-full flex-shrink-0 transition-all ${messageContent.trim() || attachmentUrl
-              ? 'bg-[#00a884] hover:bg-[#008f72] shadow-md'
-              : 'bg-gray-400'
+            <button
+              type="submit"
+              disabled={!messageContent.trim() && !attachmentUrl}
+              className={`h-8 w-8 rounded-full flex items-center justify-center flex-shrink-0 transition-all mb-0.5 ${
+                messageContent.trim() || attachmentUrl
+                  ? 'bg-[#007AFF] hover:bg-[#0066D6] text-white'
+                  : 'bg-[#C7C7CC] text-white cursor-not-allowed'
               }`}
-            aria-label="Send message"
-          >
-            <Send className="w-4 h-4 sm:w-5 sm:h-5 text-white ml-0.5" />
-          </Button>
+              aria-label="Send message"
+            >
+              <ArrowUp className="w-4 h-4 stroke-[2.6]" />
+            </button>
+          </div>
+        </form>
+      </div>
         </form>
       </div>
     </div>
