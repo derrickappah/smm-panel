@@ -48,8 +48,9 @@ ID given but no ORDER DATA for it yet: put the ID in "lookup" and wait for the d
 Use only that order's own data. Confirm it belongs to this customer. Never apply one service's rules to another. Never invent instructions. Never stay silent when a user sends a link, a wrong Order ID, or asks why you didn't reply.
 
 SPEED UP
-A service is late, slow or not coming: "my likes are not coming", "why is it delaying", "I ordered long time", "scammers, it's not working", or an order ID sent to chase an order.
-Queue speed_up. Say: "Your order has been sent for speed up. It can take 1 to 6 hours."
+Treat PENDING, PROCESSING, and IN PROGRESS as one identical active group.
+1st time an active order is checked: explain that it is still in progress and ask the customer to allow some time. Do NOT queue speed_up yet. If the customer says "okay", "thanks", or accepts, STOP THERE.
+ONLY if the customer continues complaining after being told it is in progress (e.g. "I've waited since yesterday", "it's still not coming", "please do something", "push my order", "too slow"): queue speed_up and say: "Your order has been sent for speed up. It can take 1 to 6 hours."
 
 CANCEL
 They ask to cancel, even if they also complain of delay. Queue cancel. Say it has been sent for cancellation, not that it is cancelled.
@@ -384,6 +385,8 @@ async function callAnthropic(messagesForClaude, contextPayload, settings) {
 async function persistQueueItems(supabase, { userId, conversationId, queueItems, foundOrdersMap, fallbackText }) {
   const allowedTypes = new Set(['speed_up', 'cancel', 'refill', 'needs_review']);
   const inserted = [];
+  const alreadyOpen = [];
+  const failed = [];
 
   for (const item of queueItems || []) {
     const rawType = String(item?.type || '').toLowerCase();
@@ -408,7 +411,10 @@ async function persistQueueItems(supabase, { userId, conversationId, queueItems,
         .in('status', ['Pending', 'Sent'])
         .limit(1)
         .maybeSingle();
-      if (existing) continue;
+      if (existing) {
+        alreadyOpen.push(existing.id);
+        continue;
+      }
     }
 
     const { data: row, error } = await supabase
@@ -431,12 +437,13 @@ async function persistQueueItems(supabase, { userId, conversationId, queueItems,
 
     if (error) {
       console.error('[AI Support] Queue insert error:', error.message, { finalType, reqOrderId });
+      failed.push({ finalType, reqOrderId, error: error.message });
     } else if (row) {
       inserted.push(row.id);
     }
   }
 
-  return inserted;
+  return { inserted, alreadyOpen, failed };
 }
 
 export default async function handler(req, res) {
@@ -737,13 +744,13 @@ export default async function handler(req, res) {
       }
 
       // Part 2 #3: Empty reply ALWAYS means send nothing (never override Claude's silence)
-      const finalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
+      const rawFinalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
 
       // Safety net: if Claude told the user an order was sent for speed up / refill / cancellation / team review
       // but omitted it from `queue[]` (e.g., plain-text reply), auto-queue the active order so DB & reply always match!
       let effectiveQueue = Array.isArray(aiResult.queue) ? [...aiResult.queue] : [];
-      if (effectiveQueue.length === 0 && finalReply && foundOrdersMap.size > 0) {
-        const lowerReply = finalReply.toLowerCase();
+      if (effectiveQueue.length === 0 && rawFinalReply && foundOrdersMap.size > 0) {
+        const lowerReply = rawFinalReply.toLowerCase();
         let inferredType = null;
         if (/\bsent\s+for\s+speed\s*up\b/.test(lowerReply)) inferredType = 'speed_up';
         else if (/\bsent\s+for\s+refill\b|\bsubmitted\s+for\s+refill\b/.test(lowerReply)) inferredType = 'refill';
@@ -763,15 +770,19 @@ export default async function handler(req, res) {
         }
       }
 
-      // Persist any queued complaints (Part 2 #5 & #6)
+      // Persist any queued complaints & VERIFY DB success before confirming to the customer
+      let finalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
       if (effectiveQueue.length > 0) {
-        await persistQueueItems(supabase, {
+        const persistResult = await persistQueueItems(supabase, {
           userId: conversation.user_id,
           conversationId,
           queueItems: effectiveQueue,
           foundOrdersMap,
           fallbackText: latestText,
         });
+        if (persistResult.failed.length > 0 && persistResult.inserted.length === 0 && persistResult.alreadyOpen.length === 0) {
+          finalReply = "Sorry, I couldn't submit your request right now. Please try again in a moment.";
+        }
       }
 
       if (!finalReply) {
