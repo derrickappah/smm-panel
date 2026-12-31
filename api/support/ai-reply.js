@@ -800,6 +800,11 @@ export default async function handler(req, res) {
       }
 
       if (!finalReply) {
+        await supabase
+          .from('messages')
+          .update({ read_at: new Date().toISOString() })
+          .eq('id', lastMessage.id)
+          .is('read_at', null);
         return res.status(200).json({ skipped: true, reason: 'AI returned empty reply (silence)' });
       }
 
