@@ -75,7 +75,7 @@ export function resolveOrderProvider(order) {
  */
 export function extractOrderIds(text) {
   if (!text || typeof text !== 'string') return [];
-  const matches = text.match(/\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4,12})\b/gi);
+  const matches = text.match(/(?<!\d)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4,12})(?!\d)/gi);
   if (!matches) return [];
   return Array.from(new Set(matches.map((m) => m.trim())));
 }
