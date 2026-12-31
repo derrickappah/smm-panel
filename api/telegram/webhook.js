@@ -150,6 +150,180 @@ export default async function handler(req, res) {
                 return res.status(200).json({ ok: true });
             }
 
+            // Refund order confirmation prompt
+            if (data.startsWith('refund_order:')) {
+                const orderId = data.split(':')[1];
+                const shortId = orderId.substring(0, 8);
+
+                if (redis) {
+                    await redis.del(`${PENDING_INPUT_KEY}${fromUser.id}`).catch(() => {});
+                }
+
+                const { data: order } = await supabase
+                    .from('orders')
+                    .select('id, quantity, total_cost, status, refund_status, service_name')
+                    .eq('id', orderId)
+                    .single();
+
+                if (!order) {
+                    await sendTelegramMessage(chatId, `❌ Order not found.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const statusLower = String(order.status || '').toLowerCase();
+                if (String(order.refund_status || '').toLowerCase() === 'succeeded' || statusLower === 'refunded') {
+                    await sendTelegramMessage(chatId, `ℹ️ Order <code>#${shortId}</code> has already been refunded.`);
+                    return res.status(200).json({ ok: true });
+                }
+                if (statusLower === 'completed') {
+                    await sendTelegramMessage(chatId, `⚠️ Order <code>#${shortId}</code> is already completed and cannot be refunded here.`);
+                    return res.status(200).json({ ok: true });
+                }
+                if (statusLower === 'canceled' || statusLower === 'cancelled') {
+                    await sendTelegramMessage(chatId, `ℹ️ Order <code>#${shortId}</code> is already canceled.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const { data: tasks } = await supabase
+                    .from('worker_order_tasks')
+                    .select('comments_done')
+                    .eq('order_id', orderId);
+
+                const currentDone = (tasks || []).reduce((acc, t) => acc + (t.comments_done || 0), 0);
+                const quantity = Number(order.quantity || 0);
+                const totalCost = Number(order.total_cost || 0);
+                const remaining = Math.max(0, quantity - currentDone);
+
+                if (remaining <= 0 || quantity <= 0) {
+                    await sendTelegramMessage(chatId, `⚠️ Order <code>#${shortId}</code> has no remaining comments to refund.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const refundType = currentDone > 0 ? 'partial' : 'full';
+                const refundAmount = currentDone > 0
+                    ? Math.round((((totalCost * remaining) / quantity) + Number.EPSILON) * 100) / 100
+                    : Math.round((totalCost + Number.EPSILON) * 100) / 100;
+
+                if (!(refundAmount > 0)) {
+                    await sendTelegramMessage(chatId, `⚠️ Calculated refund amount for Order <code>#${shortId}</code> is 0.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const confirmKeyboard = {
+                    inline_keyboard: [
+                        [
+                            { text: `✅ Confirm ${refundType === 'full' ? 'Full' : 'Partial'} Refund`, callback_data: `confirm_refund:${orderId}` },
+                            { text: '❌ Cancel', callback_data: `cancel_refund_prompt:${orderId}` }
+                        ]
+                    ]
+                };
+
+                await sendTelegramMessage(
+                    chatId,
+                    `💸 <b>CONFIRM ${refundType.toUpperCase()} REFUND</b>\n\n` +
+                    `🆔 <b>Order ID:</b> <code>#${shortId}</code>\n` +
+                    `📦 <b>Service:</b> ${order.service_name || 'Comment Task'}\n` +
+                    `🎯 <b>Progress:</b> ${currentDone} / ${quantity} done (<b>${remaining} remaining</b>)\n` +
+                    `💰 <b>Refund Amount:</b> <b>${refundAmount.toFixed(2)}</b>\n\n` +
+                    `<i>Are you sure you want to refund this order?</i>`,
+                    confirmKeyboard
+                );
+                return res.status(200).json({ ok: true });
+            }
+
+            // Cancel refund prompt
+            if (data.startsWith('cancel_refund_prompt:')) {
+                const orderId = data.split(':')[1];
+                const shortId = orderId.substring(0, 8);
+                await editTelegramMessage(chatId, cq.message?.message_id, `ℹ️ Refund cancelled for Order <code>#${shortId}</code>.`);
+                return res.status(200).json({ ok: true });
+            }
+
+            // Execute confirmed refund
+            if (data.startsWith('confirm_refund:')) {
+                const orderId = data.split(':')[1];
+                const shortId = orderId.substring(0, 8);
+
+                const { data: order } = await supabase
+                    .from('orders')
+                    .select('id, quantity, total_cost, status, refund_status, service_name')
+                    .eq('id', orderId)
+                    .single();
+
+                if (!order) {
+                    await sendTelegramMessage(chatId, `❌ Order not found.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const statusLower = String(order.status || '').toLowerCase();
+                if (String(order.refund_status || '').toLowerCase() === 'succeeded' || statusLower === 'refunded') {
+                    await sendTelegramMessage(chatId, `ℹ️ Order <code>#${shortId}</code> is already refunded.`);
+                    return res.status(200).json({ ok: true });
+                }
+                if (['completed', 'canceled', 'cancelled'].includes(statusLower)) {
+                    await sendTelegramMessage(chatId, `⚠️ Order <code>#${shortId}</code> is ${order.status} and cannot be refunded.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const { data: tasks } = await supabase
+                    .from('worker_order_tasks')
+                    .select('comments_done')
+                    .eq('order_id', orderId);
+
+                const currentDone = (tasks || []).reduce((acc, t) => acc + (t.comments_done || 0), 0);
+                const quantity = Number(order.quantity || 0);
+                const totalCost = Number(order.total_cost || 0);
+                const remaining = Math.max(0, quantity - currentDone);
+
+                if (remaining <= 0 || quantity <= 0) {
+                    await sendTelegramMessage(chatId, `⚠️ Order <code>#${shortId}</code> has no remaining comments to refund.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const refundType = currentDone > 0 ? 'partial' : 'full';
+                const refundAmount = currentDone > 0
+                    ? Math.round((((totalCost * remaining) / quantity) + Number.EPSILON) * 100) / 100
+                    : Math.round((totalCost + Number.EPSILON) * 100) / 100;
+
+                if (!(refundAmount > 0)) {
+                    await sendTelegramMessage(chatId, `⚠️ Nothing to refund for Order <code>#${shortId}</code>.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const workerName = fromUser.first_name || (fromUser.username ? `@${fromUser.username}` : `Worker ${fromUser.id}`);
+                const reason = `Refunded from Telegram bot by ${workerName} (${refundType}, ${remaining} remaining)`;
+
+                const { data: result, error: rpcErr } = await supabase.rpc('process_automatic_refund', {
+                    p_order_id: orderId,
+                    p_refund_amount: refundAmount,
+                    p_refund_type: refundType,
+                    p_remains: remaining,
+                    p_provider_error: reason
+                });
+
+                if (rpcErr || !result?.success) {
+                    await sendTelegramMessage(chatId, `⚠️ Refund failed for <code>#${shortId}</code>: ${rpcErr?.message || result?.error || 'Unknown error'}`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const refundedValue = Number(result.amount_refunded ?? refundAmount).toFixed(2);
+                const msg =
+                    `💸 <b>ORDER REFUNDED (${refundType.toUpperCase()})!</b>\n\n` +
+                    `🆔 <b>Order ID:</b> <code>#${shortId}</code>\n` +
+                    `👤 <b>Refunded By:</b> ${workerName}\n` +
+                    `💰 <b>Amount Refunded:</b> <b>${refundedValue}</b>\n` +
+                    `⏳ <b>Remaining Unfulfilled:</b> ${remaining} / ${quantity}\n\n` +
+                    `<i>Customer wallet has been credited automatically.</i>`;
+
+                const editRes = cq.message?.message_id
+                    ? await editTelegramMessage(chatId, cq.message.message_id, msg)
+                    : null;
+                if (!editRes || !editRes.ok) {
+                    await sendTelegramMessage(chatId, msg);
+                }
+                return res.status(200).json({ ok: true });
+            }
+
             // Pagination for /orders command
             if (data.startsWith('orders_page:')) {
                 const page = Math.max(1, parseInt(data.split(':')[1], 10) || 1);
@@ -408,6 +582,7 @@ export default async function handler(req, res) {
                     `• Post the comments adhering to any instructions.\n` +
                     `• Tap <b>'✅ I Commented'</b> to submit the amount of comments you left.\n` +
                     `• Tap <b>'⚡ Mark Completed'</b> to instantly mark an order 100% completed.\n` +
+                    `• Tap <b>'💸 Refund'</b> to issue a full or partial refund for an order.\n` +
                     `• Type /orders to see active orders in chunks of 5.\n` +
                     `• Type /search [id/link] or tap '🔍 Search Order' to look up any order.\n` +
                     `• Type /stats anytime to see your total comments and orders!`;
@@ -511,9 +686,13 @@ export async function handleSearchOrders(chatId, supabase, query) {
                 inlineKeyboard.push(firstRow);
             }
 
-            if (ord.status !== 'completed' && ord.comments_remaining > 0) {
+            const isClosedStatus = ['completed', 'refunded', 'canceled', 'cancelled'].includes(String(ord.status || '').toLowerCase());
+            if (!isClosedStatus && ord.comments_remaining > 0) {
                 inlineKeyboard.push([
                     { text: '⚡ Mark Completed', callback_data: `complete_override:${ord.id}` },
+                    { text: '💸 Refund', callback_data: `refund_order:${ord.id}` }
+                ]);
+                inlineKeyboard.push([
                     { text: '📊 Order Status', callback_data: `order_status:${ord.id}` }
                 ]);
             } else {
@@ -599,7 +778,8 @@ export async function sendActiveOrders(chatId, supabase, page = 1, messageIdToEd
             inlineKeyboard.push(postRow);
 
             inlineKeyboard.push([
-                { text: `⚡ Mark Completed #${shortId}`, callback_data: `complete_override:${ord.id}` }
+                { text: `⚡ Mark Completed #${shortId}`, callback_data: `complete_override:${ord.id}` },
+                { text: `💸 Refund #${shortId}`, callback_data: `refund_order:${ord.id}` }
             ]);
         });
 
