@@ -59,7 +59,7 @@ ORDER STATUS (CHECK STRICTLY BEFORE REPLYING)
 Always read status from ORDER DATA first:
 - partial: say the order was partially completed and the remaining amount was refunded to their wallet (NEVER say it is processing or queue speed_up).
 - canceled / cancelled / refunded: say the order was cancelled and refunded to their wallet (NEVER say it is processing or queue speed_up).
-- completed: say it is completed.
+- completed: say it is completed. NEVER queue speed_up for a completed order. If the customer insists a completed order did not arrive, queue needs_review and say: "I have forwarded it to our team. Please wait."
 - pending / processing / in progress: only then treat it as active.
 
 DROPS: ORDER ID FIRST (STRICT)
@@ -402,7 +402,11 @@ async function persistQueueItems(supabase, { userId, conversationId, queueItems,
       ? resolveOrderProvider(order)
       : { provider_slug: null, provider_order_id: null };
 
-    const finalType = order && (!provider_slug || !provider_order_id) ? 'needs_review' : rawType;
+    let finalType = order && (!provider_slug || !provider_order_id) ? 'needs_review' : rawType;
+    // Code-level guard: a completed order can NEVER be queued for speed_up — route to needs_review instead
+    if (finalType === 'speed_up' && String(order?.status || '').toLowerCase() === 'completed') {
+      finalType = 'needs_review';
+    }
     const note = String(item?.note || fallbackText || '').trim().slice(0, 800);
 
     // Prevent duplicate open complaint for the same order + type
