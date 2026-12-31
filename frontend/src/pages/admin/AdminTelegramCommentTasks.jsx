@@ -25,7 +25,9 @@ import {
   ToggleLeft,
   ToggleRight,
   Eye,
-  ChevronDown
+  ChevronDown,
+  Calendar,
+  X
 } from 'lucide-react';
 
 const ITEMS_PER_PAGE = 25;
@@ -83,6 +85,7 @@ export default function AdminTelegramCommentTasks() {
   const [page, setPage] = useState(1);
   const [copiedLink, setCopiedLink] = useState(null);
   const [selectedCommentsOrder, setSelectedCommentsOrder] = useState(null);
+  const [selectedTasksOrder, setSelectedTasksOrder] = useState(null);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const ordersRef = useRef([]);
 
@@ -286,9 +289,10 @@ export default function AdminTelegramCommentTasks() {
         return false;
       }
 
-      // Date filter
+      // Date filter (compare using local calendar date YYYY-MM-DD)
       if (dateFilter) {
-        const orderDate = new Date(order.created_at).toISOString().split('T')[0];
+        const d = new Date(order.created_at);
+        const orderDate = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
         if (orderDate !== dateFilter) return false;
       }
 
@@ -432,6 +436,13 @@ export default function AdminTelegramCommentTasks() {
               {orderTasks.length > 2 && (
                 <span className="text-[9px] text-gray-400">+{orderTasks.length - 2}</span>
               )}
+              <button
+                type="button"
+                onClick={() => setSelectedTasksOrder(order)}
+                className="text-[10px] text-indigo-600 hover:text-indigo-800 font-medium underline flex items-center gap-0.5"
+              >
+                Tasks ({orderTasks.length})
+              </button>
             </div>
           )}
         </div>
@@ -964,17 +975,31 @@ export default function AdminTelegramCommentTasks() {
 
         {activeTab === 'orders' && (
           <div className="flex flex-col sm:flex-row gap-3">
-            <div className="flex-1">
+            <div className="relative flex-1">
+              <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4 pointer-events-none" />
               <Input
                 type="date"
-                placeholder="Filter by date"
+                aria-label="Filter by date"
                 value={dateFilter}
                 onChange={(e) => {
                   setDateFilter(e.target.value);
                   setPage(1);
                 }}
-                className="w-full h-12 text-base"
+                className="w-full h-12 text-base pl-10 pr-10"
               />
+              {dateFilter && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDateFilter('');
+                    setPage(1);
+                  }}
+                  aria-label="Clear date filter"
+                  className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
             </div>
             <Select value={statusFilter} onValueChange={(value) => {
               setStatusFilter(value);
@@ -1165,6 +1190,55 @@ export default function AdminTelegramCommentTasks() {
             </div>
             <div className="flex justify-end pt-2">
               <Button onClick={() => setSelectedCommentsOrder(null)} variant="outline">
+                Close
+              </Button>
+            </div>
+          </div>
+        </DialogContent>
+      </Dialog>
+
+      {/* Related Worker Tasks Modal */}
+      <Dialog open={!!selectedTasksOrder} onOpenChange={() => setSelectedTasksOrder(null)}>
+        <DialogContent className="max-w-lg">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Users className="w-5 h-5 text-indigo-600" />
+              Related Worker Tasks
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-4 pt-2">
+            <div className="flex items-center justify-between text-xs text-gray-500">
+              <span>Order ID: <strong className="font-mono text-gray-900">#{selectedTasksOrder?.id?.substring(0, 8)}</strong></span>
+              <span>Quantity: <strong className="text-gray-900">{selectedTasksOrder?.quantity || 0}</strong></span>
+            </div>
+            <div className="max-h-72 overflow-y-auto divide-y divide-gray-100 border border-gray-200 rounded-lg">
+              {(selectedTasksOrder ? (tasksByOrder[selectedTasksOrder.id] || []) : []).length === 0 ? (
+                <div className="p-4 text-center text-sm text-gray-500">
+                  No worker tasks recorded for this order yet.
+                </div>
+              ) : (
+                (tasksByOrder[selectedTasksOrder.id] || []).map((t) => (
+                  <div key={t.id} className="p-3 flex items-center justify-between gap-3 bg-white">
+                    <div className="min-w-0">
+                      <p className="text-sm font-semibold text-gray-900 truncate">
+                        {t.worker?.first_name || 'Worker'}{' '}
+                        <span className="text-xs font-normal text-gray-500">
+                          @{t.worker?.telegram_username || t.telegram_user_id}
+                        </span>
+                      </p>
+                      <p className="text-[11px] text-gray-500">
+                        {t.submitted_at ? new Date(t.submitted_at).toLocaleString() : ''}
+                      </p>
+                    </div>
+                    <span className="shrink-0 px-2.5 py-1 rounded-full text-xs font-bold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      +{t.comments_done} comment{t.comments_done === 1 ? '' : 's'}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+            <div className="flex justify-end pt-2">
+              <Button onClick={() => setSelectedTasksOrder(null)} variant="outline">
                 Close
               </Button>
             </div>
