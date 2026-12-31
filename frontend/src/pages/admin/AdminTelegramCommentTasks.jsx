@@ -375,27 +375,26 @@ export default function AdminTelegramCommentTasks() {
       : orders;
 
     let today = 0;
+    let processing = 0;
     let completed = 0;
     let refunded = 0;
-    let comments = 0;
 
     for (const order of scopedOrders) {
       if (order.created_at && toLocalKey(order.created_at) === todayKey) today++;
       const st = normalizeOrderStatus(order.status);
+      if (st === 'processing' || st === 'in progress') processing++;
       if (st === 'completed') completed++;
       if (st === 'refunded' || st === 'refunds') refunded++;
-      const orderTasks = tasksByOrder[order.id] || [];
-      comments += order.comments_done ?? orderTasks.reduce((acc, t) => acc + (t.comments_done || 0), 0);
     }
 
     return {
       total: scopedOrders.length,
       today: dateFilter ? scopedOrders.length : today,
+      processing,
       completed,
-      refunded,
-      comments: dateFilter ? comments : totalCommentsFulfilled
+      refunded
     };
-  }, [orders, dateFilter, tasksByOrder, totalCommentsFulfilled]);
+  }, [orders, dateFilter]);
 
   // ── Desktop Table Header for Orders ───────────────────────────────────────
   const renderTableHeader = useCallback(() => (
@@ -960,31 +959,7 @@ export default function AdminTelegramCommentTasks() {
       </div>
 
       {/* Quick Metrics Bar */}
-      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
-        <Card className="bg-sky-50 border-sky-200 shadow-none">
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 bg-sky-100 text-sky-700 rounded-xl">
-              <Users className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-xs text-sky-700 font-medium">Workers</p>
-              <p className="text-xl font-bold text-sky-950">{workers.length}</p>
-            </div>
-          </CardContent>
-        </Card>
-
-        <Card className="bg-emerald-50 border-emerald-200 shadow-none">
-          <CardContent className="p-4 flex items-center gap-3">
-            <div className="p-2.5 bg-emerald-100 text-emerald-700 rounded-xl">
-              <MessageSquare className="w-5 h-5" />
-            </div>
-            <div>
-              <p className="text-xs text-emerald-700 font-medium">Comments</p>
-              <p className="text-xl font-bold text-emerald-950">{orderStats.comments.toLocaleString()}</p>
-            </div>
-          </CardContent>
-        </Card>
-
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
         <Card className="bg-indigo-50 border-indigo-200 shadow-none">
           <CardContent className="p-4 flex items-center gap-3">
             <div className="p-2.5 bg-indigo-100 text-indigo-700 rounded-xl">
@@ -1005,6 +980,18 @@ export default function AdminTelegramCommentTasks() {
             <div>
               <p className="text-xs text-amber-700 font-medium">{dateFilter ? 'Selected Date' : 'Today'}</p>
               <p className="text-xl font-bold text-amber-950">{orderStats.today}</p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-blue-50 border-blue-200 shadow-none">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 bg-blue-100 text-blue-700 rounded-xl">
+              <RefreshCw className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-blue-700 font-medium">Processing</p>
+              <p className="text-xl font-bold text-blue-950">{orderStats.processing}</p>
             </div>
           </CardContent>
         </Card>
