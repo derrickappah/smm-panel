@@ -895,7 +895,7 @@ export default function AdminTelegramCommentTasks() {
         </button>
       </div>
 
-      {/* Header with Title and Refresh */}
+      {/* Header with Title, Date Picker, and Refresh */}
       <div className="flex flex-col gap-4">
         <div className="flex flex-col sm:flex-row gap-4 items-start sm:items-center justify-between">
           <div className="flex items-center gap-4">
@@ -903,12 +903,42 @@ export default function AdminTelegramCommentTasks() {
               <Send className="w-6 h-6 text-indigo-600" />
               {activeTab === 'orders' ? 'Telegram Comment Tasks' : 'Telegram Worker Leaderboard'}
             </h2>
+          </div>
+          <div className="flex items-center gap-2 w-full sm:w-auto">
+            {activeTab === 'orders' && (
+              <div className="relative flex-1 sm:w-48">
+                <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4 pointer-events-none" />
+                <Input
+                  type="date"
+                  aria-label="Filter by date"
+                  value={dateFilter}
+                  onChange={(e) => {
+                    setDateFilter(e.target.value);
+                    setPage(1);
+                  }}
+                  className="w-full h-11 text-sm pl-9 pr-8"
+                />
+                {dateFilter && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDateFilter('');
+                      setPage(1);
+                    }}
+                    aria-label="Clear date filter"
+                    className="absolute right-2.5 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-700"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                )}
+              </div>
+            )}
             <Button
               onClick={handleRefresh}
               disabled={refreshing}
               variant="outline"
               size="sm"
-              className="flex items-center gap-2 min-h-[44px]"
+              className="flex items-center gap-2 min-h-[44px] shrink-0"
             >
               <RefreshCw className={`w-4 h-4 ${refreshing ? 'animate-spin' : ''}`} />
               Refresh
@@ -1032,32 +1062,6 @@ export default function AdminTelegramCommentTasks() {
 
         {activeTab === 'orders' && (
           <div className="flex flex-col sm:flex-row gap-3">
-            <div className="relative flex-1">
-              <Calendar className="absolute left-3 top-1/2 transform -translate-y-1/2 text-gray-400 w-4 h-4 pointer-events-none" />
-              <Input
-                type="date"
-                aria-label="Filter by date"
-                value={dateFilter}
-                onChange={(e) => {
-                  setDateFilter(e.target.value);
-                  setPage(1);
-                }}
-                className="w-full h-12 text-base pl-10 pr-10"
-              />
-              {dateFilter && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDateFilter('');
-                    setPage(1);
-                  }}
-                  aria-label="Clear date filter"
-                  className="absolute right-3 top-1/2 transform -translate-y-1/2 text-gray-400 hover:text-gray-700"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              )}
-            </div>
             <Select value={statusFilter} onValueChange={(value) => {
               setStatusFilter(value);
               setPage(1);
