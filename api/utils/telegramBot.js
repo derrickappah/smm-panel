@@ -6,8 +6,11 @@
  */
 
 import { getServiceRoleClient } from './auth.js';
+import { redis } from './redisClient.js';
 
 const TELEGRAM_BOT_TOKEN = process.env.TELEGRAM_BOT_TOKEN;
+const ORDER_MESSAGES_KEY = 'tg_order_msgs:';
+const ORDER_MESSAGES_TTL_SECONDS = 60 * 60 * 24 * 30; // 30 days
 
 /**
  * Validate that a URL is safe and acceptable for Telegram inline keyboard buttons and HTML tags
@@ -102,6 +105,151 @@ export async function editTelegramMessage(chatId, messageId, text, replyMarkup =
 }
 
 /**
+ * Acknowledge a callback query with optional popup alert
+ */
+export async function answerTelegramCallbackQuery(callbackQueryId, text = null, showAlert = false) {
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    if (!token || token.trim() === '' || token === 'YOUR_TELEGRAM_BOT_TOKEN_HERE') {
+        return { success: false, reason: 'TOKEN_NOT_CONFIGURED' };
+    }
+
+    try {
+        const url = `https://api.telegram.org/bot${token}/answerCallbackQuery`;
+        const body = { callback_query_id: callbackQueryId };
+        if (text) {
+            body.text = String(text).slice(0, 200);
+            body.show_alert = Boolean(showAlert);
+        }
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify(body)
+        });
+        return await response.json();
+    } catch (err) {
+        console.error('[TelegramBot] Failed to answer callback query:', err.message);
+        return { success: false, error: err.message };
+    }
+}
+
+/**
+ * Edit only the inline keyboard of an existing message via editMessageReplyMarkup
+ */
+export async function editTelegramReplyMarkup(chatId, messageId, replyMarkup) {
+    const token = process.env.TELEGRAM_BOT_TOKEN;
+    if (!token || token.trim() === '' || token === 'YOUR_TELEGRAM_BOT_TOKEN_HERE') {
+        return { success: false, reason: 'TOKEN_NOT_CONFIGURED' };
+    }
+
+    try {
+        const url = `https://api.telegram.org/bot${token}/editMessageReplyMarkup`;
+        const response = await fetch(url, {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+                chat_id: chatId,
+                message_id: messageId,
+                reply_markup: replyMarkup
+            })
+        });
+        return await response.json();
+    } catch (err) {
+        console.error(`[TelegramBot] Failed to edit reply markup for ${messageId} in ${chatId}:`, err.message);
+        return { success: false, error: err.message };
+    }
+}
+
+/**
+ * Build the final inline keyboard after an order is completed or refunded in Telegram.
+ * Keeps "Open Post" (when valid) and "Order Status", and replaces the action buttons
+ * with a single green disabled status button.
+ */
+export function buildFinalOrderKeyboard(orderId, link, state) {
+    const label = state === 'refunded' ? '✅ Refunded' : '✅ Completed';
+    const inline_keyboard = [];
+
+    const navRow = [];
+    if (isValidTelegramUrl(link)) {
+        navRow.push({ text: '🔗 Open Post', url: link });
+    }
+    navRow.push({ text: '📊 Order Status', callback_data: `order_status:${orderId}` });
+    inline_keyboard.push(navRow);
+
+    inline_keyboard.push([
+        {
+            text: label,
+            callback_data: `order_final:${orderId}`,
+            style: 'success',
+            disabled: true
+        }
+    ]);
+
+    return { inline_keyboard };
+}
+
+/**
+ * Record a sent order message so it can be updated across all chats when finalized.
+ */
+export async function trackOrderMessage(orderId, chatId, messageId) {
+    if (!redis || !orderId || !chatId || !messageId) return;
+    try {
+        const key = `${ORDER_MESSAGES_KEY}${orderId}`;
+        const existingRaw = await redis.get(key);
+        let list = [];
+        if (existingRaw) {
+            list = typeof existingRaw === 'string' ? JSON.parse(existingRaw) : existingRaw;
+            if (!Array.isArray(list)) list = [];
+        }
+        const exists = list.some(m => String(m.chat_id) === String(chatId) && Number(m.message_id) === Number(messageId));
+        if (!exists) {
+            list.push({ chat_id: chatId, message_id: messageId });
+            await redis.set(key, JSON.stringify(list), { ex: ORDER_MESSAGES_TTL_SECONDS });
+        }
+    } catch (err) {
+        console.warn(`[TelegramBot] Failed to track order message for ${orderId}:`, err.message);
+    }
+}
+
+/**
+ * Update the inline keyboard for every tracked message of an order across chats.
+ */
+export async function updateOrderMessagesToFinal(orderId, link, state, currentChatId = null, currentMessageId = null) {
+    const replyMarkup = buildFinalOrderKeyboard(orderId, link, state);
+    const targets = [];
+    const seen = new Set();
+
+    const pushTarget = (chatId, messageId) => {
+        if (!chatId || !messageId) return;
+        const k = `${chatId}:${messageId}`;
+        if (seen.has(k)) return;
+        seen.add(k);
+        targets.push({ chat_id: chatId, message_id: messageId });
+    };
+
+    pushTarget(currentChatId, currentMessageId);
+
+    if (redis) {
+        try {
+            const raw = await redis.get(`${ORDER_MESSAGES_KEY}${orderId}`);
+            if (raw) {
+                const list = typeof raw === 'string' ? JSON.parse(raw) : raw;
+                if (Array.isArray(list)) {
+                    for (const item of list) {
+                        pushTarget(item.chat_id, item.message_id);
+                    }
+                }
+            }
+        } catch (err) {
+            console.warn(`[TelegramBot] Failed reading tracked messages for ${orderId}:`, err.message);
+        }
+    }
+
+    await Promise.allSettled(
+        targets.map(t => editTelegramReplyMarkup(t.chat_id, t.message_id, replyMarkup))
+    );
+}
+
+/**
  * Broadcast new comment order to all registered active workers
  */
 export async function broadcastCommentOrder(orderData) {
@@ -174,7 +322,11 @@ export async function broadcastCommentOrder(orderData) {
         let sentCount = 0;
         for (const worker of workers) {
             try {
-                await sendTelegramMessage(worker.telegram_user_id, message, keyboard);
+                const sent = await sendTelegramMessage(worker.telegram_user_id, message, keyboard);
+                const msgId = sent?.result?.message_id;
+                if (msgId) {
+                    await trackOrderMessage(order_id, worker.telegram_user_id, msgId);
+                }
                 sentCount++;
             } catch (sendErr) {
                 console.error(`[TelegramBot] Failed sending to worker ${worker.telegram_user_id}:`, sendErr.message);

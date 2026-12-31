@@ -5,12 +5,20 @@
  */
 
 import { getServiceRoleClient } from '../utils/auth.js';
-import { sendTelegramMessage, editTelegramMessage, isValidTelegramUrl } from '../utils/telegramBot.js';
+import {
+    sendTelegramMessage,
+    editTelegramMessage,
+    isValidTelegramUrl,
+    answerTelegramCallbackQuery,
+    trackOrderMessage,
+    updateOrderMessagesToFinal
+} from '../utils/telegramBot.js';
 import { redis } from '../utils/redisClient.js';
 
 // Cache key prefix for pending reply states
 const PENDING_INPUT_KEY = 'tg_worker_pending:';
 const PENDING_SEARCH_KEY = 'tg_worker_pending_search:';
+const ORDER_ACTION_LOCK_KEY = 'tg_order_lock:';
 
 export default async function handler(req, res) {
     if (req.method !== 'POST') {
@@ -32,17 +40,17 @@ export default async function handler(req, res) {
             const fromUser = cq.from;
             const data = cq.data || '';
 
-            // Acknowledge callback query immediately to stop the Telegram loading wheel
-            const token = process.env.TELEGRAM_BOT_TOKEN;
-            if (token) {
-                fetch(`https://api.telegram.org/bot${token}/answerCallbackQuery`, {
-                    method: 'POST',
-                    headers: { 'Content-Type': 'application/json' },
-                    body: JSON.stringify({ callback_query_id: cq.id })
-                }).catch(() => {});
+            const ack = (text = null, showAlert = false) =>
+                answerTelegramCallbackQuery(cq.id, text, showAlert);
+
+            // Finalized button — never run any action again
+            if (data.startsWith('order_final:')) {
+                await ack('This order is already finalized.', false);
+                return res.status(200).json({ ok: true });
             }
 
             if (data.startsWith('comment_done:')) {
+                await ack();
                 const orderId = data.split(':')[1];
 
                 // Fetch current order status
@@ -121,149 +129,167 @@ export default async function handler(req, res) {
                 return res.status(200).json({ ok: true });
             }
 
-            // Complete override handler — marks order 100% completed immediately
+            // Complete override handler — marks order 100% completed and edits buttons in-place
             if (data.startsWith('complete_override:')) {
                 const orderId = data.split(':')[1];
-                const shortId = orderId.substring(0, 8);
+                const lockKey = `${ORDER_ACTION_LOCK_KEY}${orderId}`;
 
                 // Clear any pending comments question prompt state in Redis
                 if (redis) {
                     await redis.del(`${PENDING_INPUT_KEY}${fromUser.id}`).catch(() => {});
+                    const locked = await redis.set(lockKey, '1', { nx: true, ex: 10 }).catch(() => 'OK');
+                    if (!locked) {
+                        await ack('Action already in progress. Please wait.', true);
+                        return res.status(200).json({ ok: true });
+                    }
                 }
 
-                const { data: order } = await supabase
-                    .from('orders')
-                    .select('id, status, refund_status')
-                    .eq('id', orderId)
-                    .single();
+                try {
+                    const { data: order } = await supabase
+                        .from('orders')
+                        .select('id, status, refund_status, link')
+                        .eq('id', orderId)
+                        .single();
 
-                if (!order) {
-                    await sendTelegramMessage(chatId, `❌ Order not found.`);
+                    if (!order) {
+                        await ack('Order not found.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+
+                    const statusLower = String(order.status || '').toLowerCase();
+                    if (String(order.refund_status || '').toLowerCase() === 'succeeded' || statusLower === 'refunded' || statusLower === 'refunds') {
+                        await updateOrderMessagesToFinal(orderId, order.link, 'refunded', chatId, cq.message?.message_id);
+                        await ack('Order is already refunded and cannot be completed.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+                    if (statusLower === 'canceled' || statusLower === 'cancelled') {
+                        await ack('Order is canceled and cannot be completed.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+                    if (statusLower === 'completed') {
+                        await updateOrderMessagesToFinal(orderId, order.link, 'completed', chatId, cq.message?.message_id);
+                        await ack('Order is already completed.', false);
+                        return res.status(200).json({ ok: true });
+                    }
+
+                    const { data: result, error: rpcErr } = await supabase.rpc('override_worker_order_completion', {
+                        p_order_id: orderId,
+                        p_telegram_user_id: fromUser.id,
+                        p_telegram_username: fromUser.username || null,
+                        p_first_name: fromUser.first_name || null
+                    });
+
+                    if (rpcErr || !result?.success) {
+                        await ack(rpcErr?.message || result?.error || 'Failed to complete order.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+
+                    await updateOrderMessagesToFinal(orderId, order.link, 'completed', chatId, cq.message?.message_id);
+                    await ack('✅ Completed', false);
                     return res.status(200).json({ ok: true });
+                } finally {
+                    if (redis) {
+                        await redis.del(lockKey).catch(() => {});
+                    }
                 }
-
-                const statusLower = String(order.status || '').toLowerCase();
-                if (String(order.refund_status || '').toLowerCase() === 'succeeded' || statusLower === 'refunded' || statusLower === 'refunds') {
-                    await sendTelegramMessage(chatId, `⛔ Order <code>#${shortId}</code> has been refunded and cannot be marked as completed.`);
-                    return res.status(200).json({ ok: true });
-                }
-                if (statusLower === 'canceled' || statusLower === 'cancelled') {
-                    await sendTelegramMessage(chatId, `⛔ Order <code>#${shortId}</code> is canceled and cannot be marked as completed.`);
-                    return res.status(200).json({ ok: true });
-                }
-
-                const { data: result, error: rpcErr } = await supabase.rpc('override_worker_order_completion', {
-                    p_order_id: orderId,
-                    p_telegram_user_id: fromUser.id,
-                    p_telegram_username: fromUser.username || null,
-                    p_first_name: fromUser.first_name || null
-                });
-
-                if (rpcErr || !result?.success) {
-                    await sendTelegramMessage(chatId, `⚠️ ${rpcErr?.message || result?.error || 'Failed to complete order'}`);
-                    return res.status(200).json({ ok: true });
-                }
-
-                if (result.already_completed) {
-                    await sendTelegramMessage(chatId, `🎉 Order <code>#${shortId}</code> is already fully completed!`);
-                } else {
-                    const workerName = fromUser.first_name || (fromUser.username ? `@${fromUser.username}` : 'Worker');
-                    await sendTelegramMessage(
-                        chatId,
-                        `⚡ <b>ORDER COMPLETED (OVERRIDE)!</b>\n\n` +
-                        `🆔 <b>Order ID:</b> <code>#${shortId}</code>\n` +
-                        `👤 <b>Marked Complete By:</b> ${workerName}\n` +
-                        `💬 <b>Comments Credited:</b> +${result.comments_credited || 0}\n` +
-                        `🏆 <b>Status:</b> <b>100% COMPLETED</b>\n\n` +
-                        `<i>Order is finalized in system and removed from active list.</i>`
-                    );
-                }
-                return res.status(200).json({ ok: true });
             }
 
-            // Refund order confirmation prompt
+            // Refund order handler — refunds directly and edits buttons in-place (no new status message)
             if (data.startsWith('refund_order:')) {
                 const orderId = data.split(':')[1];
-                const shortId = orderId.substring(0, 8);
+                const lockKey = `${ORDER_ACTION_LOCK_KEY}${orderId}`;
 
                 if (redis) {
                     await redis.del(`${PENDING_INPUT_KEY}${fromUser.id}`).catch(() => {});
+                    const locked = await redis.set(lockKey, '1', { nx: true, ex: 10 }).catch(() => 'OK');
+                    if (!locked) {
+                        await ack('Action already in progress. Please wait.', true);
+                        return res.status(200).json({ ok: true });
+                    }
                 }
 
-                const { data: order } = await supabase
-                    .from('orders')
-                    .select('id, quantity, total_cost, status, refund_status, service_name')
-                    .eq('id', orderId)
-                    .single();
+                try {
+                    const { data: order } = await supabase
+                        .from('orders')
+                        .select('id, quantity, total_cost, status, refund_status, service_name, link')
+                        .eq('id', orderId)
+                        .single();
 
-                if (!order) {
-                    await sendTelegramMessage(chatId, `❌ Order not found.`);
+                    if (!order) {
+                        await ack('Order not found.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+
+                    const statusLower = String(order.status || '').toLowerCase();
+                    if (String(order.refund_status || '').toLowerCase() === 'succeeded' || statusLower === 'refunded' || statusLower === 'refunds') {
+                        await updateOrderMessagesToFinal(orderId, order.link, 'refunded', chatId, cq.message?.message_id);
+                        await ack('Order is already refunded.', false);
+                        return res.status(200).json({ ok: true });
+                    }
+                    if (statusLower === 'completed') {
+                        await updateOrderMessagesToFinal(orderId, order.link, 'completed', chatId, cq.message?.message_id);
+                        await ack('Order is already completed and cannot be refunded.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+                    if (statusLower === 'canceled' || statusLower === 'cancelled') {
+                        await ack('Order is already canceled.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+
+                    const { data: tasks } = await supabase
+                        .from('worker_order_tasks')
+                        .select('comments_done')
+                        .eq('order_id', orderId);
+
+                    const currentDone = (tasks || []).reduce((acc, t) => acc + (t.comments_done || 0), 0);
+                    const quantity = Number(order.quantity || 0);
+                    const totalCost = Number(order.total_cost || 0);
+                    const remaining = Math.max(0, quantity - currentDone);
+
+                    if (remaining <= 0 || quantity <= 0) {
+                        await ack('No remaining comments to refund.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+
+                    const refundType = currentDone > 0 ? 'partial' : 'full';
+                    const refundAmount = currentDone > 0
+                        ? Math.round((((totalCost * remaining) / quantity) + Number.EPSILON) * 100) / 100
+                        : Math.round((totalCost + Number.EPSILON) * 100) / 100;
+
+                    if (!(refundAmount > 0)) {
+                        await ack('Calculated refund amount is 0.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+
+                    const workerName = fromUser.first_name || (fromUser.username ? `@${fromUser.username}` : `Worker ${fromUser.id}`);
+                    const reason = `Refunded from Telegram bot by ${workerName} (${refundType}, ${remaining} remaining)`;
+
+                    const { data: result, error: rpcErr } = await supabase.rpc('process_automatic_refund', {
+                        p_order_id: orderId,
+                        p_refund_amount: refundAmount,
+                        p_refund_type: refundType,
+                        p_remains: remaining,
+                        p_provider_error: reason
+                    });
+
+                    if (rpcErr || !result?.success) {
+                        await ack(rpcErr?.message || result?.error || 'Refund failed.', true);
+                        return res.status(200).json({ ok: true });
+                    }
+
+                    await updateOrderMessagesToFinal(orderId, order.link, 'refunded', chatId, cq.message?.message_id);
+                    await ack('✅ Refunded', false);
                     return res.status(200).json({ ok: true });
+                } finally {
+                    if (redis) {
+                        await redis.del(lockKey).catch(() => {});
+                    }
                 }
-
-                const statusLower = String(order.status || '').toLowerCase();
-                if (String(order.refund_status || '').toLowerCase() === 'succeeded' || statusLower === 'refunded') {
-                    await sendTelegramMessage(chatId, `ℹ️ Order <code>#${shortId}</code> has already been refunded.`);
-                    return res.status(200).json({ ok: true });
-                }
-                if (statusLower === 'completed') {
-                    await sendTelegramMessage(chatId, `⚠️ Order <code>#${shortId}</code> is already completed and cannot be refunded here.`);
-                    return res.status(200).json({ ok: true });
-                }
-                if (statusLower === 'canceled' || statusLower === 'cancelled') {
-                    await sendTelegramMessage(chatId, `ℹ️ Order <code>#${shortId}</code> is already canceled.`);
-                    return res.status(200).json({ ok: true });
-                }
-
-                const { data: tasks } = await supabase
-                    .from('worker_order_tasks')
-                    .select('comments_done')
-                    .eq('order_id', orderId);
-
-                const currentDone = (tasks || []).reduce((acc, t) => acc + (t.comments_done || 0), 0);
-                const quantity = Number(order.quantity || 0);
-                const totalCost = Number(order.total_cost || 0);
-                const remaining = Math.max(0, quantity - currentDone);
-
-                if (remaining <= 0 || quantity <= 0) {
-                    await sendTelegramMessage(chatId, `⚠️ Order <code>#${shortId}</code> has no remaining comments to refund.`);
-                    return res.status(200).json({ ok: true });
-                }
-
-                const refundType = currentDone > 0 ? 'partial' : 'full';
-                const refundAmount = currentDone > 0
-                    ? Math.round((((totalCost * remaining) / quantity) + Number.EPSILON) * 100) / 100
-                    : Math.round((totalCost + Number.EPSILON) * 100) / 100;
-
-                if (!(refundAmount > 0)) {
-                    await sendTelegramMessage(chatId, `⚠️ Calculated refund amount for Order <code>#${shortId}</code> is 0.`);
-                    return res.status(200).json({ ok: true });
-                }
-
-                const confirmKeyboard = {
-                    inline_keyboard: [
-                        [
-                            { text: `✅ Confirm ${refundType === 'full' ? 'Full' : 'Partial'} Refund`, callback_data: `confirm_refund:${orderId}` },
-                            { text: '❌ Cancel', callback_data: `cancel_refund_prompt:${orderId}` }
-                        ]
-                    ]
-                };
-
-                await sendTelegramMessage(
-                    chatId,
-                    `💸 <b>CONFIRM ${refundType.toUpperCase()} REFUND</b>\n\n` +
-                    `🆔 <b>Order ID:</b> <code>#${shortId}</code>\n` +
-                    `📦 <b>Service:</b> ${order.service_name || 'Comment Task'}\n` +
-                    `🎯 <b>Progress:</b> ${currentDone} / ${quantity} done (<b>${remaining} remaining</b>)\n` +
-                    `💰 <b>Refund Amount:</b> <b>${refundAmount.toFixed(2)}</b>\n\n` +
-                    `<i>Are you sure you want to refund this order?</i>`,
-                    confirmKeyboard
-                );
-                return res.status(200).json({ ok: true });
             }
 
             // Cancel refund prompt
             if (data.startsWith('cancel_refund_prompt:')) {
+                await ack();
                 const orderId = data.split(':')[1];
                 const shortId = orderId.substring(0, 8);
                 await editTelegramMessage(chatId, cq.message?.message_id, `ℹ️ Refund cancelled for Order <code>#${shortId}</code>.`);
@@ -357,12 +383,14 @@ export default async function handler(req, res) {
 
             // Pagination for /orders command
             if (data.startsWith('orders_page:')) {
+                await ack();
                 const page = Math.max(1, parseInt(data.split(':')[1], 10) || 1);
                 await sendActiveOrders(chatId, supabase, page, cq.message?.message_id);
                 return res.status(200).json({ ok: true });
             }
 
             if (data.startsWith('order_status:')) {
+                await ack();
                 const orderId = data.split(':')[1];
                 const { data: order } = await supabase
                     .from('orders')
@@ -732,7 +760,10 @@ export async function handleSearchOrders(chatId, supabase, query) {
                 ]);
             }
 
-            await sendTelegramMessage(chatId, card, { inline_keyboard: inlineKeyboard });
+            const sent = await sendTelegramMessage(chatId, card, { inline_keyboard: inlineKeyboard });
+            if (sent?.result?.message_id) {
+                await trackOrderMessage(ord.id, chatId, sent.result.message_id);
+            }
         }
     } catch (err) {
         console.error('[TelegramWebhook] Unexpected search error:', err);
