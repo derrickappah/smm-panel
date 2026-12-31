@@ -262,7 +262,30 @@ export const MessageBubble: React.FC<MessageBubbleProps> = ({
 
         {/* Message content */}
         {!isAttachmentOnly && (
-          <div className="text-[15px] leading-relaxed whitespace-pre-wrap break-words">{message.content}</div>
+          <div className="text-[15px] leading-relaxed whitespace-pre-wrap break-words">
+            {message.content.split(/(https?:\/\/[^\s]+)/g).map((part, idx) => {
+              if (/^https?:\/\//i.test(part)) {
+                const cleanUrl = part.replace(/[.,!?;:)]+$/, '');
+                const trailing = part.slice(cleanUrl.length);
+                return (
+                  <React.Fragment key={idx}>
+                    <a
+                      href={cleanUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className={`underline font-medium break-all ${
+                        isOwnMessage ? 'text-white hover:text-indigo-100' : 'text-indigo-600 hover:text-indigo-800'
+                      }`}
+                    >
+                      {cleanUrl}
+                    </a>
+                    {trailing}
+                  </React.Fragment>
+                );
+              }
+              return <React.Fragment key={idx}>{part}</React.Fragment>;
+            })}
+          </div>
         )}
 
         {/* Footer: Show timestamp for admins only; users see clean iMessage "Delivered" / "Read" below */}
