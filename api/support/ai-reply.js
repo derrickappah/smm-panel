@@ -125,26 +125,32 @@ async function resolveAiSenderId(supabase) {
  * Fetch exact ORDER DATA for a list of candidate order IDs, verifying ownership.
  */
 export async function fetchOrdersByIds(supabase, userId, candidateIds = []) {
-  const uniqueIds = Array.from(new Set(candidateIds.map((id) => String(id || '').trim()).filter(Boolean))).slice(0, 10);
+  const uniqueIds = Array.from(new Set(candidateIds.map((id) => String(id || '').trim()).filter(Boolean))).slice(0, 30);
   const foundOrders = [];
   const notFoundIds = [];
 
-  for (const candidate of uniqueIds) {
-    const isUuid = candidate.includes('-');
-    const query = supabase
-      .from('orders')
-      .select(ORDER_SELECT_FIELDS)
-      .eq('user_id', userId);
+  const lookupResults = await Promise.all(
+    uniqueIds.map(async (candidate) => {
+      const isUuid = candidate.includes('-');
+      const query = supabase
+        .from('orders')
+        .select(ORDER_SELECT_FIELDS)
+        .eq('user_id', userId);
 
-    const { data: matchedOrder } = isUuid
-      ? await query.eq('id', candidate).maybeSingle()
-      : await query
-          .or(
-            `smmgen_order_id.eq.${candidate},smmcost_order_id.eq.${candidate},jbsmmpanel_order_id.eq.${candidate},worldofsmm_order_id.eq.${candidate},g1618_order_id.eq.${candidate},oldsmm_order_id.eq.${candidate},apiowner_order_id.eq.${candidate},tiksta_order_id.eq.${candidate},smmraja_order_id.eq.${candidate},smmtake_order_id.eq.${candidate},quickmedia_order_id.eq.${candidate},dynamic_order_id.eq.${candidate},api_order_id.eq.${candidate}`
-          )
-          .limit(1)
-          .maybeSingle();
+      const { data: matchedOrder } = isUuid
+        ? await query.eq('id', candidate).maybeSingle()
+        : await query
+            .or(
+              `smmgen_order_id.eq.${candidate},smmcost_order_id.eq.${candidate},jbsmmpanel_order_id.eq.${candidate},worldofsmm_order_id.eq.${candidate},g1618_order_id.eq.${candidate},oldsmm_order_id.eq.${candidate},apiowner_order_id.eq.${candidate},tiksta_order_id.eq.${candidate},smmraja_order_id.eq.${candidate},smmtake_order_id.eq.${candidate},quickmedia_order_id.eq.${candidate},dynamic_order_id.eq.${candidate},api_order_id.eq.${candidate}`
+            )
+            .limit(1)
+            .maybeSingle();
 
+      return { candidate, matchedOrder };
+    })
+  );
+
+  for (const { candidate, matchedOrder } of lookupResults) {
     if (matchedOrder && !foundOrders.some((o) => o.id === matchedOrder.id)) {
       foundOrders.push({ ...matchedOrder, order_id_queried: candidate });
     } else if (!matchedOrder) {
@@ -618,10 +624,10 @@ export default async function handler(req, res) {
         .map((m) => m.content || '')
         .join(' ');
       const initialIds = latestIds.length > 0
-        ? latestIds.slice(0, 10)
+        ? latestIds.slice(0, 30)
         : isNewGeneralComplaint
           ? []
-          : extractOrderIds(allSessionUserText).slice(0, 10);
+          : extractOrderIds(allSessionUserText).slice(0, 30);
 
       let foundOrdersMap = new Map();
       let orderDataBlock = null;
