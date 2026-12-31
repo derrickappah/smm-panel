@@ -144,16 +144,14 @@ export default async function handler(req, res) {
       const hasOrderType = Boolean(orderTypeFilter && orderTypeFilter !== 'all');
       const hasUserId = Boolean(trimmedUserId);
 
-      // Use planned count when scanning the full orders table or apiOnly index without narrow filters
-      // to avoid full-table exact count timeouts on 400k+ rows while preserving pagination totals.
+      // Use planned count for broad table/status/date/orderType filters to avoid
+      // full-table exact count timeouts (57014) on 400k+ rows.
       // When filtering by a single userId, exact count is fast via the user_id index.
       const countStrategy = hasUserId
         ? 'exact'
         : hasSearch
           ? 'estimated'
-          : (hasStatus || hasDate || hasOrderType)
-            ? 'exact'
-            : 'planned';
+          : 'planned';
 
       let q = supabase
         .from('orders')
@@ -225,6 +223,18 @@ export default async function handler(req, res) {
     }
 
     if (ordersError) {
+      if (ordersError.code === 'PGRST103') {
+        const searchTimeMs = Math.round(performance.now() - startTime);
+        return res.status(200).json({
+          success: true,
+          orders: [],
+          total: totalCount || 0,
+          page: pageNum,
+          pageSize: limitNum,
+          statusCounts: { all: totalCount || 0 },
+          searchTimeMs
+        });
+      }
       console.error('Server Action Orders List DB Error:', ordersError);
       return res.status(500).json({ error: 'Database order query failed', details: ordersError.message });
     }
