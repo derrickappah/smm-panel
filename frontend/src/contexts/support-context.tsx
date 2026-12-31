@@ -815,7 +815,8 @@ export const SupportProvider: React.FC<SupportProviderProps> = ({ children }) =>
       queryClient.invalidateQueries({ queryKey: ['admin', 'stats', 'conversations'] });
 
       // Trigger AI auto-reply in the background for non-admin live chat messages
-      if (!isAdmin && !targetConv.ai_paused) {
+      // (server checks if a human admin is actively replying or has gone offline)
+      if (!isAdmin) {
         let finished = false;
         const typingDelay = setTimeout(() => {
           if (!finished) setIsAiTyping(true);

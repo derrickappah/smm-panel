@@ -534,11 +534,34 @@ export default async function handler(req, res) {
       }
     }
 
-    if (conversation.status === 'closed' || conversation.ai_paused) {
-      return res.status(200).json({
-        skipped: true,
-        reason: conversation.status === 'closed' ? 'Conversation is closed' : 'AI is paused for this conversation',
-      });
+    if (conversation.status === 'closed') {
+      return res.status(200).json({ skipped: true, reason: 'Conversation is closed' });
+    }
+
+    // If AI was paused by a human admin, auto-resume once the admin has been inactive/offline for 15+ minutes
+    if (conversation.ai_paused) {
+      const { data: lastHumanAdminMsg } = await supabase
+        .from('messages')
+        .select('created_at')
+        .eq('conversation_id', conversationId)
+        .eq('sender_role', 'admin')
+        .eq('is_ai_generated', false)
+        .order('created_at', { ascending: false })
+        .limit(1)
+        .maybeSingle();
+
+      const lastAdminMs = lastHumanAdminMsg?.created_at ? new Date(lastHumanAdminMsg.created_at).getTime() : 0;
+      const adminOfflineMins = (Date.now() - lastAdminMs) / 60000;
+
+      if (adminOfflineMins < 15) {
+        return res.status(200).json({ skipped: true, reason: 'Human admin is currently active in this chat' });
+      }
+
+      // Admin has gone offline/inactive -> auto-resume AI for this user
+      await supabase
+        .from('conversations')
+        .update({ ai_paused: false, updated_at: new Date().toISOString() })
+        .eq('id', conversationId);
     }
 
     // Fetch last 10 messages (Part 2 #2)
