@@ -48,7 +48,7 @@ export default async function handler(req, res) {
                 // Fetch current order status
                 const { data: order } = await supabase
                     .from('orders')
-                    .select('id, quantity, status, service_name, link')
+                    .select('id, quantity, status, refund_status, service_name, link')
                     .eq('id', orderId)
                     .single();
 
@@ -57,7 +57,17 @@ export default async function handler(req, res) {
                     return res.status(200).json({ ok: true });
                 }
 
-                if (order.status === 'completed') {
+                const statusLower = String(order.status || '').toLowerCase();
+                if (String(order.refund_status || '').toLowerCase() === 'succeeded' || statusLower === 'refunded' || statusLower === 'refunds') {
+                    await sendTelegramMessage(chatId, `⛔ Order <code>#${orderId.substring(0, 8)}</code> has been refunded and cannot be marked as completed.`);
+                    return res.status(200).json({ ok: true });
+                }
+                if (statusLower === 'canceled' || statusLower === 'cancelled') {
+                    await sendTelegramMessage(chatId, `⛔ Order <code>#${orderId.substring(0, 8)}</code> is canceled and cannot be marked as completed.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                if (statusLower === 'completed') {
                     await sendTelegramMessage(chatId, `🎉 Order <code>#${orderId.substring(0, 8)}</code> is already fully completed! Thanks for checking.`);
                     return res.status(200).json({ ok: true });
                 }
@@ -114,10 +124,32 @@ export default async function handler(req, res) {
             // Complete override handler — marks order 100% completed immediately
             if (data.startsWith('complete_override:')) {
                 const orderId = data.split(':')[1];
+                const shortId = orderId.substring(0, 8);
 
                 // Clear any pending comments question prompt state in Redis
                 if (redis) {
                     await redis.del(`${PENDING_INPUT_KEY}${fromUser.id}`).catch(() => {});
+                }
+
+                const { data: order } = await supabase
+                    .from('orders')
+                    .select('id, status, refund_status')
+                    .eq('id', orderId)
+                    .single();
+
+                if (!order) {
+                    await sendTelegramMessage(chatId, `❌ Order not found.`);
+                    return res.status(200).json({ ok: true });
+                }
+
+                const statusLower = String(order.status || '').toLowerCase();
+                if (String(order.refund_status || '').toLowerCase() === 'succeeded' || statusLower === 'refunded' || statusLower === 'refunds') {
+                    await sendTelegramMessage(chatId, `⛔ Order <code>#${shortId}</code> has been refunded and cannot be marked as completed.`);
+                    return res.status(200).json({ ok: true });
+                }
+                if (statusLower === 'canceled' || statusLower === 'cancelled') {
+                    await sendTelegramMessage(chatId, `⛔ Order <code>#${shortId}</code> is canceled and cannot be marked as completed.`);
+                    return res.status(200).json({ ok: true });
                 }
 
                 const { data: result, error: rpcErr } = await supabase.rpc('override_worker_order_completion', {
@@ -132,7 +164,6 @@ export default async function handler(req, res) {
                     return res.status(200).json({ ok: true });
                 }
 
-                const shortId = orderId.substring(0, 8);
                 if (result.already_completed) {
                     await sendTelegramMessage(chatId, `🎉 Order <code>#${shortId}</code> is already fully completed!`);
                 } else {

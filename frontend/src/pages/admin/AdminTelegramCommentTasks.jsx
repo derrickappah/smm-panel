@@ -364,6 +364,27 @@ export default function AdminTelegramCommentTasks() {
     return workers.reduce((sum, w) => sum + (w.total_comments_completed || 0), 0);
   }, [workers]);
 
+  const orderStats = useMemo(() => {
+    const now = new Date();
+    const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    let today = 0;
+    let completed = 0;
+    let refunded = 0;
+
+    for (const order of orders) {
+      if (order.created_at) {
+        const d = new Date(order.created_at);
+        const orderKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+        if (orderKey === todayKey) today++;
+      }
+      const st = normalizeOrderStatus(order.status);
+      if (st === 'completed') completed++;
+      if (st === 'refunded' || st === 'refunds') refunded++;
+    }
+
+    return { today, completed, refunded };
+  }, [orders]);
+
   // ── Desktop Table Header for Orders ───────────────────────────────────────
   const renderTableHeader = useCallback(() => (
     <div className="grid grid-cols-[120px_110px_140px_80px_115px_170px_170px_minmax(180px,1fr)_145px] gap-4 p-4 font-semibold text-sm min-w-[1260px]">
@@ -897,39 +918,75 @@ export default function AdminTelegramCommentTasks() {
       </div>
 
       {/* Quick Metrics Bar */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
         <Card className="bg-sky-50 border-sky-200 shadow-none">
-          <CardContent className="p-4 flex items-center gap-4">
-            <div className="p-3 bg-sky-100 text-sky-700 rounded-xl">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 bg-sky-100 text-sky-700 rounded-xl">
               <Users className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs text-sky-700 font-medium">Registered Workers</p>
-              <p className="text-2xl font-bold text-sky-950">{workers.length}</p>
+              <p className="text-xs text-sky-700 font-medium">Workers</p>
+              <p className="text-xl font-bold text-sky-950">{workers.length}</p>
             </div>
           </CardContent>
         </Card>
 
         <Card className="bg-emerald-50 border-emerald-200 shadow-none">
-          <CardContent className="p-4 flex items-center gap-4">
-            <div className="p-3 bg-emerald-100 text-emerald-700 rounded-xl">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 bg-emerald-100 text-emerald-700 rounded-xl">
               <MessageSquare className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs text-emerald-700 font-medium">Comments Fulfilled</p>
-              <p className="text-2xl font-bold text-emerald-950">{totalCommentsFulfilled.toLocaleString()}</p>
+              <p className="text-xs text-emerald-700 font-medium">Comments</p>
+              <p className="text-xl font-bold text-emerald-950">{totalCommentsFulfilled.toLocaleString()}</p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-indigo-50 border-indigo-200 shadow-none">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 bg-indigo-100 text-indigo-700 rounded-xl">
+              <Send className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-indigo-700 font-medium">Total Orders</p>
+              <p className="text-xl font-bold text-indigo-950">{orders.length}</p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-amber-50 border-amber-200 shadow-none">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 bg-amber-100 text-amber-700 rounded-xl">
+              <Calendar className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-amber-700 font-medium">Today</p>
+              <p className="text-xl font-bold text-amber-950">{orderStats.today}</p>
+            </div>
+          </CardContent>
+        </Card>
+
+        <Card className="bg-green-50 border-green-200 shadow-none">
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 bg-green-100 text-green-700 rounded-xl">
+              <CheckCircle2 className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-xs text-green-700 font-medium">Completed</p>
+              <p className="text-xl font-bold text-green-950">{orderStats.completed}</p>
             </div>
           </CardContent>
         </Card>
 
         <Card className="bg-purple-50 border-purple-200 shadow-none">
-          <CardContent className="p-4 flex items-center gap-4">
-            <div className="p-3 bg-purple-100 text-purple-700 rounded-xl">
-              <Send className="w-5 h-5" />
+          <CardContent className="p-4 flex items-center gap-3">
+            <div className="p-2.5 bg-purple-100 text-purple-700 rounded-xl">
+              <RefreshCw className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs text-purple-700 font-medium">Routed Orders</p>
-              <p className="text-2xl font-bold text-purple-950">{orders.length}</p>
+              <p className="text-xs text-purple-700 font-medium">Refunded</p>
+              <p className="text-xl font-bold text-purple-950">{orderStats.refunded}</p>
             </div>
           </CardContent>
         </Card>
