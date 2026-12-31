@@ -110,15 +110,14 @@ export default function AdminTelegramCommentTasks() {
 
       // 2. Fetch orders routed to Telegram
       const { data: ordersData, error: ordersErr } = await supabase
-        .rpc('get_admin_telegram_tasks_orders', { p_limit: 200 });
+        .rpc('get_admin_telegram_tasks_orders', { p_limit: 100000 });
 
       if (ordersErr) {
         console.warn('Orders fetch error via RPC, fallback to direct query:', ordersErr);
         const { data: fallbackData } = await supabase
           .from('orders')
           .select('id, user_id, service_name, link, quantity, status, comments, created_at, completed_at')
-          .order('created_at', { ascending: false })
-          .limit(100);
+          .order('created_at', { ascending: false });
         setOrders(fallbackData || []);
       } else {
         setOrders(ordersData || []);
@@ -128,8 +127,7 @@ export default function AdminTelegramCommentTasks() {
       const { data: tasksData, error: tasksErr } = await supabase
         .from('worker_order_tasks')
         .select('id, order_id, telegram_user_id, comments_done, submitted_at, worker:worker_id(first_name, telegram_username)')
-        .order('submitted_at', { ascending: false })
-        .limit(200);
+        .order('submitted_at', { ascending: false });
 
       if (tasksErr) console.warn('Tasks fetch error:', tasksErr);
       else setTasks(tasksData || []);
