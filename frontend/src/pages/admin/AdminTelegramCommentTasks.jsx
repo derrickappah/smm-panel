@@ -367,23 +367,37 @@ export default function AdminTelegramCommentTasks() {
   const orderStats = useMemo(() => {
     const now = new Date();
     const todayKey = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+    const toLocalKey = (dateStr) => {
+      const d = new Date(dateStr);
+      return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+    };
+
+    const scopedOrders = dateFilter
+      ? orders.filter(order => order.created_at && toLocalKey(order.created_at) === dateFilter)
+      : orders;
+
     let today = 0;
     let completed = 0;
     let refunded = 0;
+    let comments = 0;
 
-    for (const order of orders) {
-      if (order.created_at) {
-        const d = new Date(order.created_at);
-        const orderKey = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-        if (orderKey === todayKey) today++;
-      }
+    for (const order of scopedOrders) {
+      if (order.created_at && toLocalKey(order.created_at) === todayKey) today++;
       const st = normalizeOrderStatus(order.status);
       if (st === 'completed') completed++;
       if (st === 'refunded' || st === 'refunds') refunded++;
+      const orderTasks = tasksByOrder[order.id] || [];
+      comments += order.comments_done ?? orderTasks.reduce((acc, t) => acc + (t.comments_done || 0), 0);
     }
 
-    return { today, completed, refunded };
-  }, [orders]);
+    return {
+      total: scopedOrders.length,
+      today: dateFilter ? scopedOrders.length : today,
+      completed,
+      refunded,
+      comments: dateFilter ? comments : totalCommentsFulfilled
+    };
+  }, [orders, dateFilter, tasksByOrder, totalCommentsFulfilled]);
 
   // ── Desktop Table Header for Orders ───────────────────────────────────────
   const renderTableHeader = useCallback(() => (
@@ -968,7 +982,7 @@ export default function AdminTelegramCommentTasks() {
             </div>
             <div>
               <p className="text-xs text-emerald-700 font-medium">Comments</p>
-              <p className="text-xl font-bold text-emerald-950">{totalCommentsFulfilled.toLocaleString()}</p>
+              <p className="text-xl font-bold text-emerald-950">{orderStats.comments.toLocaleString()}</p>
             </div>
           </CardContent>
         </Card>
@@ -980,7 +994,7 @@ export default function AdminTelegramCommentTasks() {
             </div>
             <div>
               <p className="text-xs text-indigo-700 font-medium">Total Orders</p>
-              <p className="text-xl font-bold text-indigo-950">{orders.length}</p>
+              <p className="text-xl font-bold text-indigo-950">{orderStats.total}</p>
             </div>
           </CardContent>
         </Card>
@@ -991,7 +1005,7 @@ export default function AdminTelegramCommentTasks() {
               <Calendar className="w-5 h-5" />
             </div>
             <div>
-              <p className="text-xs text-amber-700 font-medium">Today</p>
+              <p className="text-xs text-amber-700 font-medium">{dateFilter ? 'Selected Date' : 'Today'}</p>
               <p className="text-xl font-bold text-amber-950">{orderStats.today}</p>
             </div>
           </CardContent>
