@@ -8,11 +8,22 @@ export function useLifetimeRewards(enabled = true) {
   return useQuery({
     queryKey: LIFETIME_REWARDS_QUERY_KEY,
     queryFn: async () => {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session?.access_token) return null;
       const { data, error } = await supabase.rpc('get_lifetime_reward_progress');
-      if (error) throw error;
+      if (error) {
+        if (error.code === '42501' || error.status === 401 || error.status === 403) {
+          return null;
+        }
+        throw error;
+      }
       return data;
     },
     enabled,
+    retry: (failureCount, error) => {
+      if (error?.code === '42501' || error?.status === 401 || error?.status === 403) return false;
+      return failureCount < 2;
+    },
     staleTime: 30 * 1000,
     refetchOnWindowFocus: true,
   });

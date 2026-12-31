@@ -42,22 +42,19 @@ const PhoneCollectionModal = ({ user, onComplete, onLogout }) => {
 
     setLoading(true);
     try {
-      // Check for phone number uniqueness
-      const { data: existing, error: checkErr } = await supabase
-        .from('profiles')
-        .select('id')
-        .eq('phone_number', phone)
-        .neq('id', user.id)
-        .maybeSingle();
+      // Check for phone number uniqueness via SECURITY DEFINER RPC (bypasses profiles RLS)
+      const { data: isRegistered, error: checkErr } = await supabase.rpc('check_phone_registered', {
+        p_phone: phone,
+      });
 
-      if (checkErr && checkErr.code !== 'PGRST116') {
+      if (checkErr) {
         if (isJwtAuthError(checkErr)) {
           throw checkErr;
         }
         console.warn('[PhoneCollect] Check query warning:', checkErr);
       }
 
-      if (existing) {
+      if (isRegistered) {
         setError('This WhatsApp number is already registered to another account');
         setLoading(false);
         return;

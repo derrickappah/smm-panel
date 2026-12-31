@@ -15,6 +15,7 @@ import crypto from 'crypto';
 import { getServiceRoleClient } from '../utils/auth.js';
 import { handlePreflight } from '../utils/corsHeaders.js';
 import { rateLimit } from '../utils/rateLimit.js';
+import { checkUserSecurity } from '../utils/securityCache.js';
 import {
   resolveOrderProvider,
   extractOrderIds,
@@ -465,12 +466,8 @@ export default async function handler(req, res) {
       callerUserId = user.id;
       callerUserEmail = user.email ? user.email.toLowerCase() : null;
 
-      const { data: userProfile } = await supabase
-        .from('profiles')
-        .select('is_banned')
-        .eq('id', callerUserId)
-        .maybeSingle();
-      if (userProfile?.is_banned) return res.status(403).json({ error: 'Account is suspended' });
+      const sec = await checkUserSecurity(callerUserId);
+      if (sec.banned) return res.status(403).json({ error: 'Account is suspended' });
 
       // Rate-limit chat messages generously (up to 30/min per IP/user handled by rateLimit only when abusive)
       // Avoid blocking fast-typing support customers at the 10/min order limit

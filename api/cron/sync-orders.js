@@ -222,6 +222,18 @@ export default async function handler(req, res) {
             errors: []
         };
 
+        // Helper to chunk bulk order updates so Postgres never hits statement timeout on large IN lists
+        const updateOrdersInChunks = async (ids, payload, chunkSize = 50) => {
+            if (!ids || ids.length === 0) return;
+            for (let i = 0; i < ids.length; i += chunkSize) {
+                const slice = ids.slice(i, i + chunkSize);
+                const { error } = await supabase.from('orders').update(payload).in('id', slice);
+                if (error) {
+                    console.warn(`[CronSync] Chunk update error (${slice.length} orders):`, error.message);
+                }
+            }
+        };
+
         // High-speed provider batch processor with bulk database updates
         const processBatch = async (providerName, providerOrders, apiUrl, apiKey, mapper, orderIdField, isJson = false) => {
             if (providerOrders.length === 0) return;
@@ -231,7 +243,7 @@ export default async function handler(req, res) {
                 const unconfiguredIds = providerOrders.map(o => o.id);
                 summary.skipped += unconfiguredIds.length;
                 try {
-                    await supabase.from('orders').update({ last_status_check: new Date().toISOString() }).in('id', unconfiguredIds);
+                    await updateOrdersInChunks(unconfiguredIds, { last_status_check: new Date().toISOString() });
                 } catch {}
                 return;
             }
@@ -332,35 +344,35 @@ export default async function handler(req, res) {
                         }
                     }
 
-                    // Bulk database updates for maximum throughput
+                    // Bulk database updates chunked to avoid Postgres statement timeouts
                     const dbTasks = [];
 
                     if (completedIds.length > 0) {
                         dbTasks.push(
-                            supabase.from('orders').update({
+                            updateOrdersInChunks(completedIds, {
                                 status: 'completed',
                                 completed_at: new Date().toISOString(),
                                 last_status_check: new Date().toISOString(),
                                 updated_at: new Date().toISOString()
-                            }).in('id', completedIds)
+                            })
                         );
                     }
 
                     if (inProgressIds.length > 0) {
                         dbTasks.push(
-                            supabase.from('orders').update({
+                            updateOrdersInChunks(inProgressIds, {
                                 status: 'in progress',
                                 last_status_check: new Date().toISOString(),
                                 updated_at: new Date().toISOString()
-                            }).in('id', inProgressIds)
+                            })
                         );
                     }
 
                     if (unchangedIds.length > 0) {
                         dbTasks.push(
-                            supabase.from('orders').update({
+                            updateOrdersInChunks(unchangedIds, {
                                 last_status_check: new Date().toISOString()
-                            }).in('id', unchangedIds)
+                            })
                         );
                     }
 
@@ -482,9 +494,7 @@ export default async function handler(req, res) {
                 summary.skipped += unmatchedIds.length;
                 console.log(`[CronSync] Rotating ${unmatchedIds.length} uncheckable/unmatched order(s) to back of queue.`);
                 tasks.push(
-                    supabase.from('orders')
-                        .update({ last_status_check: new Date().toISOString() })
-                        .in('id', unmatchedIds)
+                    updateOrdersInChunks(unmatchedIds, { last_status_check: new Date().toISOString() })
                 );
             }
 
