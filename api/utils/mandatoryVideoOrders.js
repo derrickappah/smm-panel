@@ -128,50 +128,130 @@ export async function applyOrderFilters(query, {
     const searchPattern = `%${trimmedSearch}%`;
     const isUuid = /^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(trimmedSearch);
     const isNumeric = /^\d+$/.test(trimmedSearch);
+    const NO_MATCH_UUID = '00000000-0000-0000-0000-000000000000';
 
-    const conds = [
-      `smmgen_order_id.ilike.${searchPattern}`,
-      `smmcost_order_id.ilike.${searchPattern}`,
-      `worldofsmm_order_id.ilike.${searchPattern}`,
-      `g1618_order_id.ilike.${searchPattern}`,
-      `oldsmm_order_id.ilike.${searchPattern}`,
-      `apiowner_order_id.ilike.${searchPattern}`,
-      `tiksta_order_id.ilike.${searchPattern}`,
-      `smmraja_order_id.ilike.${searchPattern}`,
-      `smmtake_order_id.ilike.${searchPattern}`,
-      `quickmedia_order_id.ilike.${searchPattern}`,
-      `dynamic_order_id.ilike.${searchPattern}`,
-      `service_name.ilike.${searchPattern}`,
-    ];
-
-    if (searchType === 'link' || searchType === 'all') {
-      conds.push(`link.ilike.${searchPattern}`);
-    }
-
-    if (isUuid) {
-      conds.push(`id.eq.${trimmedSearch}`);
-      conds.push(`user_id.eq.${trimmedSearch}`);
-    }
-
-    if (isNumeric) {
-      conds.push(`jbsmmpanel_order_id.eq.${trimmedSearch}`);
-      conds.push(`api_order_id.eq.${trimmedSearch}`);
-    }
-
-    if (supabase) {
-      const { data: matchingProfiles } = await supabase
-        .from('profiles')
-        .select('id')
-        .or(`email.ilike.${searchPattern},name.ilike.${searchPattern}`)
-        .limit(30);
-
-      if (matchingProfiles && matchingProfiles.length > 0) {
-        const userIds = matchingProfiles.map((p) => p.id).join(',');
-        conds.push(`user_id.in.(${userIds})`);
+    const buildOrderIdConds = () => {
+      const conds = [
+        `smmgen_order_id.ilike.${searchPattern}`,
+        `smmcost_order_id.ilike.${searchPattern}`,
+        `worldofsmm_order_id.ilike.${searchPattern}`,
+        `g1618_order_id.ilike.${searchPattern}`,
+        `oldsmm_order_id.ilike.${searchPattern}`,
+        `apiowner_order_id.ilike.${searchPattern}`,
+        `tiksta_order_id.ilike.${searchPattern}`,
+        `smmraja_order_id.ilike.${searchPattern}`,
+        `smmtake_order_id.ilike.${searchPattern}`,
+        `quickmedia_order_id.ilike.${searchPattern}`,
+        `dynamic_order_id.ilike.${searchPattern}`,
+      ];
+      if (isUuid) {
+        conds.push(`id.eq.${trimmedSearch}`);
       }
-    }
+      if (isNumeric) {
+        conds.push(`jbsmmpanel_order_id.eq.${trimmedSearch}`);
+        conds.push(`api_order_id.eq.${trimmedSearch}`);
+      }
+      return conds;
+    };
 
-    q = q.or(conds.join(','));
+    if (searchType === 'link') {
+      q = q.ilike('link', searchPattern);
+    } else if (searchType === 'order_id') {
+      q = q.or(buildOrderIdConds().join(','));
+    } else if (searchType === 'service_name') {
+      const conds = [`service_name.ilike.${searchPattern}`];
+      if (supabase) {
+        const { data: matchingServices } = await supabase
+          .from('services')
+          .select('id')
+          .ilike('name', searchPattern)
+          .limit(30);
+        if (matchingServices && matchingServices.length > 0) {
+          conds.push(`service_id.in.(${matchingServices.map((s) => s.id).join(',')})`);
+        }
+      }
+      q = q.or(conds.join(','));
+    } else if (searchType === 'package_name') {
+      let matchingIds = [];
+      if (supabase) {
+        const { data: matchingPackages } = await supabase
+          .from('promotion_packages')
+          .select('id')
+          .ilike('name', searchPattern)
+          .limit(30);
+        matchingIds = (matchingPackages || []).map((p) => p.id);
+      }
+      if (matchingIds.length > 0) {
+        q = q.in('promotion_package_id', matchingIds);
+      } else {
+        q = q.eq('promotion_package_id', NO_MATCH_UUID);
+      }
+    } else if (searchType === 'user_name') {
+      let matchingIds = [];
+      if (supabase) {
+        const { data: matchingProfiles } = await supabase
+          .from('profiles')
+          .select('id')
+          .ilike('name', searchPattern)
+          .limit(30);
+        matchingIds = (matchingProfiles || []).map((p) => p.id);
+      }
+      if (matchingIds.length > 0) {
+        q = q.in('user_id', matchingIds);
+      } else {
+        q = q.eq('user_id', NO_MATCH_UUID);
+      }
+    } else if (searchType === 'user_info') {
+      let matchingIds = [];
+      if (supabase) {
+        const { data: matchingProfiles } = await supabase
+          .from('profiles')
+          .select('id')
+          .or(`name.ilike.${searchPattern},email.ilike.${searchPattern},phone_number.ilike.${searchPattern}`)
+          .limit(30);
+        matchingIds = (matchingProfiles || []).map((p) => p.id);
+      }
+      if (matchingIds.length > 0) {
+        q = q.in('user_id', matchingIds);
+      } else {
+        q = q.eq('user_id', NO_MATCH_UUID);
+      }
+    } else {
+      // 'all' - search order/provider IDs, link, service/package names, and user profiles
+      const conds = [
+        ...buildOrderIdConds(),
+        `service_name.ilike.${searchPattern}`,
+        `link.ilike.${searchPattern}`,
+      ];
+
+      if (isUuid) {
+        conds.push(`user_id.eq.${trimmedSearch}`);
+      }
+
+      if (supabase && !isNumeric && !isUuid) {
+        const [servicesRes, packagesRes, profilesRes] = await Promise.all([
+          supabase.from('services').select('id').ilike('name', searchPattern).limit(30),
+          supabase.from('promotion_packages').select('id').ilike('name', searchPattern).limit(30),
+          supabase
+            .from('profiles')
+            .select('id')
+            .or(`name.ilike.${searchPattern},email.ilike.${searchPattern},phone_number.ilike.${searchPattern}`)
+            .limit(30),
+        ]);
+
+        if (servicesRes.data && servicesRes.data.length > 0) {
+          conds.push(`service_id.in.(${servicesRes.data.map((s) => s.id).join(',')})`);
+        }
+        if (packagesRes.data && packagesRes.data.length > 0) {
+          conds.push(`promotion_package_id.in.(${packagesRes.data.map((p) => p.id).join(',')})`);
+        }
+        if (profilesRes.data && profilesRes.data.length > 0) {
+          conds.push(`user_id.in.(${profilesRes.data.map((p) => p.id).join(',')})`);
+        }
+      }
+
+      q = q.or(conds.join(','));
+    }
   }
 
   return { query: q };
