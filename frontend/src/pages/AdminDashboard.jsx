@@ -729,6 +729,13 @@ const AdminDashboard = memo(({ user, onLogout }) => {
                     </Suspense>
                   </TabsContent>
 
+                  {/* Escalated Chats Section */}
+                  <TabsContent value="escalated-chats" className="mt-0 w-full max-w-full">
+                    <Suspense fallback={<ComponentLoader />}>
+                      <AdminSupport defaultStatusFilter="escalated" />
+                    </Suspense>
+                  </TabsContent>
+
                   {/* Support Follow-Up Queue Section */}
                   <TabsContent value="support-followup" className="mt-0 w-full max-w-full">
                     <Suspense fallback={<ComponentLoader />}>

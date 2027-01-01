@@ -35,6 +35,7 @@ import {
   Code,
   Bot,
   ClipboardList,
+  AlertTriangle,
 } from 'lucide-react';
 
 export const ADMIN_SECTION_MAP = {
@@ -74,6 +75,7 @@ export const ADMIN_SECTION_MAP = {
   'user-transactions': 'user-transactions-search',
   transactions: 'transactions',
   support: 'support',
+  'escalated-chats': 'escalated-chats',
   'support-followup': 'support-followup',
   'ai-support-settings': 'ai-support-settings',
   balance: 'balance',
@@ -136,6 +138,7 @@ export const ADMIN_SECTION_TITLES = {
   'user-transactions-search': 'User Timeline',
   transactions: 'Transactions',
   support: 'Support Inbox',
+  'escalated-chats': 'Escalated Chats',
   'support-followup': 'Support Follow-Up',
   'ai-support-settings': 'AI Support Settings',
   balance: 'Balance Check',
@@ -184,6 +187,7 @@ export const CORE_OPERATIONS_GROUP = {
     { id: 'deposits', label: 'Deposits', icon: DollarSign, countKey: 'pending_deposits', keywords: 'payments momo paystack hubtel' },
     { id: 'transactions', label: 'Transactions', icon: Receipt, keywords: 'ledger wallet history credits' },
     { id: 'support', label: 'Support', icon: MessageSquare, countKey: 'open_tickets', keywords: 'tickets chat inbox help' },
+    { id: 'escalated-chats', label: 'Escalated Chats', icon: AlertTriangle, keywords: 'escalated ai human handoff urgent' },
     { id: 'support-followup', label: 'Support Follow-Up', icon: ClipboardList, keywords: 'followup queue refill speed up cancel providers' },
     { id: 'users', label: 'Users', icon: Users, keywords: 'customers accounts profiles' },
     { id: 'services', label: 'Services', icon: Package, keywords: 'catalog pricing likes followers' },

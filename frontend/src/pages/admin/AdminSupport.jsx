@@ -4,7 +4,7 @@ import { AdminSupportChat } from '@/components/support/admin/AdminSupportChat';
 import { ConversationsList } from '@/components/support/admin/ConversationsList';
 import { ConversationSearch } from '@/components/support/admin/ConversationSearch';
 
-const AdminSupportContent = () => {
+const AdminSupportContent = ({ defaultStatusFilter = undefined }) => {
   const {
     conversations,
     currentConversation,
@@ -19,11 +19,15 @@ const AdminSupportContent = () => {
   const safeConversations = Array.isArray(conversations) ? conversations : [];
 
   const [filters, setFilters] = useState({
-    status: undefined,
+    status: defaultStatusFilter,
     priority: undefined,
     assigned_to: undefined,
     search: '',
   });
+
+  useEffect(() => {
+    setFilters((prev) => ({ ...prev, status: defaultStatusFilter }));
+  }, [defaultStatusFilter]);
   const [mobileView, setMobileView] = useState('list');
   const userNavigatedBackRef = useRef(false);
 
@@ -125,10 +129,10 @@ const AdminSupportContent = () => {
   );
 };
 
-const AdminSupport = () => {
+const AdminSupport = ({ defaultStatusFilter = undefined }) => {
   return (
     <SupportProvider>
-      <AdminSupportContent />
+      <AdminSupportContent defaultStatusFilter={defaultStatusFilter} />
     </SupportProvider>
   );
 };
