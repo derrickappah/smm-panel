@@ -71,11 +71,11 @@ export function resolveOrderProvider(order) {
 }
 
 /**
- * Extract all unique Order IDs (UUIDs or 4-12 digit numbers) from a user message.
+ * Extract all unique Order IDs (UUIDs, 8-char hex IDs, or 4-12 digit numbers) from a user message.
  */
 export function extractOrderIds(text) {
   if (!text || typeof text !== 'string') return [];
-  const matches = text.match(/(?<!\d)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\d{4,12})(?!\d)/gi);
+  const matches = text.match(/(?<!\d)([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}|\b[0-9a-f]{8}\b|\d{4,12})(?!\d)/gi);
   if (!matches) return [];
   return Array.from(new Set(matches.map((m) => m.trim())));
 }
