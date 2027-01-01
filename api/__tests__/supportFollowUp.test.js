@@ -290,3 +290,43 @@ describe('8. Quote-Safe JSON Reply Parsing', () => {
     assert.equal(parsed.reply, 'To hide your video, tap the three dots, select Privacy, and choose "Only Me".');
   });
 });
+
+describe('9. Special Rule: TikTok Permanent Likes/Views with Tutorial Video', () => {
+  it('detects range TikTok Permanent Likes/Views services and attaches default tutorial URL', () => {
+    const p1 = parseServiceProfile({
+      id: 'svc-range-1',
+      name: '1k- 4k Permanent Tiktok Likes + 3K–10k Views Fast',
+      description: 'No Drop Permanent - make sure you watch the vidoe on how to make the likes start',
+    });
+    assert.equal(p1.requires_tutorial_video, true);
+    assert.equal(p1.tutorial_video_url, 'https://vt.tiktok.com/YSJHH5RBW8/');
+
+    const p2 = parseServiceProfile({
+      id: 'svc-range-2',
+      name: '16K–20K PERMANENT TIKTOK VIEWS + FREE BONUS LIKES',
+      description: 'please wtach the vidoe and accept the request',
+    });
+    assert.equal(p2.requires_tutorial_video, true);
+  });
+
+  it('uses custom post_order_video_url when post_order_video_enabled is true', () => {
+    const p = parseServiceProfile({
+      id: 'svc-custom-vid',
+      name: 'TikTok Likes Custom',
+      post_order_video_enabled: true,
+      post_order_video_url: 'https://vt.tiktok.com/CUSTOM123/',
+    });
+    assert.equal(p.requires_tutorial_video, true);
+    assert.equal(p.tutorial_video_url, 'https://vt.tiktok.com/CUSTOM123/');
+  });
+
+  it('does not trigger tutorial video rule for ordinary non-range services', () => {
+    const p = parseServiceProfile({
+      id: 'svc-normal',
+      name: 'Tiktok Likes Fast',
+      description: 'Instant start',
+    });
+    assert.equal(p.requires_tutorial_video, false);
+    assert.equal(p.tutorial_video_url, null);
+  });
+});

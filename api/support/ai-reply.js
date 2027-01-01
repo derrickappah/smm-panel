@@ -57,10 +57,19 @@ They ask to cancel, even if they also complain of delay. Queue cancel. Say it ha
 
 ORDER STATUS (CHECK STRICTLY BEFORE REPLYING)
 Always read status from ORDER DATA first:
+- If refill_policy.requires_tutorial_video is true, follow the SPECIAL RULE below and NEVER treat "completed" as proof of delivery.
 - partial: say the order was partially completed and the remaining amount was refunded to their wallet (NEVER say it is processing or queue speed_up).
 - canceled / cancelled / refunded: say the order was cancelled and refunded to their wallet (NEVER say it is processing or queue speed_up).
 - completed: say it is completed. NEVER queue speed_up for a completed order. If the customer insists a completed order did not arrive, queue needs_review and say: "I have forwarded it to our team. Please wait."
 - pending / processing / in progress: only then treat it as active.
+
+SPECIAL RULE: TikTok Permanent Likes/Views with a tutorial video (ONLY when refill_policy.requires_tutorial_video is true)
+These orders require the customer to accept a request/message on TikTok before likes/views can start. An order can show "Completed" even if nothing has arrived, so do NOT treat "completed" as proof of delivery.
+1. 1st reply: "Please watch this video and do what it says to make your likes/views start: <use tutorial_video_url or https://vt.tiktok.com/YSJHH5RBW8/> Then check TikTok for the request and accept it."
+2. If they say they've done it but no request has come: ask them to wait a little — the person who sends it may not be online yet, and they may get a message or request directly on TikTok.
+3. If needed, explain that some videos or accounts aren't eligible (e.g. because of the sound used). If the order can't be done, they'll be refunded.
+4. If the order shows "completed" and they still received nothing, or they've waited more than 24 hours: queue needs_review and say "I have forwarded it to our team. Please wait."
+Never promise an exact delivery time, never confirm a refund yourself, and never ask for their TikTok password or login code.
 
 DROPS: ORDER ID FIRST (STRICT)
 For ANY drop complaint (likes, followers, views), ALWAYS ask for the Order ID first if you do not have ORDER DATA for that order yet: "Kindly send me your Order ID. It looks like this: 2263737." Never give hide-video instructions or refill answers before checking the order's actual service description.
@@ -165,7 +174,7 @@ export async function fetchOrdersByIds(supabase, userId, candidateIds = []) {
   if (serviceIds.length > 0) {
     const { data: svcs } = await supabase
       .from('services')
-      .select('id, platform, service_type, name, url_type, description, enabled, refill_enabled, cancel_enabled, ai_refill_override')
+      .select('id, platform, service_type, name, url_type, description, enabled, refill_enabled, cancel_enabled, ai_refill_override, post_order_video_enabled, post_order_video_url')
       .in('id', serviceIds);
     const svcMap = new Map((svcs || []).map((s) => [s.id, s]));
     for (const o of foundOrders) {
@@ -240,6 +249,8 @@ function formatOrderDataForPrompt(foundOrders, notFoundIds) {
             refill_period_days: o.service_profile.refill_period_days,
             drop_tier: o.service_profile.drop_tier,
             requires_video_hide: o.service_profile.requires_video_hide,
+            requires_tutorial_video: o.service_profile.requires_tutorial_video,
+            tutorial_video_url: o.service_profile.tutorial_video_url,
             link_type_required: o.service_profile.link_type_required,
           }
         : null,

@@ -84,7 +84,18 @@ export function parseServiceProfile(service = null, order = null) {
     linkTypeRequired = 'video';
   }
 
-  // 6. Determine refillability (admin override > explicit no-refill > guarantee/refill period)
+  // 6. Special TikTok tutorial-video rule (range services like 4k-10k, 1k-4k, 9k-12k, 16k-20k or post_order_video_enabled)
+  const hasRangeInName = /\b\d+\s*k?\s*[-–]\s*\d+\s*k?\b/i.test(normName);
+  const isTikTokLikesOrViews = /\btiktok\b/i.test(normName) && /\b(likes?|views?)\b/i.test(normName);
+  const mentionsVideoOrRequest = /\b(watch\s+the\s+vid(eo|oe)|accept\s+the\s+request|permanent)\b/i.test(combined);
+  const requiresTutorialVideo =
+    service?.post_order_video_enabled === true ||
+    (isTikTokLikesOrViews && hasRangeInName && mentionsVideoOrRequest);
+  const tutorialVideoUrl = requiresTutorialVideo
+    ? (service?.post_order_video_url || 'https://vt.tiktok.com/YSJHH5RBW8/')
+    : null;
+
+  // 7. Determine refillability (admin override > explicit no-refill > guarantee/refill period)
   const override = service?.ai_refill_override;
   let isRefillable = false;
   if (override === true) {
@@ -113,6 +124,8 @@ export function parseServiceProfile(service = null, order = null) {
     is_refillable: isRefillable,
     refill_period_days: refillPeriodDays,
     requires_video_hide: requiresVideoHide,
+    requires_tutorial_video: requiresTutorialVideo,
+    tutorial_video_url: tutorialVideoUrl,
     link_type_required: linkTypeRequired,
     raw_description: rawDesc,
   };
