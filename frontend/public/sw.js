@@ -1,6 +1,6 @@
 // Service Worker for offline support and caching
-const CACHE_NAME = 'boostup-gh-v7';
-const RUNTIME_CACHE = 'boostup-gh-runtime-v7';
+const CACHE_NAME = 'boostup-gh-v8';
+const RUNTIME_CACHE = 'boostup-gh-runtime-v8';
 
 // Assets to cache on install (never precache '/' HTML because CRA hashed CSS/JS filenames change every deploy)
 const PRECACHE_ASSETS = [
@@ -80,7 +80,12 @@ self.addEventListener('fetch', (event) => {
               return cachedResponse;
             }
             // Fallback to index.html for SPA routing
-            return caches.match('/');
+            return caches.match('/').then((fallback) => {
+              return fallback || new Response('Offline — please refresh when connected.', {
+                status: 503,
+                headers: { 'Content-Type': 'text/plain; charset=utf-8' },
+              });
+            });
           });
         })
     );
@@ -95,7 +100,7 @@ self.addEventListener('fetch', (event) => {
           })
           .catch(() => {
             // Fallback to cache only if network fails
-            return caches.match(request);
+            return caches.match(request).then((cached) => cached || Response.error());
           })
       );
       return;
@@ -140,6 +145,7 @@ self.addEventListener('fetch', (event) => {
               { headers: { 'Content-Type': 'image/svg+xml' } }
             );
           }
+          return Response.error();
         })
     );
   }
