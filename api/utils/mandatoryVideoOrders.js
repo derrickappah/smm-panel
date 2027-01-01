@@ -130,6 +130,17 @@ export async function applyOrderFilters(query, {
     const isNumeric = /^\d+$/.test(trimmedSearch);
     const NO_MATCH_UUID = '00000000-0000-0000-0000-000000000000';
 
+    const digitsOnly = trimmedSearch.replace(/[\s\-()]/g, '');
+    const looksLikePhone = /^\+?\d{7,15}$/.test(digitsOnly);
+    const buildPhonePattern = () => {
+      const bare = digitsOnly.replace(/^\+/, '');
+      if (bare.startsWith('0') && bare.length === 10) {
+        return `%${bare.slice(1)}%`;
+      }
+      return `%${bare}%`;
+    };
+    const phonePattern = looksLikePhone ? buildPhonePattern() : searchPattern;
+
     const buildOrderIdConds = (exact = false) => {
       if (isUuid) {
         return [`id.eq.${trimmedSearch}`];
@@ -222,7 +233,7 @@ export async function applyOrderFilters(query, {
         const { data: matchingProfiles } = await supabase
           .from('profiles')
           .select('id')
-          .or(`name.ilike.${searchPattern},email.ilike.${searchPattern},phone_number.ilike.${searchPattern}`)
+          .or(`name.ilike.${searchPattern},email.ilike.${searchPattern},phone_number.ilike.${phonePattern}`)
           .limit(30);
         matchingIds = (matchingProfiles || []).map((p) => p.id);
       }
@@ -232,17 +243,28 @@ export async function applyOrderFilters(query, {
         q = q.eq('user_id', NO_MATCH_UUID);
       }
     } else {
-      // 'all' - fast-path by input shape to avoid 13+ full-table ilike scans
+      // 'all' - fast-path by input shape to keep search under 1s
       const looksLikeUrl = /^(https?:\/\/|www\.)/i.test(trimmedSearch) || trimmedSearch.includes('/');
 
       if (isUuid) {
         q = q.or(`id.eq.${trimmedSearch},user_id.eq.${trimmedSearch}`);
       } else if (isNumeric) {
-        q = q.or(buildOrderIdConds(true).join(','));
+        const conds = [...buildOrderIdConds(true)];
+        if (supabase && looksLikePhone) {
+          const { data: matchingProfiles } = await supabase
+            .from('profiles')
+            .select('id')
+            .ilike('phone_number', phonePattern)
+            .limit(30);
+          if (matchingProfiles && matchingProfiles.length > 0) {
+            conds.push(`user_id.in.(${matchingProfiles.map((p) => p.id).join(',')})`);
+          }
+        }
+        q = q.or(conds.join(','));
       } else if (looksLikeUrl) {
         q = q.ilike('link', searchPattern);
       } else {
-        const conds = [`service_name.ilike.${searchPattern}`, `link.ilike.${searchPattern}`];
+        const idConds = [];
 
         if (supabase) {
           const [servicesRes, packagesRes, profilesRes] = await Promise.all([
@@ -251,22 +273,28 @@ export async function applyOrderFilters(query, {
             supabase
               .from('profiles')
               .select('id')
-              .or(`name.ilike.${searchPattern},email.ilike.${searchPattern},phone_number.ilike.${searchPattern}`)
+              .or(`name.ilike.${searchPattern},email.ilike.${searchPattern},phone_number.ilike.${phonePattern}`)
               .limit(30),
           ]);
 
           if (servicesRes.data && servicesRes.data.length > 0) {
-            conds.push(`service_id.in.(${servicesRes.data.map((s) => s.id).join(',')})`);
+            idConds.push(`service_id.in.(${servicesRes.data.map((s) => s.id).join(',')})`);
           }
           if (packagesRes.data && packagesRes.data.length > 0) {
-            conds.push(`promotion_package_id.in.(${packagesRes.data.map((p) => p.id).join(',')})`);
+            idConds.push(`promotion_package_id.in.(${packagesRes.data.map((p) => p.id).join(',')})`);
           }
           if (profilesRes.data && profilesRes.data.length > 0) {
-            conds.push(`user_id.in.(${profilesRes.data.map((p) => p.id).join(',')})`);
+            idConds.push(`user_id.in.(${profilesRes.data.map((p) => p.id).join(',')})`);
           }
         }
 
-        q = q.or(conds.join(','));
+        if (idConds.length > 0) {
+          // Use indexed FK lookups only to avoid full-table ilike scans on orders
+          q = q.or(idConds.join(','));
+        } else {
+          // Fallback only when no profile/service/package matched
+          q = q.or(`service_name.ilike.${searchPattern},link.ilike.${searchPattern}`);
+        }
       }
     }
   }
