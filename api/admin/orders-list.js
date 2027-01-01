@@ -144,14 +144,10 @@ export default async function handler(req, res) {
       const hasOrderType = Boolean(orderTypeFilter && orderTypeFilter !== 'all');
       const hasUserId = Boolean(trimmedUserId);
 
-      // Use planned count for broad table/status/date/orderType filters to avoid
-      // full-table exact count timeouts (57014) on 400k+ rows.
+      // Use planned count for broad table/status/date/orderType/search filters to avoid
+      // full-table exact count timeouts (57014) and extra EXPLAIN overhead on 400k+ rows.
       // When filtering by a single userId, exact count is fast via the user_id index.
-      const countStrategy = hasUserId
-        ? 'exact'
-        : hasSearch
-          ? 'estimated'
-          : 'planned';
+      const countStrategy = hasUserId ? 'exact' : 'planned';
 
       let q = supabase
         .from('orders')

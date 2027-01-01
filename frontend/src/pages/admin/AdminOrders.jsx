@@ -184,6 +184,10 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
     const params = new URLSearchParams(window.location.search);
     return params.get('search') || '';
   });
+  const [submittedSearch, setSubmittedSearch] = useState(() => {
+    const params = new URLSearchParams(window.location.search);
+    return (params.get('search') || '').trim();
+  });
   const [searchType, setSearchType] = useState('all');
   const [statusFilter, setStatusFilter] = useState('all');
   const [dateFilter, setDateFilter] = useState('');
@@ -194,7 +198,11 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
   const [copiedLink, setCopiedLink] = useState(null);
   const autoCheckTimerRef = useRef(null);
 
-  const debouncedSearch = useDebounce(searchTerm, 150);
+  const handleSubmitSearch = useCallback((e) => {
+    if (e && e.preventDefault) e.preventDefault();
+    setSubmittedSearch(searchTerm.trim());
+    setPage(1);
+  }, [searchTerm]);
 
   const queryClient = useQueryClient();
 
@@ -212,9 +220,9 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
     if (page !== 1) {
       setPage(1);
     }
-  }, [debouncedSearch, searchType, statusFilter, dateFilter]);
+  }, [submittedSearch, searchType, statusFilter, dateFilter]);
 
-  // Reset searchType to 'all' when search input is cleared
+  // Reset searchType to 'all' and submittedSearch when search input is cleared
   // Use a ref to track if this is the initial render
   const isInitialMount = useRef(true);
   useEffect(() => {
@@ -223,10 +231,11 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
       return;
     }
 
-    if (!searchTerm.trim() && searchType !== 'all') {
-      setSearchType('all');
+    if (!searchTerm.trim()) {
+      if (submittedSearch !== '') setSubmittedSearch('');
+      if (searchType !== 'all') setSearchType('all');
     }
-  }, [searchTerm, searchType]);
+  }, [searchTerm, searchType, submittedSearch]);
 
   const {
     data,
@@ -237,7 +246,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
     enabled: true,
     useInfinite: false, // Use regular query for server-side pagination
     checkSMMGenStatus: false, // Disable by default for better performance - can be enabled later if needed
-    searchTerm: debouncedSearch,
+    searchTerm: submittedSearch,
     searchType: searchType,
     statusFilter: statusFilter,
     dateFilter: dateFilter,
@@ -408,7 +417,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
   const lastKnownTotalRef = useRef(0);
   useEffect(() => {
     lastKnownTotalRef.current = 0;
-  }, [debouncedSearch, searchType, statusFilter, dateFilter]);
+  }, [submittedSearch, searchType, statusFilter, dateFilter]);
 
   // Get total count from server response
   const totalCount = useMemo(() => {
@@ -1549,7 +1558,7 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
           />
 
           <AdminFilterBar>
-            <div className="flex flex-col sm:flex-row gap-2.5">
+            <form onSubmit={handleSubmitSearch} className="flex flex-col sm:flex-row gap-2.5">
               <Select
                 value={searchType}
                 onValueChange={(value) => {
@@ -1579,7 +1588,15 @@ const AdminOrders = memo(({ onRefresh, refreshing = false }) => {
                   className="pl-10 h-11 rounded-xl bg-white border-slate-200/80 text-sm"
                 />
               </div>
-            </div>
+              <Button
+                type="submit"
+                disabled={isFetching}
+                className="h-11 px-5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white shrink-0 flex items-center gap-2"
+              >
+                <Search className={`w-4 h-4 ${isFetching ? 'animate-pulse' : ''}`} />
+                {isFetching && submittedSearch ? 'Searching...' : 'Search'}
+              </Button>
+            </form>
             <div className="flex flex-col sm:flex-row gap-2.5">
               <div className="flex-1">
                 <Input
