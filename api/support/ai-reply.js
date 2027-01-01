@@ -820,6 +820,9 @@ export default async function handler(req, res) {
 
       // Persist any queued complaints & VERIFY DB success before confirming to the customer
       let finalReply = (aiResult.reply || '').replace(/\s*[—–]\s*/g, ', ').trim();
+      let shouldEscalateConversation = /\bforwarded\s+it\s+to\s+our\s+team\b|\bsent\s+to\s+our\s+team\b/i.test(finalReply);
+      let escalationReason = null;
+
       if (effectiveQueue.length > 0) {
         const persistResult = await persistQueueItems(supabase, {
           userId: conversation.user_id,
@@ -830,7 +833,35 @@ export default async function handler(req, res) {
         });
         if (persistResult.failed.length > 0 && persistResult.inserted.length === 0 && persistResult.alreadyOpen.length === 0) {
           finalReply = "Sorry, I couldn't submit your request right now. Please try again in a moment.";
+          shouldEscalateConversation = false;
+        } else {
+          const reviewItem = effectiveQueue.find((q) => String(q?.type || '').toLowerCase() === 'needs_review');
+          if (reviewItem) {
+            shouldEscalateConversation = true;
+            escalationReason = String(reviewItem.note || `Order ${reviewItem.order_id || ''} needs human review`).trim().slice(0, 300);
+          }
         }
+      }
+
+      if (shouldEscalateConversation) {
+        await supabase
+          .from('conversations')
+          .update({
+            escalated_to_human: true,
+            ai_paused: true,
+            priority: 'high',
+            escalation_reason: escalationReason || 'Forwarded to team for human review',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', conversationId);
+
+        await supabase
+          .from('conversation_tags')
+          .upsert(
+            { conversation_id: conversationId, tag: 'escalated' },
+            { onConflict: 'conversation_id,tag', ignoreDuplicates: true }
+          )
+          .then(() => {}, () => {});
       }
 
       if (!finalReply) {
