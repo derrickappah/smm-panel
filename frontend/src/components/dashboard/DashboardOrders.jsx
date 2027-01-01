@@ -113,7 +113,7 @@ const DashboardOrders = React.memo(({ orders, services }) => {
              order.smmcost_order_id && !String(order.smmcost_order_id).toLowerCase().includes('not placed') ? order.smmcost_order_id :
              order.jbsmmpanel_order_id && order.jbsmmpanel_order_id > 0 ? order.jbsmmpanel_order_id :
              order.smmgen_order_id && !String(order.smmgen_order_id).toLowerCase().includes('not placed') ? order.smmgen_order_id :
-             (order.id ? order.id.slice(0, 8) : ''));
+             (order.id ? order.id : ''));
 
           return (
             <div 

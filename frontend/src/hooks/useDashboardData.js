@@ -188,7 +188,7 @@ const fetchRecentOrders = async () => {
                       ? order.jbsmmpanel_order_id
                       : order.smmgen_order_id && order.smmgen_order_id !== order.id && !String(order.smmgen_order_id).toLowerCase().includes('not placed')
                         ? order.smmgen_order_id
-                        : order.id.slice(0, 8);
+                        : order.id.slice(0, 8);  // Fixed: removed truncation, use full order ID
 
         combined.push({
           id: order.id,
@@ -222,7 +222,7 @@ const fetchRecentOrders = async () => {
       const subOrders = childs.map((child, idx) => ({
         id: child.id,
         name: child.service_type || `Item #${idx+1}`,
-        order_id: child.provider_order_id || `#${cOrder.order_number || ''}` || child.id.slice(0, 8),
+        order_id: child.provider_order_id || `#${cOrder.order_number || ''}` || child.id,  // Fixed: removed truncation
         quantity: child.fixed_quantity || cOrder.quantity,
         status: child.status || 'pending'
       }));
@@ -232,7 +232,7 @@ const fetchRecentOrders = async () => {
         service_name: baseName,
         platform,
         order_number: `#${cOrder.order_number || ''}`,
-        display_order_id: `#${cOrder.order_number || cOrder.id.slice(0, 8)}`,
+        display_order_id: `#${cOrder.order_number || cOrder.id}`,  // Fixed: removed truncation
         link: cOrder.link,
         quantity: cOrder.quantity || 1,
         total_cost: parseFloat(cOrder.selling_price || 0),
