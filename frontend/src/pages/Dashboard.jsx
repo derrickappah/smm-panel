@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { useNavigate, useLocation } from 'react-router-dom';
+import { useNavigate, useLocation, useParams, useSearchParams } from 'react-router-dom';
 // import { Gift } from 'lucide-react';
 import { toast } from 'sonner';
 import { supabase } from '@/lib/supabase';
@@ -36,10 +36,14 @@ import posthogLogger from '@/lib/posthogLogger';
 const Dashboard = ({ user, onLogout, onUpdateUser }) => {
   const navigate = useNavigate();
   const location = useLocation();
+  const { serviceId: routeServiceId, packageId: routePackageId } = useParams();
+  const [searchParams] = useSearchParams();
+  const handledUrlSelectionRef = useRef(null);
 
   // Use custom hooks
   const { 
     services, 
+    servicesLoading,
     recentOrders, 
     totalOrderCount,
     fetchServices, 
@@ -582,6 +586,71 @@ const Dashboard = ({ user, onLogout, onUpdateUser }) => {
 
     return () => clearInterval(interval);
   }, [user?.id, hasActiveRecentOrder, pendingTransaction, fetchRecentOrders, verifyPendingPayments]);
+
+  // Pre-select service from direct link (/buy/:serviceId or ?service=...)
+  useEffect(() => {
+    const targetServiceId = routeServiceId || searchParams.get('service');
+    if (!targetServiceId || servicesLoading) return;
+
+    const selectionKey = `service:${targetServiceId}`;
+    if (handledUrlSelectionRef.current === selectionKey) return;
+
+    const serviceExists = services.find(s => String(s.id) === String(targetServiceId));
+    if (serviceExists) {
+      handledUrlSelectionRef.current = selectionKey;
+      setOrderForm(prev => {
+        if (prev.service_id === serviceExists.id && !prev.package_id) return prev;
+        return {
+          ...prev,
+          service_id: serviceExists.id,
+          package_id: '',
+        };
+      });
+      setTimeout(() => {
+        const orderSection = document.getElementById('order-form-section');
+        if (orderSection) {
+          orderSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 300);
+    } else {
+      handledUrlSelectionRef.current = selectionKey;
+      toast.error('This service is currently unavailable or no longer exists.');
+      navigate('/dashboard', { replace: true });
+    }
+  }, [routeServiceId, searchParams, services, servicesLoading, navigate]);
+
+  // Pre-select promotion package from direct link (/buy/package/:packageId or ?package=...)
+  useEffect(() => {
+    const targetPackageId = routePackageId || searchParams.get('package');
+    if (!targetPackageId || isPromoLoading) return;
+
+    const selectionKey = `package:${targetPackageId}`;
+    if (handledUrlSelectionRef.current === selectionKey) return;
+
+    const packageExists = promotionPackages.find(p => String(p.id) === String(targetPackageId));
+    if (packageExists) {
+      handledUrlSelectionRef.current = selectionKey;
+      setOrderForm(prev => {
+        if (prev.package_id === packageExists.id && !prev.service_id) return prev;
+        return {
+          ...prev,
+          package_id: packageExists.id,
+          service_id: '',
+          quantity: packageExists.quantity != null ? packageExists.quantity.toString() : prev.quantity,
+        };
+      });
+      setTimeout(() => {
+        const orderSection = document.getElementById('order-form-section');
+        if (orderSection) {
+          orderSection.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        }
+      }, 300);
+    } else {
+      handledUrlSelectionRef.current = selectionKey;
+      toast.error('This promotion package is currently unavailable or no longer exists.');
+      navigate('/dashboard', { replace: true });
+    }
+  }, [routePackageId, searchParams, promotionPackages, isPromoLoading, navigate]);
 
   // Pre-select service if navigated from Services page
   useEffect(() => {

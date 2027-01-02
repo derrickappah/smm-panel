@@ -7,8 +7,9 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Layers, CheckCircle, GripVertical, Video, UploadCloud, Loader2, Send, Laptop } from 'lucide-react';
+import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Layers, CheckCircle, GripVertical, Video, UploadCloud, Loader2, Send, Laptop, Link2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { getServiceBuyUrl, copyToClipboard } from '@/lib/serviceLinks';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { supabase } from '@/lib/supabase';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
@@ -219,6 +220,21 @@ const SortableServiceItem = memo(({ service, editingService, onEdit, onToggle, o
               ) : (
                 <Power className="w-4 h-4" />
               )}
+            </Button>
+            <Button
+              onClick={async () => {
+                const ok = await copyToClipboard(getServiceBuyUrl(service.id));
+                if (ok) {
+                  toast.success('Direct buy link copied!');
+                } else {
+                  toast.error('Failed to copy link');
+                }
+              }}
+              variant="outline"
+              size="sm"
+              title="Copy direct buy link"
+            >
+              <Link2 className="w-4 h-4" />
             </Button>
             <Button
               onClick={() => onEdit(service)}
@@ -1294,6 +1310,21 @@ const AdminServices = memo(() => {
                         ) : (
                           <Power className="w-4 h-4" />
                         )}
+                      </Button>
+                      <Button
+                        onClick={async () => {
+                          const ok = await copyToClipboard(getServiceBuyUrl(service.id));
+                          if (ok) {
+                            toast.success('Direct buy link copied!');
+                          } else {
+                            toast.error('Failed to copy link');
+                          }
+                        }}
+                        variant="outline"
+                        size="sm"
+                        title="Copy direct buy link"
+                      >
+                        <Link2 className="w-4 h-4" />
                       </Button>
                       <Button
                         onClick={() => setEditingService(service)}

@@ -4,7 +4,8 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Tooltip, TooltipContent, TooltipTrigger } from "@/components/ui/tooltip";
 import Navbar from '@/components/Navbar';
-import { ArrowRight, ArrowUpDown, Search, X } from 'lucide-react';
+import { ArrowRight, ArrowUpDown, Search, X, Link2, Check } from 'lucide-react';
+import { toast } from 'sonner';
 import SEO from '@/components/SEO';
 import PlatformIcon from '@/components/PlatformIcon';
 import { generateServiceListSchema } from '@/utils/schema';
@@ -13,6 +14,13 @@ import { primaryKeywords } from '@/data/keywords';
 import { usePromotionPackages } from '@/hooks/useAdminPromotionPackages';
 import { useServices } from '@/hooks/useDashboardData';
 import { trackMetaEvent } from '@/lib/metaPixel';
+import {
+  getServiceBuyPath,
+  getPackageBuyPath,
+  getServiceBuyUrl,
+  getPackageBuyUrl,
+  copyToClipboard,
+} from '@/lib/serviceLinks';
 import './ServicesPage.css';
 
 const PLATFORMS = [
@@ -180,12 +188,28 @@ const ServicesPage = ({ user, onLogout }) => {
 
   const activeSortLabel = SORT_OPTIONS.find((opt) => opt.id === sortBy)?.label || 'Default order';
 
+  const [copiedKey, setCopiedKey] = useState(null);
+
+  const handleCopyLink = useCallback(async (e, type, id) => {
+    e.stopPropagation();
+    const url = type === 'package' ? getPackageBuyUrl(id) : getServiceBuyUrl(id);
+    const ok = await copyToClipboard(url);
+    if (ok) {
+      const key = `${type}:${id}`;
+      setCopiedKey(key);
+      toast.success('Direct link copied to clipboard!');
+      setTimeout(() => setCopiedKey((prev) => (prev === key ? null : prev)), 2000);
+    } else {
+      toast.error('Failed to copy link');
+    }
+  }, []);
+
   const handlePackageClick = (pkg) => {
-    navigate('/dashboard', { state: { selectedPackageId: pkg.id } });
+    navigate(getPackageBuyPath(pkg.id));
   };
 
   const handleServiceClick = (service) => {
-    navigate('/dashboard', { state: { selectedServiceId: service.id } });
+    navigate(getServiceBuyPath(service.id));
   };
 
   // Generate dynamic SEO based on selected platform
@@ -415,13 +439,28 @@ const ServicesPage = ({ user, onLogout }) => {
                     <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-indigo-50 text-indigo-700 font-mono tabular-nums font-medium">
                       {formatQuantity(pkg.quantity)} units
                     </span>
-                    <span className="inline-flex items-center gap-1.5 text-[#374151] font-medium">
-                      Order
-                      <ArrowRight
-                        className="sp-bundle-arrow w-4 h-4 text-[#6b7280]"
-                        strokeWidth={1.5}
-                      />
-                    </span>
+                    <div className="inline-flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={(e) => handleCopyLink(e, 'package', pkg.id)}
+                        className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-neutral-900/[0.1] bg-white text-[#4b5563] hover:text-indigo-600 hover:border-indigo-300 transition-colors"
+                        title="Copy direct buy link"
+                        aria-label={`Copy direct link for ${pkg.name}`}
+                      >
+                        {copiedKey === `package:${pkg.id}` ? (
+                          <Check className="w-3.5 h-3.5 text-emerald-600" />
+                        ) : (
+                          <Link2 className="w-3.5 h-3.5" />
+                        )}
+                      </button>
+                      <span className="inline-flex items-center gap-1.5 text-[#374151] font-medium">
+                        Order
+                        <ArrowRight
+                          className="sp-bundle-arrow w-4 h-4 text-[#6b7280]"
+                          strokeWidth={1.5}
+                        />
+                      </span>
+                    </div>
                   </div>
                 </div>
               ))}
@@ -549,8 +588,8 @@ const ServicesPage = ({ user, onLogout }) => {
                           {service.min_quantity.toLocaleString()} – {service.max_quantity.toLocaleString()}
                         </span>
 
-                        {/* Mobile price + arrow */}
-                        <div className="flex items-center gap-2.5 md:hidden">
+                        {/* Mobile price + copy + arrow */}
+                        <div className="flex items-center gap-2 md:hidden">
                           <div className="text-right">
                             <span className="text-[15px] font-medium tabular-nums text-[#111827]">
                               ₵{formatPrice(service.rate)}
@@ -559,6 +598,19 @@ const ServicesPage = ({ user, onLogout }) => {
                               /{(service.rate_unit || 1000).toLocaleString()}
                             </span>
                           </div>
+                          <button
+                            type="button"
+                            onClick={(e) => handleCopyLink(e, 'service', service.id)}
+                            className="inline-flex items-center justify-center w-7 h-7 rounded-md border border-neutral-900/[0.1] bg-white text-[#4b5563] hover:text-indigo-600 hover:border-indigo-300 transition-colors"
+                            title="Copy direct buy link"
+                            aria-label={`Copy direct link for ${service.name}`}
+                          >
+                            {copiedKey === `service:${service.id}` ? (
+                              <Check className="w-3.5 h-3.5 text-emerald-600" />
+                            ) : (
+                              <Link2 className="w-3.5 h-3.5" />
+                            )}
+                          </button>
                           <ArrowRight
                             className="w-4 h-4 text-[#6b7280]"
                             strokeWidth={1.5}
@@ -576,8 +628,21 @@ const ServicesPage = ({ user, onLogout }) => {
                         </p>
                       </div>
 
-                      {/* Action button (desktop) */}
-                      <div className="hidden md:flex justify-end">
+                      {/* Action buttons (desktop) */}
+                      <div className="hidden md:flex items-center justify-end gap-1.5">
+                        <button
+                          type="button"
+                          onClick={(e) => handleCopyLink(e, 'service', service.id)}
+                          className="inline-flex items-center justify-center w-8 h-8 rounded-lg border border-neutral-900/[0.1] bg-white text-[#4b5563] hover:text-indigo-600 hover:border-indigo-300 transition-colors"
+                          title="Copy direct buy link"
+                          aria-label={`Copy direct link for ${service.name}`}
+                        >
+                          {copiedKey === `service:${service.id}` ? (
+                            <Check className="w-3.5 h-3.5 text-emerald-600" />
+                          ) : (
+                            <Link2 className="w-3.5 h-3.5" />
+                          )}
+                        </button>
                         <span className="sp-ledger-cta inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-neutral-900/[0.1] bg-white text-xs font-medium text-[#374151]">
                           Order
                           <ArrowRight

@@ -3,9 +3,15 @@ import { Button } from '@/components/ui/button';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, Layers } from 'lucide-react';
+import { Search, Layers, Link2, Check } from 'lucide-react';
+import { toast } from 'sonner';
 import PlatformIcon from '@/components/PlatformIcon';
 import ServiceVideoGuideCard from '@/components/dashboard/ServiceVideoGuideCard';
+import {
+  getServiceBuyUrl,
+  getPackageBuyUrl,
+  copyToClipboard,
+} from '@/lib/serviceLinks';
 import {
   formatQuantityRangeFull,
   hasVariableQuantityRange,
@@ -34,6 +40,19 @@ const DashboardOrderForm = React.memo(({
 }) => {
   const [serviceSearch, setServiceSearch] = useState('');
   const [selectOpen, setSelectOpen] = useState(false);
+  const [copiedId, setCopiedId] = useState(null);
+
+  const handleCopyDirectLink = useCallback(async (type, id) => {
+    const url = type === 'package' ? getPackageBuyUrl(id) : getServiceBuyUrl(id);
+    const ok = await copyToClipboard(url);
+    if (ok) {
+      setCopiedId(`${type}:${id}`);
+      toast.success('Direct link copied to clipboard!');
+      setTimeout(() => setCopiedId((prev) => (prev === `${type}:${id}` ? null : prev)), 2000);
+    } else {
+      toast.error('Failed to copy link');
+    }
+  }, []);
 
   // Sort services by display_order to match admin page ordering
   const sortedServices = useMemo(() => {
@@ -358,11 +377,33 @@ const DashboardOrderForm = React.memo(({
 
           {orderForm.package_id && selectedPackage && (
             <div className="mt-3 p-3 bg-purple-50 border-2 border-purple-300 rounded-lg">
-              <div className="flex items-center gap-2.5 mb-1">
-                <PlatformIcon platform={selectedPackage.platform} serviceName={selectedPackage.name} className="w-8 h-8 object-contain shrink-0" />
-                <p className="text-sm font-medium text-gray-900">
-                  Selected Package: {selectedPackage.name}
-                </p>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <PlatformIcon platform={selectedPackage.platform} serviceName={selectedPackage.name} className="w-8 h-8 object-contain shrink-0" />
+                  <p className="text-sm font-medium text-gray-900 truncate">
+                    Selected Package: {selectedPackage.name}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleCopyDirectLink('package', selectedPackage.id)}
+                  className="shrink-0 h-7 px-2.5 text-xs bg-white hover:bg-purple-100 border-purple-300 text-purple-700"
+                  title="Copy direct buy link"
+                >
+                  {copiedId === `package:${selectedPackage.id}` ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="w-3.5 h-3.5 mr-1" />
+                      Copy Link
+                    </>
+                  )}
+                </Button>
               </div>
               <p className="text-xs text-gray-600 mt-0.5 pl-10.5">
                 Fixed Price: {selectedPackage.price} GHS • Quantity: {selectedPackage.quantity.toLocaleString()}
@@ -372,11 +413,33 @@ const DashboardOrderForm = React.memo(({
 
           {orderForm.service_id && selectedService && (
             <div className="mt-3 p-3 bg-indigo-50 border border-indigo-200 rounded-lg">
-              <div className="flex items-center gap-2.5 mb-1">
-                <PlatformIcon platform={selectedService.platform} serviceName={selectedService.name} className="w-8 h-8 object-contain shrink-0" />
-                <p className="text-sm font-medium text-gray-900">
-                  Selected: {selectedService.name}
-                </p>
+              <div className="flex items-center justify-between gap-2 mb-1">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <PlatformIcon platform={selectedService.platform} serviceName={selectedService.name} className="w-8 h-8 object-contain shrink-0" />
+                  <p className="text-sm font-medium text-gray-900 truncate">
+                    Selected: {selectedService.name}
+                  </p>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => handleCopyDirectLink('service', selectedService.id)}
+                  className="shrink-0 h-7 px-2.5 text-xs bg-white hover:bg-indigo-100 border-indigo-200 text-indigo-700"
+                  title="Copy direct buy link"
+                >
+                  {copiedId === `service:${selectedService.id}` ? (
+                    <>
+                      <Check className="w-3.5 h-3.5 mr-1 text-emerald-600" />
+                      Copied
+                    </>
+                  ) : (
+                    <>
+                      <Link2 className="w-3.5 h-3.5 mr-1" />
+                      Copy Link
+                    </>
+                  )}
+                </Button>
               </div>
               <p className="text-xs text-gray-600 mt-0.5 pl-10.5">
                 ₵{selectedService.rate}/{selectedService.rate_unit || 1000}

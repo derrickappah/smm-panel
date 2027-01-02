@@ -20,6 +20,12 @@ import { trackMetaEvent } from '@/lib/metaPixel';
 import { initDeviceSession, checkDeviceAllowed, checkLoginAllowed } from '@/lib/deviceSession';
 import posthog from '@/lib/posthog';
 import posthogLogger from '@/lib/posthogLogger';
+import {
+  savePostAuthRedirect,
+  peekPostAuthRedirect,
+  consumePostAuthRedirect,
+  isSafeRedirectPath,
+} from '@/lib/serviceLinks';
 
 // Email validation function with TLD validation
 const isValidEmail = (email) => {
@@ -160,7 +166,11 @@ const AuthPage = () => {
         referral_applied: Boolean(activeRef),
       });
 
-      const redirectUrl = `${window.location.origin}/dashboard`;
+      const nextParam = searchParams.get('next');
+      const targetPath = isSafeRedirectPath(nextParam)
+        ? nextParam
+        : peekPostAuthRedirect() || '/dashboard';
+      const redirectUrl = `${window.location.origin}${targetPath}`;
 
       const options = {
         redirectTo: redirectUrl,
@@ -192,6 +202,14 @@ const AuthPage = () => {
       setGoogleLoading(false);
     }
   };
+
+  // Preserve ?next= redirect target across auth flows (login, signup, OAuth)
+  useEffect(() => {
+    const nextParam = searchParams.get('next');
+    if (isSafeRedirectPath(nextParam)) {
+      savePostAuthRedirect(nextParam);
+    }
+  }, [searchParams]);
 
   // Read referral code from URL query params or localStorage and pre-fill input
   useEffect(() => {
@@ -580,7 +598,8 @@ const AuthPage = () => {
 
           setLoading(false);
           // Navigate - auth state change will handle user loading
-          navigate('/dashboard');
+          const postAuthTarget = consumePostAuthRedirect() || '/dashboard';
+          navigate(postAuthTarget, { replace: true });
         }
       } else {
         // SIGNUP
@@ -707,7 +726,8 @@ const AuthPage = () => {
               } else {
                 toast.success('Account created successfully!');
               }
-              navigate('/dashboard');
+              const postAuthTarget = consumePostAuthRedirect() || '/dashboard';
+              navigate(postAuthTarget, { replace: true });
             } else {
               // Email confirmation required
               const activeReferralCode = getActiveReferralCode();

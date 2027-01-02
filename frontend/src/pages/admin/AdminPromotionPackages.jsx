@@ -12,8 +12,9 @@ import { Input } from '@/components/ui/input';
 import { Textarea } from '@/components/ui/textarea';
 import { Label } from '@/components/ui/label';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
-import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Tag, GripVertical, Send, Laptop } from 'lucide-react';
+import { Search, RefreshCw, Edit, Trash2, Power, PowerOff, Tag, GripVertical, Send, Laptop, Link2 } from 'lucide-react';
 import { toast } from 'sonner';
+import { getPackageBuyUrl, copyToClipboard } from '@/lib/serviceLinks';
 import { useQueryClient, useQuery } from '@tanstack/react-query';
 import { getDynamicProviders } from '@/lib/dynamicProviders';
 import { Switch } from '@/components/ui/switch';
@@ -306,6 +307,21 @@ const SortablePromotionPackageItem = memo(({
               ) : (
                 <Power className="w-4 h-4" />
               )}
+            </Button>
+            <Button
+              onClick={async () => {
+                const ok = await copyToClipboard(getPackageBuyUrl(pkg.id));
+                if (ok) {
+                  toast.success('Direct package link copied!');
+                } else {
+                  toast.error('Failed to copy link');
+                }
+              }}
+              variant="outline"
+              size="sm"
+              title="Copy direct buy link"
+            >
+              <Link2 className="w-4 h-4" />
             </Button>
             <Button
               onClick={() => setEditingPackage(pkg)}

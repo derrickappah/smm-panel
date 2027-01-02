@@ -22,6 +22,11 @@ import ReferralTracker from "@/components/ReferralTracker";
 import UserPresenceTracker from "@/components/UserPresenceTracker";
 import MetaPixelTracker from "@/components/MetaPixelTracker";
 import PostHogTracker from "@/components/PostHogTracker";
+import {
+  savePostAuthRedirect,
+  consumePostAuthRedirect,
+  isSafeRedirectPath,
+} from "@/lib/serviceLinks";
 
 // Identifies which account the persisted React Query cache belongs to.
 const CACHE_OWNER_KEY = "boostup_query_cache_owner";
@@ -72,6 +77,27 @@ const PageLoader = () => {
 
 const InitialRedirect = () => {
   return <Navigate to="/dashboard" replace />;
+};
+
+const RedirectToAuthWithReturn = () => {
+  const location = useLocation();
+  const target = `${location.pathname}${location.search || ''}`;
+  if (isSafeRedirectPath(target)) {
+    savePostAuthRedirect(target);
+    return <Navigate to={`/auth?next=${encodeURIComponent(target)}`} replace />;
+  }
+  return <Navigate to="/auth" replace />;
+};
+
+const AuthenticatedAuthRedirect = () => {
+  const location = useLocation();
+  const params = new URLSearchParams(location.search);
+  const nextParam = params.get('next');
+  const savedRedirect = consumePostAuthRedirect();
+  const destination = isSafeRedirectPath(nextParam)
+    ? nextParam
+    : savedRedirect || '/dashboard';
+  return <Navigate to={destination} replace />;
 };
 
 const ConditionalWhatsAppButton = ({ user }) => {
@@ -449,7 +475,7 @@ function App() {
 
                   <Route
                     path="/auth"
-                    element={user ? <Navigate to="/dashboard" replace /> : <AuthPage />}
+                    element={user ? <AuthenticatedAuthRedirect /> : <AuthPage />}
                   />
                   <Route path="/reset-password" element={<ResetPasswordPage />} />
 
@@ -460,7 +486,27 @@ function App() {
                       user ? (
                         <Dashboard user={user} onLogout={logout} onUpdateUser={refreshUser} />
                       ) : (
-                        <Navigate to="/auth" replace />
+                        <RedirectToAuthWithReturn />
+                      )
+                    }
+                  />
+                  <Route
+                    path="/buy/package/:packageId"
+                    element={
+                      user ? (
+                        <Dashboard user={user} onLogout={logout} onUpdateUser={refreshUser} />
+                      ) : (
+                        <RedirectToAuthWithReturn />
+                      )
+                    }
+                  />
+                  <Route
+                    path="/buy/:serviceId"
+                    element={
+                      user ? (
+                        <Dashboard user={user} onLogout={logout} onUpdateUser={refreshUser} />
+                      ) : (
+                        <RedirectToAuthWithReturn />
                       )
                     }
                   />
